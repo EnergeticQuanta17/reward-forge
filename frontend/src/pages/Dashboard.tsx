@@ -262,6 +262,17 @@ const Dashboard = () => {
 
       case 'training_resume_success':
         break;
+      case 'training_stopped':
+        stopTraining();
+        toast({
+          title: "Training Stopped",
+          description: message.data.reason === 'user_requested'
+            ? "Training was stopped"
+            : `Training was stopped: ${message.data.reason || 'unknown reason'}`,
+          variant: "default"
+        });
+        break;
+
 
       case 'demo_frame':
         // Update demo progress
