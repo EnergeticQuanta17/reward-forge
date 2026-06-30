@@ -1,0 +1,1384 @@
+{
+  "environments": {
+    "CartPole-v1": {
+      "name": "CartPole",
+      "version": "v1",
+      "category": "Classic Control",
+      "difficulty": "Easy",
+      "description": "Balance a pole on a cart by moving left or right. Perfect for beginners to learn the basics of RL.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/classic_control/cart_pole/",
+      "actionSpace": {
+        "type": "discrete",
+        "description": "Discrete(2)",
+        "details": "2 discrete actions: move left or right"
+      },
+      "observationSpace": "Box(4)",
+      "rewardRange": "(-∞, ∞)",
+      "successCriteria": "Average reward > 195 over 100 episodes",
+      "maxEpisodeSteps": 500,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "Perfect for DQN as CartPole has discrete action space"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO works well with both discrete and continuous environments"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "A2C is efficient for simple discrete control tasks"
+        },
+        "SAC": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "SAC is designed for continuous action spaces only"
+        },
+        "TD3": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "TD3 is designed for continuous action spaces only"
+        },
+        "DDPG": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DDPG is designed for continuous action spaces only"
+        }
+      },
+      "tags": ["beginner-friendly", "discrete-actions", "balance"],
+      "color": "bg-success/10 border-success/20"
+    },
+    "MountainCar-v0": {
+      "name": "Mountain Car",
+      "version": "v0",
+      "category": "Classic Control",
+      "difficulty": "Medium",
+      "description": "Drive an underpowered car up a steep mountain using momentum.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/classic_control/mountain_car/",
+      "actionSpace": {
+        "type": "discrete",
+        "description": "Discrete(3)",
+        "details": "3 discrete actions: push left, no action, push right"
+      },
+      "observationSpace": "Box(2)",
+      "rewardRange": "[-1, 0]",
+      "successCriteria": "Reach the flag in under 200 steps",
+      "maxEpisodeSteps": 200,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "DQN works well for discrete sparse reward environments"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO handles sparse rewards effectively"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C may struggle with sparse rewards but still compatible"
+        },
+        "SAC": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "SAC is designed for continuous action spaces only"
+        },
+        "TD3": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "TD3 is designed for continuous action spaces only"
+        },
+        "DDPG": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DDPG is designed for continuous action spaces only"
+        }
+      },
+      "tags": ["sparse-rewards", "discrete-actions", "momentum"],
+      "color": "bg-info/10 border-info/20"
+    },
+    "Acrobot-v1": {
+      "name": "Acrobot",
+      "version": "v1",
+      "category": "Classic Control",
+      "difficulty": "Medium",
+      "description": "Swing up an underactuated pendulum to above the horizontal line.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/classic_control/acrobot/",
+      "actionSpace": {
+        "type": "discrete",
+        "description": "Discrete(3)",
+        "details": "3 discrete actions: apply torque -1, 0, or +1"
+      },
+      "observationSpace": "Box(6)",
+      "rewardRange": "[-1, 0]",
+      "successCriteria": "Swing the pendulum above horizontal line",
+      "maxEpisodeSteps": 500,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "DQN handles discrete underactuated control well"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO is robust for complex discrete control tasks"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C works but may need more episodes to converge"
+        },
+        "SAC": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "SAC is designed for continuous action spaces only"
+        },
+        "TD3": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "TD3 is designed for continuous action spaces only"
+        },
+        "DDPG": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DDPG is designed for continuous action spaces only"
+        }
+      },
+      "tags": ["underactuated", "discrete-actions", "pendulum"],
+      "color": "bg-info/10 border-info/20"
+    },
+    "Pendulum-v1": {
+      "name": "Pendulum",
+      "version": "v1",
+      "category": "Classic Control",
+      "difficulty": "Medium",
+      "description": "Swing up and balance an inverted pendulum using continuous torque control.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/classic_control/pendulum/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(1)",
+        "details": "1 continuous action: torque applied to pendulum"
+      },
+      "observationSpace": "Box(3)",
+      "rewardRange": "(-∞, 0]",
+      "successCriteria": "Minimize angle from upright position",
+      "maxEpisodeSteps": 200,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but Pendulum has continuous actions"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO handles continuous control tasks effectively"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C works with continuous actions but less stable than PPO"
+        },
+        "SAC": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "SAC excels at continuous control with sample efficiency"
+        },
+        "TD3": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "TD3 provides stable continuous control learning"
+        },
+        "DDPG": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "DDPG works but TD3 is generally more stable"
+        }
+      },
+      "tags": ["continuous-control", "pendulum", "torque"],
+      "color": "bg-warning/10 border-warning/20"
+    },
+    "LunarLander-v3": {
+      "name": "LunarLander",
+      "version": "v3",
+      "category": "Classic Control",
+      "difficulty": "Medium",
+      "description": "Land a spacecraft safely between flags. Requires learning precise control and fuel management.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/box2d/lunar_lander/",
+      "actionSpace": {
+        "type": "discrete",
+        "description": "Discrete(4)",
+        "details": "4 discrete actions: no action, left engine, main engine, right engine"
+      },
+      "observationSpace": "Box(8)",
+      "rewardRange": "(-∞, ∞)",
+      "successCriteria": "Average reward > 200 over 100 episodes",
+      "maxEpisodeSteps": 1000,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "DQN excels at discrete control with complex state spaces"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO handles the complex landing dynamics well"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "A2C performs well on this intermediate difficulty task"
+        },
+        "SAC": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "SAC is designed for continuous action spaces only"
+        },
+        "TD3": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "TD3 is designed for continuous action spaces only"
+        },
+        "DDPG": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DDPG is designed for continuous action spaces only"
+        }
+      },
+      "tags": ["physics", "discrete-actions", "landing"],
+      "color": "bg-info/10 border-info/20"
+    },
+    "BipedalWalker-v3": {
+      "name": "BipedalWalker",
+      "version": "v3",
+      "category": "Box2D",
+      "difficulty": "Expert",
+      "description": "Teach a bipedal robot to walk across varied terrain. Advanced continuous control challenge.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/box2d/bipedal_walker/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(4)",
+        "details": "4 continuous actions: hip and knee torques for both legs"
+      },
+      "observationSpace": "Box(24)",
+      "rewardRange": "(-∞, ∞)",
+      "successCriteria": "Average reward > 300 over 100 episodes",
+      "maxEpisodeSteps": 1600,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but BipedalWalker requires continuous control for precise joint movements"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO is excellent for complex continuous control and locomotion tasks"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C can work but may be unstable for such complex continuous control"
+        },
+        "SAC": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "SAC is highly effective for complex continuous control tasks like bipedal walking"
+        },
+        "TD3": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "TD3 provides stable learning for complex continuous control environments"
+        },
+        "DDPG": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "DDPG can work but TD3 generally provides better stability"
+        }
+      },
+      "tags": ["continuous-control", "robotics", "walking", "complex"],
+      "color": "bg-error/10 border-error/20"
+    },
+    "CarRacing-v3": {
+      "name": "Car Racing",
+      "version": "v3",
+      "category": "Box2D",
+      "difficulty": "Hard",
+      "description": "Drive a car around a racetrack using continuous steering, acceleration, and braking.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/box2d/car_racing/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(3)",
+        "details": "3 continuous actions: steering, gas, brake"
+      },
+      "observationSpace": "Box(96, 96, 3)",
+      "rewardRange": "(-∞, ∞)",
+      "successCriteria": "Complete the track with positive average reward",
+      "maxEpisodeSteps": 1000,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but CarRacing needs continuous control for smooth driving"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO handles both continuous control and image observations well"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C can work but may struggle with the complex visual observations"
+        },
+        "SAC": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "SAC excels at continuous control tasks, especially with complex observations"
+        },
+        "TD3": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "TD3 provides stable continuous control for driving tasks"
+        },
+        "DDPG": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "DDPG can work but TD3 generally provides better performance"
+        }
+      },
+      "tags": ["continuous-control", "visual", "driving"],
+      "color": "bg-error/10 border-error/20"
+    },
+    "FrozenLake-v1": {
+      "name": "Frozen Lake",
+      "version": "v1",
+      "category": "Toy Text",
+      "difficulty": "Easy",
+      "description": "Navigate a frozen lake to reach the goal while avoiding holes.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/toy_text/frozen_lake/",
+      "actionSpace": {
+        "type": "discrete",
+        "description": "Discrete(4)",
+        "details": "4 discrete actions: left, down, right, up"
+      },
+      "observationSpace": "Discrete(16)",
+      "rewardRange": "[0, 1]",
+      "successCriteria": "Reach the goal consistently",
+      "maxEpisodeSteps": 100,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "DQN works well for discrete state and action spaces"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "PPO may be overkill for such a simple environment"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C can work but simpler methods are often better"
+        },
+        "SAC": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "SAC is designed for continuous action spaces only"
+        },
+        "TD3": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "TD3 is designed for continuous action spaces only"
+        },
+        "DDPG": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DDPG is designed for continuous action spaces only"
+        }
+      },
+      "tags": ["beginner-friendly", "discrete-actions", "navigation"],
+      "color": "bg-success/10 border-success/20"
+    },
+    "Taxi-v3": {
+      "name": "Taxi",
+      "version": "v3",
+      "category": "Toy Text",
+      "difficulty": "Medium",
+      "description": "Pick up and drop off passengers in a grid world efficiently.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/toy_text/taxi/",
+      "actionSpace": {
+        "type": "discrete",
+        "description": "Discrete(6)",
+        "details": "6 discrete actions: south, north, east, west, pickup, dropoff"
+      },
+      "observationSpace": "Discrete(500)",
+      "rewardRange": "(-∞, ∞)",
+      "successCriteria": "Complete passenger deliveries efficiently",
+      "maxEpisodeSteps": 200,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "DQN handles complex discrete state spaces effectively"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO works well for hierarchical discrete tasks"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C can work but may need more training"
+        },
+        "SAC": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "SAC is designed for continuous action spaces only"
+        },
+        "TD3": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "TD3 is designed for continuous action spaces only"
+        },
+        "DDPG": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DDPG is designed for continuous action spaces only"
+        }
+      },
+      "tags": ["discrete-actions", "navigation", "hierarchical"],
+      "color": "bg-info/10 border-info/20"
+    },
+    "Blackjack-v1": {
+      "name": "Blackjack",
+      "version": "v1",
+      "category": "Toy Text",
+      "difficulty": "Easy",
+      "description": "Play the card game blackjack with optimal strategy learning.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/toy_text/blackjack/",
+      "actionSpace": {
+        "type": "discrete",
+        "description": "Discrete(2)",
+        "details": "2 discrete actions: hit (1) or stick (0)"
+      },
+      "observationSpace": "Tuple(Discrete(32), Discrete(11), Discrete(2))",
+      "rewardRange": "[-1, 1]",
+      "successCriteria": "Achieve positive expected return",
+      "maxEpisodeSteps": 100,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "DQN is perfect for discrete strategic decision making"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "PPO works but is overly complex for simple card games"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C can work but simpler methods are typically better"
+        },
+        "SAC": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "SAC is designed for continuous action spaces only"
+        },
+        "TD3": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "TD3 is designed for continuous action spaces only"
+        },
+        "DDPG": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DDPG is designed for continuous action spaces only"
+        }
+      },
+      "tags": ["beginner-friendly", "discrete-actions", "card-game"],
+      "color": "bg-success/10 border-success/20"
+    },
+    "CliffWalking-v1": {
+      "name": "Cliff Walking",
+      "version": "v1",
+      "category": "Toy Text",
+      "difficulty": "Medium",
+      "description": "Navigate from start to goal in a gridworld while avoiding a dangerous cliff that gives large penalties.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/toy_text/cliff_walking/",
+      "actionSpace": {
+        "type": "discrete",
+        "description": "Discrete(4)",
+        "details": "4 discrete actions: up, right, down, left"
+      },
+      "observationSpace": "Discrete(48)",
+      "rewardRange": "[-100, -1]",
+      "successCriteria": "Average reward > -15 over 100 episodes",
+      "maxEpisodeSteps": 200,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "DQN excels at learning optimal policies in deterministic grid worlds with large penalties"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO handles environments with large negative rewards effectively"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C works but may be less stable with large penalty spikes"
+        },
+        "SAC": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "SAC is designed for continuous action spaces only"
+        },
+        "TD3": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "TD3 is designed for continuous action spaces only"
+        },
+        "DDPG": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DDPG is designed for continuous action spaces only"
+        }
+      },
+      "tags": ["discrete-actions", "navigation", "penalties"],
+      "color": "bg-info/10 border-info/20"
+    },
+    "InvertedPendulum-v5": {
+      "name": "Inverted Pendulum",
+      "version": "v5",
+      "category": "MuJoCo",
+      "difficulty": "Easy",
+      "description": "MuJoCo version of CartPole with continuous actions. Balance a pole on a cart by applying continuous force control.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/mujoco/inverted_pendulum/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(1)",
+        "details": "1 continuous action: force applied to cart"
+      },
+      "observationSpace": "Box(4)",
+      "rewardRange": "[0, 1]",
+      "successCriteria": "Average reward > 950 over 100 episodes",
+      "maxEpisodeSteps": 1000,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but InvertedPendulum uses continuous control"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO handles continuous control tasks effectively, good for learning smooth balancing"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C works with continuous actions but less stable than PPO for balancing tasks"
+        },
+        "SAC": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "SAC excels at continuous control with sample efficiency"
+        },
+        "TD3": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "TD3 provides stable continuous control learning"
+        },
+        "DDPG": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "DDPG works but TD3 is generally more stable"
+        }
+      },
+      "tags": ["continuous-control", "balance", "mujoco", "beginner-friendly"],
+      "color": "bg-purple-500/10 border-purple-500/20"
+    },
+    "InvertedDoublePendulum-v5": {
+      "name": "Inverted Double Pendulum",
+      "version": "v5",
+      "category": "MuJoCo",
+      "difficulty": "Medium",
+      "description": "A more challenging 2-pole variation of CartPole with continuous control. Balance two connected poles on a cart.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/mujoco/inverted_double_pendulum/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(1)",
+        "details": "1 continuous action: force applied to cart"
+      },
+      "observationSpace": "Box(9)",
+      "rewardRange": "(-∞, ∞)",
+      "successCriteria": "Average reward > 9100 over 100 episodes",
+      "maxEpisodeSteps": 1000,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but InvertedDoublePendulum uses continuous control"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO handles complex continuous control effectively for coupled pendulum systems"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C works but may struggle with coupled dynamics"
+        },
+        "SAC": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "SAC excels at continuous control with challenging dynamics"
+        },
+        "TD3": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "TD3 provides stable learning for complex balancing tasks"
+        },
+        "DDPG": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "DDPG works but TD3 is generally more stable"
+        }
+      },
+      "tags": ["continuous-control", "balance", "mujoco", "coupled-dynamics"],
+      "color": "bg-purple-500/10 border-purple-500/20"
+    },
+    "Reacher-v5": {
+      "name": "Reacher",
+      "version": "v5",
+      "category": "MuJoCo",
+      "difficulty": "Medium",
+      "description": "A 2D robotic arm with the goal of reaching a randomly spawned target object. Precision continuous control task.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/mujoco/reacher/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(2)",
+        "details": "2 continuous actions: torques for shoulder and elbow joints"
+      },
+      "observationSpace": "Box(10)",
+      "rewardRange": "(-∞, 0]",
+      "successCriteria": "Average reward > -3.75 over 100 episodes",
+      "maxEpisodeSteps": 50,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but Reacher requires continuous control for precise reaching"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO handles continuous control and inverse kinematics learning effectively"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C works but may be less sample-efficient for reaching tasks"
+        },
+        "SAC": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "SAC excels at precise continuous control with sample efficiency"
+        },
+        "TD3": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "TD3 provides stable learning for robotic manipulation"
+        },
+        "DDPG": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "DDPG works but TD3 is generally more stable"
+        }
+      },
+      "tags": ["continuous-control", "robotics", "manipulation", "mujoco"],
+      "color": "bg-purple-500/10 border-purple-500/20"
+    },
+    "Pusher-v5": {
+      "name": "Pusher",
+      "version": "v5",
+      "category": "MuJoCo",
+      "difficulty": "Hard",
+      "description": "A 3D robotic arm with the goal of pushing a cylindrical object to a target location. Complex manipulation task.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/mujoco/pusher/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(7)",
+        "details": "7 continuous actions: torques for 7 arm joints"
+      },
+      "observationSpace": "Box(23)",
+      "rewardRange": "(-∞, ∞)",
+      "successCriteria": "Average reward > -30 over 100 episodes",
+      "maxEpisodeSteps": 100,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but Pusher requires continuous control for manipulation"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO handles complex manipulation tasks with contact dynamics effectively"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C may struggle with the complexity of manipulation and contact"
+        },
+        "SAC": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "SAC excels at complex continuous control with object manipulation"
+        },
+        "TD3": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "TD3 provides stable learning for manipulation tasks"
+        },
+        "DDPG": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "DDPG works but TD3 and SAC generally provide better performance"
+        }
+      },
+      "tags": [
+        "continuous-control",
+        "robotics",
+        "manipulation",
+        "mujoco",
+        "contact"
+      ],
+      "color": "bg-purple-500/10 border-purple-500/20"
+    },
+    "HalfCheetah-v5": {
+      "name": "Half Cheetah",
+      "version": "v5",
+      "category": "MuJoCo",
+      "difficulty": "Hard",
+      "description": "A 2D quadruped robot with the goal of running forward as fast as possible. High-speed locomotion task.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/mujoco/half_cheetah/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(6)",
+        "details": "6 continuous actions: torques for 6 joint rotors"
+      },
+      "observationSpace": "Box(17)",
+      "rewardRange": "(-∞, ∞)",
+      "successCriteria": "Average reward > 4800 over 100 episodes",
+      "maxEpisodeSteps": 1000,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but HalfCheetah requires continuous control for running"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO is excellent for locomotion tasks and gait learning"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C can work but may be less stable for fast locomotion"
+        },
+        "SAC": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "SAC excels at continuous control locomotion with sample efficiency"
+        },
+        "TD3": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "TD3 provides stable learning for running tasks"
+        },
+        "DDPG": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "DDPG works but TD3 and SAC generally provide better performance"
+        }
+      },
+      "tags": ["continuous-control", "robotics", "locomotion", "mujoco"],
+      "color": "bg-purple-500/10 border-purple-500/20"
+    },
+    "Hopper-v5": {
+      "name": "Hopper",
+      "version": "v5",
+      "category": "MuJoCo",
+      "difficulty": "Hard",
+      "description": "A 2D one-legged robot with the goal of hopping forward. Challenging balance and locomotion task.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/mujoco/hopper/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(3)",
+        "details": "3 continuous actions: torques for thigh, leg, and foot joints"
+      },
+      "observationSpace": "Box(11)",
+      "rewardRange": "(-∞, ∞)",
+      "successCriteria": "Average reward > 3800 over 100 episodes",
+      "maxEpisodeSteps": 1000,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but Hopper requires continuous control for hopping"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO handles balance and locomotion tasks effectively"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C may struggle with the balance requirements"
+        },
+        "SAC": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "SAC excels at continuous control with challenging balance dynamics"
+        },
+        "TD3": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "TD3 provides stable learning for hopping tasks"
+        },
+        "DDPG": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "DDPG works but TD3 and SAC generally provide better stability"
+        }
+      },
+      "tags": [
+        "continuous-control",
+        "robotics",
+        "locomotion",
+        "balance",
+        "mujoco"
+      ],
+      "color": "bg-purple-500/10 border-purple-500/20"
+    },
+    "Walker2d-v5": {
+      "name": "Walker2d",
+      "version": "v5",
+      "category": "MuJoCo",
+      "difficulty": "Hard",
+      "description": "A 2D bipedal robot with the goal of walking forward. Classic bipedal locomotion task.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/mujoco/walker2d/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(6)",
+        "details": "6 continuous actions: torques for both legs (thigh, leg, foot)"
+      },
+      "observationSpace": "Box(17)",
+      "rewardRange": "(-∞, ∞)",
+      "successCriteria": "Average reward > 5000 over 100 episodes",
+      "maxEpisodeSteps": 1000,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but Walker2d requires continuous control for walking"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO is excellent for bipedal locomotion and gait learning"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C may be less stable for bipedal walking"
+        },
+        "SAC": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "SAC excels at bipedal locomotion with sample efficiency"
+        },
+        "TD3": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "TD3 provides stable learning for walking tasks"
+        },
+        "DDPG": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "DDPG works but TD3 and SAC generally provide better performance"
+        }
+      },
+      "tags": [
+        "continuous-control",
+        "robotics",
+        "locomotion",
+        "bipedal",
+        "mujoco"
+      ],
+      "color": "bg-purple-500/10 border-purple-500/20"
+    },
+    "Swimmer-v5": {
+      "name": "Swimmer",
+      "version": "v5",
+      "category": "MuJoCo",
+      "difficulty": "Medium",
+      "description": "A 3-link swimming robot with the goal of swimming forward in a 2D fluid environment.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/mujoco/swimmer/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(2)",
+        "details": "2 continuous actions: torques between body links"
+      },
+      "observationSpace": "Box(8)",
+      "rewardRange": "(-∞, ∞)",
+      "successCriteria": "Average reward > 360 over 100 episodes",
+      "maxEpisodeSteps": 1000,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but Swimmer requires continuous control for swimming"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO handles continuous locomotion tasks effectively"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C works but may be less efficient for swimming tasks"
+        },
+        "SAC": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "SAC excels at continuous control with fluid dynamics"
+        },
+        "TD3": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "TD3 provides stable learning for swimming tasks"
+        },
+        "DDPG": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "DDPG works but TD3 and SAC generally provide better performance"
+        }
+      },
+      "tags": ["continuous-control", "locomotion", "swimming", "mujoco"],
+      "color": "bg-purple-500/10 border-purple-500/20"
+    },
+    "Humanoid-v5": {
+      "name": "Humanoid",
+      "version": "v5",
+      "category": "MuJoCo",
+      "difficulty": "Expert",
+      "description": "A 3D bipedal humanoid robot with the goal of running forward. Most complex locomotion environment with 17-DOF control.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/mujoco/humanoid/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(17)",
+        "details": "17 continuous actions: torques for full humanoid body"
+      },
+      "observationSpace": "Box(348)",
+      "rewardRange": "(-∞, ∞)",
+      "successCriteria": "Average reward > 6000 over 100 episodes",
+      "maxEpisodeSteps": 1000,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but Humanoid requires continuous control for full-body coordination"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO is highly effective for complex humanoid locomotion with high-dimensional control"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C may struggle with the extreme complexity of humanoid control"
+        },
+        "SAC": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "SAC excels at high-dimensional continuous control with excellent sample efficiency"
+        },
+        "TD3": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "TD3 provides stable learning for complex humanoid tasks"
+        },
+        "DDPG": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "DDPG works but TD3 and SAC generally provide better stability for complex tasks"
+        }
+      },
+      "tags": [
+        "continuous-control",
+        "robotics",
+        "locomotion",
+        "humanoid",
+        "mujoco",
+        "expert"
+      ],
+      "color": "bg-purple-500/10 border-purple-500/20"
+    },
+    "HumanoidStandup-v5": {
+      "name": "Humanoid Standup",
+      "version": "v5",
+      "category": "MuJoCo",
+      "difficulty": "Expert",
+      "description": "A 3D humanoid robot with the goal of standing up from the ground. Challenging postural control task.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/mujoco/humanoid_standup/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(17)",
+        "details": "17 continuous actions: torques for full humanoid body"
+      },
+      "observationSpace": "Box(348)",
+      "rewardRange": "(-∞, ∞)",
+      "successCriteria": "Average reward > 400000 over 100 episodes",
+      "maxEpisodeSteps": 1000,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but HumanoidStandup requires continuous control for standup sequence"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO is highly effective for complex postural control tasks"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C may struggle with the extreme complexity of standup coordination"
+        },
+        "SAC": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "SAC excels at high-dimensional continuous control with challenging objectives"
+        },
+        "TD3": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "TD3 provides stable learning for complex standup tasks"
+        },
+        "DDPG": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "DDPG works but TD3 and SAC generally provide better stability"
+        }
+      },
+      "tags": [
+        "continuous-control",
+        "robotics",
+        "balance",
+        "humanoid",
+        "mujoco",
+        "expert"
+      ],
+      "color": "bg-purple-500/10 border-purple-500/20"
+    },
+    "Ant-v5": {
+      "name": "Ant",
+      "version": "v5",
+      "category": "MuJoCo",
+      "difficulty": "Expert",
+      "description": "A 3D quadruped robot that must coordinate four legs to move forward efficiently. Advanced continuous control with complex multi-joint dynamics.",
+      "documentationUrl": "https://gymnasium.farama.org/environments/mujoco/ant/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(8)",
+        "details": "8 continuous actions: torques for 2 joints per leg (4 legs total)"
+      },
+      "observationSpace": "Box(105)",
+      "rewardRange": "(-∞, ∞)",
+      "successCriteria": "Average reward > 6000 over 100 episodes",
+      "maxEpisodeSteps": 1000,
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but Ant requires continuous control for precise multi-joint coordination"
+        },
+        "PPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "PPO is highly effective for complex continuous control and locomotion tasks with high-dimensional action spaces"
+        },
+        "A2C": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "A2C can work but may be less stable and sample-efficient for such complex continuous control"
+        },
+        "SAC": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "SAC excels at high-dimensional continuous control with excellent sample efficiency and stability"
+        },
+        "TD3": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "TD3 provides stable learning for complex continuous control with reduced overestimation"
+        },
+        "DDPG": {
+          "compatible": true,
+          "recommended": false,
+          "reason": "DDPG works but TD3 and SAC generally provide better stability and performance"
+        }
+      },
+      "tags": [
+        "continuous-control",
+        "robotics",
+        "locomotion",
+        "multi-joint",
+        "mujoco",
+        "expert"
+      ],
+      "color": "bg-purple-500/10 border-purple-500/20"
+    },
+    "simple_spread_v3": {
+      "name": "Simple Spread (Multi-Agent)",
+      "version": "v3",
+      "category": "Multi-Agent",
+      "difficulty": "Medium",
+      "description": "3 cooperative agents must spread out to cover 3 landmarks. Agents are rewarded for covering all landmarks and penalized for colliding with each other. This encourages coordination and spatial reasoning.",
+      "documentationUrl": "https://pettingzoo.farama.org/environments/mpe/simple_spread/",
+      "actionSpace": {
+        "type": "continuous",
+        "description": "Box(5) per agent",
+        "details": "5 continuous actions per agent: no action, move left, move right, move down, move up"
+      },
+      "observationSpace": "Box(18) per agent",
+      "rewardRange": "(-∞, 0]",
+      "successCriteria": "Average reward > -50 (trained IPPO)",
+      "maxEpisodeSteps": 25,
+      "multiAgent": {
+        "enabled": true,
+        "numAgents": 3,
+        "agentType": "homogeneous",
+        "scenarioType": "cooperative",
+        "communication": false,
+        "framework": "pettingzoo"
+      },
+      "compatibleAlgorithms": {
+        "DQN": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "DQN requires discrete action spaces, but Simple Spread uses continuous control"
+        },
+        "PPO": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "Standard PPO doesn't support multi-agent scenarios. Use IPPO instead"
+        },
+        "A2C": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "Standard A2C doesn't support multi-agent scenarios"
+        },
+        "SAC": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "Standard SAC doesn't support multi-agent scenarios"
+        },
+        "TD3": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "Standard TD3 doesn't support multi-agent scenarios"
+        },
+        "DDPG": {
+          "compatible": false,
+          "recommended": false,
+          "reason": "Standard DDPG doesn't support multi-agent scenarios"
+        },
+        "IPPO": {
+          "compatible": true,
+          "recommended": true,
+          "reason": "IPPO (Independent PPO) is designed for multi-agent cooperative scenarios with continuous actions"
+        }
+      },
+      "tags": [
+        "multi-agent",
+        "cooperative",
+        "continuous-control",
+        "navigation",
+        "coordination"
+      ],
+      "color": "bg-cyan-500/10 border-cyan-500/20"
+    }
+  },
+  "algorithms": {
+    "DQN": {
+      "name": "Deep Q-Network",
+      "description": "Value-based method for discrete action spaces using experience replay and target networks",
+      "actionSpaceTypes": ["discrete"],
+      "strengths": [
+        "Sample efficient",
+        "Stable learning",
+        "Good for discrete control"
+      ],
+      "weaknesses": ["Only discrete actions", "Can overestimate Q-values"],
+      "bestFor": ["Discrete control", "Atari games", "Simple navigation"]
+    },
+    "PPO": {
+      "name": "Proximal Policy Optimization",
+      "description": "Policy gradient method that works with both discrete and continuous action spaces",
+      "actionSpaceTypes": ["discrete", "continuous"],
+      "strengths": [
+        "Stable",
+        "Works with any action space",
+        "Good general performance"
+      ],
+      "weaknesses": ["Sample inefficient", "Requires tuning"],
+      "bestFor": ["Continuous control", "Robotics", "General purpose"]
+    },
+    "A2C": {
+      "name": "Advantage Actor-Critic",
+      "description": "Actor-critic method combining policy gradient with value estimation",
+      "actionSpaceTypes": ["discrete", "continuous"],
+      "strengths": [
+        "Fast training",
+        "Low variance",
+        "Works with any action space"
+      ],
+      "weaknesses": ["Less stable than PPO", "Sensitive to hyperparameters"],
+      "bestFor": ["Simple environments", "Fast prototyping"]
+    },
+    "SAC": {
+      "name": "Soft Actor-Critic",
+      "description": "Off-policy method for continuous control with automatic entropy tuning",
+      "actionSpaceTypes": ["continuous"],
+      "strengths": ["Sample efficient", "Stable", "Automatic exploration"],
+      "weaknesses": ["Only continuous actions", "Complex to tune"],
+      "bestFor": ["Continuous control", "Robotics", "Complex manipulation"]
+    },
+    "TD3": {
+      "name": "Twin Delayed DDPG",
+      "description": "Improved DDPG with twin critics and delayed policy updates for continuous control",
+      "actionSpaceTypes": ["continuous"],
+      "strengths": [
+        "Stable",
+        "Reduced overestimation",
+        "Good for continuous control"
+      ],
+      "weaknesses": ["Only continuous actions", "Slower than SAC"],
+      "bestFor": ["Continuous control", "Robotics", "Stable training"]
+    },
+    "DDPG": {
+      "name": "Deep Deterministic Policy Gradient",
+      "description": "Deterministic policy gradient method for continuous action spaces",
+      "actionSpaceTypes": ["continuous"],
+      "strengths": ["Good for continuous control", "Deterministic policies"],
+      "weaknesses": [
+        "Can be unstable",
+        "Sensitive to hyperparameters",
+        "Superseded by TD3"
+      ],
+      "bestFor": [
+        "Continuous control",
+        "When deterministic policies are needed"
+      ]
+    },
+    "IPPO": {
+      "name": "Independent PPO",
+      "description": "Multi-agent extension of PPO where each agent learns independently with its own policy",
+      "actionSpaceTypes": ["discrete", "continuous"],
+      "strengths": [
+        "Scales to many agents",
+        "Simple and stable",
+        "Works with both discrete and continuous actions",
+        "No communication overhead"
+      ],
+      "weaknesses": [
+        "Agents don't share knowledge",
+        "Non-stationarity from other agents",
+        "Not sample efficient"
+      ],
+      "bestFor": [
+        "Multi-agent cooperative tasks",
+        "Homogeneous agents",
+        "Decentralized learning"
+      ]
+    }
+  },
+  "categories": {
+    "Classic Control": {
+      "name": "Classic Control",
+      "description": "Simple control problems with continuous or discrete actions",
+      "difficulty": "Easy to Medium",
+      "environments": [
+        "CartPole-v1",
+        "MountainCar-v0",
+        "Acrobot-v1",
+        "Pendulum-v1",
+        "LunarLander-v3"
+      ]
+    },
+    "Box2D": {
+      "name": "Box2D Physics",
+      "description": "2D physics-based environments with complex dynamics",
+      "difficulty": "Hard to Expert",
+      "environments": ["BipedalWalker-v3", "CarRacing-v3"]
+    },
+    "Toy Text": {
+      "name": "Toy Text",
+      "description": "Simple text-based environments for learning fundamentals",
+      "difficulty": "Easy to Medium",
+      "environments": [
+        "FrozenLake-v1",
+        "Taxi-v3",
+        "Blackjack-v1",
+        "CliffWalking-v1"
+      ]
+    },
+    "MuJoCo": {
+      "name": "MuJoCo Physics",
+      "description": "Advanced 3D physics-based robotic environments with complex multi-joint dynamics",
+      "difficulty": "Easy to Expert",
+      "environments": [
+        "InvertedPendulum-v5",
+        "InvertedDoublePendulum-v5",
+        "Reacher-v5",
+        "Pusher-v5",
+        "Swimmer-v5",
+        "HalfCheetah-v5",
+        "Hopper-v5",
+        "Walker2d-v5",
+        "Humanoid-v5",
+        "HumanoidStandup-v5",
+        "Ant-v5"
+      ]
+    },
+    "Multi-Agent": {
+      "name": "Multi-Agent",
+      "description": "Cooperative and competitive multi-agent scenarios using PettingZoo",
+      "difficulty": "Medium to Expert",
+      "environments": ["simple_spread_v3"]
+    }
+  }
+}

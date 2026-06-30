@@ -1,0 +1,12 @@
+# Stage 2: Multi-Agent RL Dependencies
+# Install with: pip install -r requirements_stage2.txt
+
+# PettingZoo - Multi-agent RL environments
+pettingzoo[mpe]>=1.24.0
+
+# SuperSuit - Wrappers for PettingZoo
+supersuit>=3.9.0
+
+# Additional dependencies for multi-agent
+# (Ray RLlib is optional but recommended for MAPPO)
+# ray[rllib]>=2.9.0  # Uncomment to use Ray RLlib for MAPPO

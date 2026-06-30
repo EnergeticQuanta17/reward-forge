@@ -1,0 +1,199 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* RLPlayground Design System - Modern RL Experimentation Platform */
+
+@layer base {
+  :root {
+    /* Core Background & Foreground */
+    --background: 0 0% 100%;
+    --foreground: 224 71% 4%;
+
+    /* RL Playground Brand Colors */
+    --primary: 262 83% 58%;        /* Modern Purple */
+    --primary-glow: 262 83% 70%;   /* Lighter Purple */
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 220 13% 91%;
+    --secondary-foreground: 224 71% 4%;
+
+    /* Accent Colors for RL Features */
+    --success: 142 76% 36%;        /* Training Success Green */
+    --success-glow: 142 76% 50%;
+    --warning: 38 92% 50%;         /* Warning Orange */
+    --error: 0 84% 60%;            /* Error Red */
+    --info: 199 89% 48%;           /* Info Blue */
+
+    /* Neutral Grays */
+    --muted: 220 14% 96%;
+    --muted-foreground: 220 9% 46%;
+    --accent: 220 14% 96%;
+    --accent-foreground: 224 71% 4%;
+
+    /* Interface Elements */
+    --card: 0 0% 100%;
+    --card-foreground: 224 71% 4%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 224 71% 4%;
+    --border: 220 13% 91%;
+    --input: 220 13% 91%;
+    --ring: 262 83% 58%;
+
+    /* RL-Specific Gradients */
+    --gradient-primary: linear-gradient(135deg, hsl(262, 83%, 58%), hsl(262, 83%, 70%));
+    --gradient-success: linear-gradient(135deg, hsl(142, 76%, 36%), hsl(142, 76%, 50%));
+    --gradient-hero: linear-gradient(135deg, hsl(262, 83%, 58%) 0%, hsl(199, 89%, 48%) 100%);
+    --gradient-card: linear-gradient(145deg, hsl(0, 0%, 100%) 0%, hsl(220, 14%, 98%) 100%);
+
+    /* Shadows for Depth */
+    --shadow-sm: 0 1px 2px 0 hsl(0 0% 0% / 0.05);
+    --shadow-md: 0 4px 6px -1px hsl(0 0% 0% / 0.1), 0 2px 4px -1px hsl(0 0% 0% / 0.06);
+    --shadow-lg: 0 10px 15px -3px hsl(0 0% 0% / 0.1), 0 4px 6px -2px hsl(0 0% 0% / 0.05);
+    --shadow-glow: 0 0 20px hsl(262 83% 58% / 0.3);
+    --shadow-success: 0 0 20px hsl(142 76% 36% / 0.3);
+
+    /* Animation Variables */
+    --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    --transition-spring: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    /* Dark Mode - Deep Space Theme */
+    --background: 224 71% 4%;
+    --foreground: 213 31% 91%;
+
+    --primary: 262 83% 68%;
+    --primary-glow: 262 83% 80%;
+    --primary-foreground: 224 71% 4%;
+
+    --secondary: 215 28% 17%;
+    --secondary-foreground: 213 31% 91%;
+
+    --success: 142 76% 50%;
+    --success-glow: 142 76% 60%;
+    --warning: 38 92% 60%;
+    --error: 0 84% 70%;
+    --info: 199 89% 58%;
+
+    --muted: 215 28% 17%;
+    --muted-foreground: 217 11% 65%;
+    --accent: 215 28% 17%;
+    --accent-foreground: 213 31% 91%;
+
+    --card: 224 71% 4%;
+    --card-foreground: 213 31% 91%;
+    --popover: 224 71% 4%;
+    --popover-foreground: 213 31% 91%;
+    --border: 215 28% 17%;
+    --input: 215 28% 17%;
+    --ring: 262 83% 68%;
+
+    /* Dark Mode Gradients */
+    --gradient-primary: linear-gradient(135deg, hsl(262, 83%, 68%), hsl(262, 83%, 80%));
+    --gradient-success: linear-gradient(135deg, hsl(142, 76%, 50%), hsl(142, 76%, 60%));
+    --gradient-hero: linear-gradient(135deg, hsl(262, 83%, 68%) 0%, hsl(199, 89%, 58%) 100%);
+    --gradient-card: linear-gradient(145deg, hsl(224, 71%, 4%) 0%, hsl(215, 28%, 17%) 100%);
+
+    /* Enhanced Dark Shadows */
+    --shadow-glow: 0 0 30px hsl(262 83% 68% / 0.4);
+    --shadow-success: 0 0 30px hsl(142 76% 50% / 0.4);
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-inter;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+
+  /* Typography Styles */
+  .text-gradient {
+    background: var(--gradient-primary);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .text-hero {
+    @apply text-4xl md:text-6xl lg:text-7xl font-bold leading-tight;
+  }
+
+  .text-subtitle {
+    @apply text-lg md:text-xl text-muted-foreground font-medium;
+  }
+
+  /* Glass Morphism Effects */
+  .glass {
+    background: color-mix(in srgb, hsl(var(--card)) 80%, transparent);
+    backdrop-filter: blur(12px);
+    border: 1px solid color-mix(in srgb, hsl(var(--border)) 50%, transparent);
+  }
+
+  .glass-strong {
+    background: color-mix(in srgb, hsl(var(--card)) 95%, transparent);
+    backdrop-filter: blur(16px);
+    border: 1px solid color-mix(in srgb, hsl(var(--border)) 30%, transparent);
+  }
+
+  /* Glow Effects */
+  .glow-primary {
+    box-shadow: var(--shadow-glow);
+  }
+
+  .glow-success {
+    box-shadow: var(--shadow-success);
+  }
+
+  /* Smooth Animations */
+  .animate-smooth {
+    transition: var(--transition-smooth);
+  }
+
+  .animate-spring {
+    transition: var(--transition-spring);
+  }
+
+  /* Hover Scale Effect */
+  .hover-lift {
+    @apply transition-transform duration-300 hover:scale-105 hover:-translate-y-1;
+  }
+
+  /* Floating Animation */
+  @keyframes float {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-10px); }
+  }
+
+  .animate-float {
+    animation: float 3s ease-in-out infinite;
+  }
+
+  /* Pulse Glow Animation */
+  @keyframes pulse-glow {
+    0%, 100% { box-shadow: 0 0 20px hsl(var(--primary) / 0.3); }
+    50% { box-shadow: 0 0 40px hsl(var(--primary) / 0.6); }
+  }
+
+  .animate-pulse-glow {
+    animation: pulse-glow 2s ease-in-out infinite;
+  }
+
+  /* Training Progress Animations */
+  @keyframes training-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.7; }
+  }
+
+  .animate-training {
+    animation: training-pulse 1.5s ease-in-out infinite;
+  }
+}

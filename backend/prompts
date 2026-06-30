@@ -1,0 +1,4 @@
+Also I want to overlay the action on the video, 
+For example of cartpole, left arrow(on the cartpole) when at that step the agent decided to move the cart pole to the left.
+Check if this kind of feature is already present in RL libraries
+Each environment would have differenet set of actions that can be taken, keep that in mind when implemneting. Ask any doubts along the way. This is going to be a unique feature, very cool feature

@@ -1,0 +1,71 @@
+-------------
+HIGH PRIORITY
+-------------
+
+Rewards not always increasing over time, fix it (VERY IMPORTANT BEFORE RELEASE)
+
+
+
+
+
+---------------
+MEDIUM PRIORITY
+---------------
+
+
+
+
+
+
+
+------------
+LOW PRIORITY
+------------
+
+Visualizing how the training is happening
+    For example, DQN --> showing the neural net weights
+    Neural network must be native to UI, only the values will come from backend
+
+Auth for users
+User settings store so they dont have to set everything again
+
+
+
+------------
+AESTHETICS
+------------
+"Backend connected", just green dot
+    and hover = Backend connected
+
+
+------------
+RECENTLY COMPLETED
+------------
+✅ Upload Model Package Feature
+   - Frontend: Upload Model button with file input (accepts .zip files)
+   - Backend: load_model_package endpoint to process uploaded ZIP files
+   - Extracts and loads: model weights, config.json, environment_info.json, training_stats.json
+   - Auto-applies loaded configuration (algorithm, environment, hyperparameters) to UI
+   - Creates new session for continued experimentation with loaded model
+   - User can upload previously saved model and continue experimenting immediately
+
+✅ Save Model Package Feature
+   - Backend creates ZIP package with:
+     ├── model_weights/       # Actual model weights files
+     ├── config.json          # Hyperparameters used  
+     ├── environment_info.json# Environment details
+     └── training_stats.json  # Performance metrics
+   - Frontend downloads complete package automatically
+   - Fallback to JSON export when backend not connected
+
+✅ Success Rate Metric Removal
+   - Removed success rate from Dashboard metrics tab
+   - Removed success rate from PerformanceCharts statistics
+   - Added note explaining success rate should be user-configurable
+   - Updated grid layouts from 4 to 3 columns
+
+✅ Simplified Control Buttons
+   - Removed redundant "Stop" button (conflicted with Reset functionality)
+   - Enhanced Reset button to stop active training AND reset all metrics
+   - Cleaner UI with logical workflow: Start → Pause/Resume → Reset
+
