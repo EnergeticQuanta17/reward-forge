@@ -33,7 +33,8 @@ class ConnectionManager:
         if session_to_remove:
             del self.session_connections[session_to_remove]
             from app import state
-            state.rl_manager.unregister_websocket_handler(session_to_remove)
+            if state.rl_manager:
+                state.rl_manager.unregister_websocket_handler(session_to_remove)
 
         logger.info(f"WebSocket disconnected: {connection_id}")
 
