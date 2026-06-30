@@ -318,6 +318,8 @@ export interface QueueStatsMessage extends BaseWebSocketMessage {
     totalCount: number;
     maxConcurrent: number;
     gpuUsage: number;
+    cpuCores: number;
+    cpuPerCoreUsage: number[];
   };
 }
 
