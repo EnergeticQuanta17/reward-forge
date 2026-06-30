@@ -71,6 +71,18 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const sessionIdRef = useRef<string>(getOrCreateSessionId());
   const { toast } = useToast();
 
+  // Refs to read current connection state inside the stable connect callback
+  // without depending on connectionState in the callback deps (which would
+  // change the callback identity on every state transition and defeat the
+  // reconnect backoff).
+  const isConnectingRef = useRef(false);
+  const isConnectedRef = useRef(false);
+
+  useEffect(() => {
+    isConnectingRef.current = connectionState.isConnecting;
+    isConnectedRef.current = connectionState.isConnected;
+  }, [connectionState]);
+
   // Log connection state changes
   useEffect(() => {
     console.log(`[WebSocket ${sessionIdRef.current}] Connection state changed:`, {
@@ -82,7 +94,7 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [connectionState]);
 
   const connect = useCallback(() => {
-    if (connectionState.isConnecting || connectionState.isConnected) {
+    if (isConnectingRef.current || isConnectedRef.current) {
       console.log(`[WebSocket ${sessionIdRef.current}] Connect called but already connecting/connected`);
       return;
     }
@@ -113,7 +125,6 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           const initMessage = {
             type: "initialize_session",
             data: { session_id: sessionIdRef.current },
-            session_id: sessionIdRef.current
           };
           ws.send(JSON.stringify(initMessage));
           console.log(`[WebSocket ${sessionIdRef.current}] Session initialization message sent`);
@@ -256,7 +267,7 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }, delay);
       }
     }
-  }, [connectionState.isConnecting, connectionState.isConnected, toast]);
+  }, [toast]); // Stable: does NOT depend on connectionState
 
   const disconnect = useCallback(() => {
     console.log(`[WebSocket ${sessionIdRef.current}] Disconnect called`);
@@ -331,11 +342,11 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     console.log(`[WebSocket ${sessionIdRef.current}] Message callback unregistered, total: ${messageCallbacksRef.current.size}`);
   }, []);
 
-  // Auto-connect on mount
+  // Auto-connect on mount (runs once; connect is stable via refs)
   useEffect(() => {
     console.log(`[WebSocket ${sessionIdRef.current}] WebSocketProvider mounted, auto-connecting...`);
     connect();
-    
+
     // Cleanup on unmount (when user closes tab/refreshes)
     return () => {
       console.log(`[WebSocket ${sessionIdRef.current}] WebSocketProvider unmounting, cleaning up...`);
@@ -344,7 +355,8 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       // Don't clear session ID - it should persist across refreshes
     };
-  }, [connect]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Handle browser refresh/close
   useEffect(() => {
