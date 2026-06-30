@@ -71,7 +71,7 @@ async def websocket_endpoint(websocket: WebSocket):
     try:
         while True:
             message = await websocket.receive_text()
-            logger.info(f"[31mReceived message: {message}[0m")
+                        logger.info(f"\033[31mReceived message: {message}\033[0m")
 
             try:
                 data = parse_websocket_message(message)
