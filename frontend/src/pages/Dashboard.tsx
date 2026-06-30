@@ -587,9 +587,6 @@ const Dashboard = () => {
       };
 
       validateSession();
-    } else if (sessionId) {
-      // Session ID from job_id will be set when job is loaded
-      setSessionId(sessionId);
     }
 
     if (jobId) {
@@ -614,6 +611,13 @@ const Dashboard = () => {
 
           selectEnvironment(job.environment);
           selectAlgorithm(job.algorithm);
+
+          // Set session ID AFTER environment/algorithm selection to prevent
+          // selectEnvironment/selectAlgorithm from wiping it (they reset sessionId
+          // to null when the env/algorithm changes).
+          if (sessionId) {
+            setSessionId(sessionId);
+          }
 
           if (job.status === 'completed') {
             const historyResponse = await fetch(`http://localhost:8000/api/jobs/${jobId}/history`);
