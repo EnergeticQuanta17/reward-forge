@@ -22,6 +22,12 @@ export interface Job {
   hyperparameters?: Record<string, any>;
   logs?: string[];
   sessionId?: string;
+  // Fields emitted by backend Job.to_dict() that were missing
+  queuePosition?: number;
+  rqJobId?: string;
+  videoPath?: string;
+  modelPath?: string;
+  metricsPath?: string;
 }
 
 export interface CreateJobRequest {
