@@ -14,8 +14,11 @@ export const ChallengeCard = ({ challenge }: ChallengeCardProps) => {
 
   const difficultyStars = "★".repeat(challenge.difficulty) + "☆".repeat(5 - challenge.difficulty);
 
-  const handleTryChallenge = () => {
-    navigate(`/playground/sandbox/challenge/${challenge.challengeId}`);
+    const handleTryChallenge = () => {
+    // Navigate to the playground with the challenge ID as a query parameter.
+    // There is no dedicated challenge-sandbox route; the Playground page can
+    // read the ?challenge= param to pre-configure the environment.
+    navigate(`/playground?challenge=${challenge.challengeId}`);
   };
 
   const handleViewLeaderboard = () => {
