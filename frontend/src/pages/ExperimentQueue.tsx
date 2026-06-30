@@ -390,26 +390,24 @@ const ExperimentQueue = () => {
       };
     
     
-      const handleMaxConcurrentChange = (value: string) => {
+      const handleMaxConcurrentChange = async (value: string) => {
         const maxConcurrent = parseInt(value);
         try {
-          // Send via WebSocket
-          if (connectionState.isConnected) {
-            sendMessage({
-              type: 'update_max_concurrent',
-              data: { max_concurrent: maxConcurrent },
-            });
+          // Use REST API — the backend has no WebSocket handler for this.
+          const response = await fetch('http://localhost:8000/api/queue/max-concurrent', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ max_concurrent: maxConcurrent }),
+          });
+
+          if (response.ok) {
             setQueueStats(prev => ({ ...prev, maxConcurrent }));
             toast({
               title: 'Max Concurrent Updated',
               description: `Maximum concurrent jobs set to ${maxConcurrent}`,
             });
           } else {
-            toast({
-              title: 'Backend Offline',
-              description: 'Cannot update max concurrent - backend is not connected',
-              variant: 'destructive',
-            });
+            throw new Error('Failed to update max concurrent');
           }
         } catch (error) {
           console.error('Error updating max concurrent:', error);
