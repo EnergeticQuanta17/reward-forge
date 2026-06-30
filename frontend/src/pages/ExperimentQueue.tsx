@@ -366,21 +366,19 @@ const ExperimentQueue = () => {
     
       const handleClearAllJobs = async () => {
         try {
-          const response = await fetch('http://localhost:8000/api/jobs/clear-all', {
-            method: 'DELETE',
+          // No bulk "clear all" endpoint exists on the backend;
+          // delete each job individually via DELETE /api/jobs/{id}.
+          const deletePromises = jobs.map(job =>
+            fetch(`http://localhost:8000/api/jobs/${job.id}`, { method: 'DELETE' })
+          );
+          await Promise.all(deletePromises);
+
+          fetchJobs();
+          fetchQueueStats();
+          toast({
+            title: 'All Jobs Cleared',
+            description: `Removed ${jobs.length} job(s).`,
           });
-    
-          if (response.ok) {
-            const data = await response.json();
-            fetchJobs();
-            fetchQueueStats();
-            toast({
-              title: 'All Jobs Cleared',
-              description: `Removed ${data.count} job(s).`,
-            });
-          } else {
-            throw new Error('Failed to clear all jobs');
-          }
         } catch (error) {
           console.error('Error clearing all jobs:', error);
           toast({
