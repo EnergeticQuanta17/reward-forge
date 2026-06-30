@@ -118,6 +118,10 @@ const ExplainableRL: React.FC = () => {
 
   // Video and timeline state
   const [isPlaying, setIsPlaying] = useState(false);
+  // Ref mirror of isPlaying so the WebSocket message handler (which is memoized
+  // and would otherwise capture a stale value) always reads the current state.
+  const isPlayingRef = useRef(false);
+  useEffect(() => { isPlayingRef.current = isPlaying; }, [isPlaying]);
   const [currentStep, setCurrentStep] = useState(1);
   const [autoSync, setAutoSync] = useState(true);
   const [playbackSpeed, setPlaybackSpeed] = useState('1');
@@ -297,7 +301,7 @@ const ExplainableRL: React.FC = () => {
       case 'demo_frame':
         // Render the frame when playing through the episode
         // Only render if we are actually playing or expecting frames
-        if (isPlaying) {
+        if (isPlayingRef.current) {
           // console.log('[ExplainableRL] Demo frame received:', message.data);
           handleDemoFrame(message.data);
         }
