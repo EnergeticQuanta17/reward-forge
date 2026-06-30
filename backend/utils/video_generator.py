@@ -11,7 +11,7 @@ import numpy as np
 import cv2
 from typing import Optional
 from datetime import datetime
-from config import VIDEO_SAVE_PATH, VIDEO_FPS, VIDEO_MAX_DURATION_SECONDS
+from core.config import VIDEO_SAVE_PATH, VIDEO_FPS, VIDEO_MAX_DURATION_SECONDS
 from utils.action_overlay import draw_action_on_frame
 
 logger = logging.getLogger(__name__)

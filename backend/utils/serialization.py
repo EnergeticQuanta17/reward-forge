@@ -446,7 +446,7 @@ def encode_image_to_jpeg_base64(image: np.ndarray, quality: int = 85) -> str:
 
 def validate_hyperparameters(algorithm: str, hyperparams: Dict[str, Any]) -> Dict[str, Any]:
     """Validate and normalize hyperparameters for an algorithm."""
-    from algorithm_configs import ALGORITHM_CONFIGS, PARAMETER_ALIASES
+    from training.algorithm_configs import ALGORITHM_CONFIGS, PARAMETER_ALIASES
     
     if algorithm not in ALGORITHM_CONFIGS:
         raise ValueError(f"Unknown algorithm: {algorithm}")

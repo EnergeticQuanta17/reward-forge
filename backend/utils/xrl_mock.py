@@ -4,7 +4,7 @@ import math
 import random
 from typing import List
 
-from models.xrl import (
+from schemas.xrl import (
     ObservationData,
     TimelineStep,
     ExplanationData,

@@ -2,7 +2,7 @@ import redis
 import json
 import logging
 from typing import Set, Optional
-from config import REDIS_HOST, REDIS_PORT, REDIS_DB, REDIS_PASSWORD, SESSION_IDS_KEY
+from core.config import REDIS_HOST, REDIS_PORT, REDIS_DB, REDIS_PASSWORD, SESSION_IDS_KEY
 
 logger = logging.getLogger(__name__)
 

@@ -9,7 +9,7 @@ import json
 import logging
 from typing import Dict, Any, Optional
 from redis import Redis
-from config import REDIS_METRICS_TTL, REDIS_METRICS_KEY_PREFIX
+from core.config import REDIS_METRICS_TTL, REDIS_METRICS_KEY_PREFIX
 
 logger = logging.getLogger(__name__)
 

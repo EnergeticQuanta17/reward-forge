@@ -14,14 +14,14 @@ def test_imports():
     print("Testing imports...")
     
     try:
-        from config import WEBSOCKET_HOST, WEBSOCKET_PORT
+        from core.config import WEBSOCKET_HOST, WEBSOCKET_PORT
         print("✓ Config module imported successfully")
     except ImportError as e:
         print(f"✗ Config import failed: {e}")
         return False
     
     try:
-        from algorithm_configs import ALGORITHM_CONFIGS, ENVIRONMENT_CATEGORIES
+        from training.algorithm_configs import ALGORITHM_CONFIGS, ENVIRONMENT_CATEGORIES
         print("✓ Algorithm configs imported successfully")
     except ImportError as e:
         print(f"✗ Algorithm configs import failed: {e}")
@@ -40,8 +40,8 @@ def test_config_values():
     """Test configuration values."""
     print("\nTesting configuration values...")
     
-    from config import WEBSOCKET_HOST, WEBSOCKET_PORT, MAX_CONCURRENT_SESSIONS
-    from algorithm_configs import ALGORITHM_CONFIGS
+    from core.config import WEBSOCKET_HOST, WEBSOCKET_PORT, MAX_CONCURRENT_SESSIONS
+    from training.algorithm_configs import ALGORITHM_CONFIGS
     
     # Test basic config
     assert isinstance(WEBSOCKET_HOST, str), "WEBSOCKET_HOST should be string"
@@ -97,7 +97,7 @@ def test_environment_configs():
     """Test environment configurations."""
     print("\nTesting environment configurations...")
     
-    from algorithm_configs import ENVIRONMENT_CATEGORIES
+    from training.algorithm_configs import ENVIRONMENT_CATEGORIES
     
     # Check structure
     assert isinstance(ENVIRONMENT_CATEGORIES, dict), "Environment categories should be dict"

@@ -1,0 +1,16 @@
+"""Shared application state — initialized once in application.py, imported everywhere."""
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from training.rl_manager import RLManager
+    from explainability.handler import ExplainableAIHandler
+    from jobs.queue_manager import JobQueueManager
+    from app.websocket.connection_manager import ConnectionManager
+    from redis import Redis
+
+# These are set by app/application.py during app creation.
+rl_manager: "RLManager" = None  # type: ignore[assignment]
+explainable_ai_handler: "ExplainableAIHandler" = None  # type: ignore[assignment]
+job_queue_manager: "JobQueueManager" = None  # type: ignore[assignment]
+manager: "ConnectionManager" = None  # type: ignore[assignment]
+redis_conn: "Redis" = None  # type: ignore[assignment]

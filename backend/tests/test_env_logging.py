@@ -10,7 +10,7 @@ import os
 # Add the parent directory to the path so we can import modules from main package
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from environment_manager import EnvironmentManager
+from training.environment_manager import EnvironmentManager
 
 # Set up logging to see the output
 logging.basicConfig(

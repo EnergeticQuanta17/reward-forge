@@ -67,7 +67,7 @@ async def test_basic_functionality():
     
     try:
         # Test configuration
-        from config import WEBSOCKET_HOST, WEBSOCKET_PORT
+        from core.config import WEBSOCKET_HOST, WEBSOCKET_PORT
         print(f"✓ Server will run on {WEBSOCKET_HOST}:{WEBSOCKET_PORT}")
         
         # Test RL Manager creation

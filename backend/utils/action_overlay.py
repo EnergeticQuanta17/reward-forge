@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 import logging
 from typing import Dict, Any, Optional, Tuple
-from config_loader import get_environment_config
+from training.config_loader import get_environment_config
 
 logger = logging.getLogger(__name__)
 

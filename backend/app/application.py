@@ -1,0 +1,108 @@
+import asyncio
+import logging
+import os
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from redis import Redis
+
+from core.config import (
+    ALLOWED_ORIGINS,
+    ALLOWED_ORIGIN_REGEX,
+    MAX_CONCURRENT_SESSIONS,
+    VIDEO_SAVE_PATH,
+)
+from training.rl_manager import RLManager
+from explainability.handler import ExplainableAIHandler
+from jobs.queue_manager import JobQueueManager
+from app import state
+from app.websocket.connection_manager import ConnectionManager
+
+logger = logging.getLogger(__name__)
+
+
+def create_app() -> FastAPI:
+    """Create and configure the FastAPI application."""
+
+    # --- FastAPI instance ---
+    app = FastAPI(
+        title="RL Playground Backend",
+        description="Reinforcement Learning Training Backend with WebSocket Support",
+        version="1.0.0",
+    )
+
+    # --- CORS ---
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=ALLOWED_ORIGINS,
+        allow_origin_regex=ALLOWED_ORIGIN_REGEX,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # --- Static files ---
+    print("VIDEO SAVE_PATH:", VIDEO_SAVE_PATH)
+    os.makedirs(VIDEO_SAVE_PATH, exist_ok=True)
+    os.makedirs("./metrics", exist_ok=True)
+    app.mount("/videos", StaticFiles(directory=VIDEO_SAVE_PATH), name="videos")
+    app.mount("/metrics", StaticFiles(directory="./metrics"), name="metrics")
+
+    # --- Shared state ---
+    state.manager = ConnectionManager()
+    state.rl_manager = RLManager(max_concurrent_sessions=MAX_CONCURRENT_SESSIONS)
+    state.explainable_ai_handler = ExplainableAIHandler(state.rl_manager)
+    state.redis_conn = Redis(host='localhost', port=6379, db=0, decode_responses=False)
+    state.job_queue_manager = JobQueueManager(
+        rl_manager=state.rl_manager,
+        redis_conn=state.redis_conn,
+        max_concurrent=3,
+        broadcast_callback=_broadcast_job_message,
+    )
+    logger.info("Job Queue Manager initialized")
+
+    # --- WebSocket endpoint ---
+    from app.websocket.endpoint import websocket_endpoint
+    app.websocket("/ws")(websocket_endpoint)
+
+    # --- REST routers ---
+    from app.api import health, sessions, environments, algorithms, models, xrl, jobs
+    for router in [
+        health.router,
+        sessions.router,
+        environments.router,
+        algorithms.router,
+        models.router,
+        xrl.router,
+        jobs.router,
+    ]:
+        app.include_router(router)
+
+    # --- Lifecycle events ---
+    @app.on_event("startup")
+    async def startup_event():
+        logger.info("RL Playground Backend starting up...")
+        loop = asyncio.get_running_loop()
+        state.rl_manager.set_main_event_loop(loop)
+        from app.websocket.endpoint import start_redis_pubsub_listener
+        start_redis_pubsub_listener(loop)
+        logger.info("All systems initialized successfully")
+
+    @app.on_event("shutdown")
+    async def shutdown_event():
+        logger.info("RL Playground Backend shutting down...")
+        state.job_queue_manager.shutdown()
+        state.rl_manager.shutdown()
+        logger.info("Shutdown complete")
+
+    return app
+
+
+async def _broadcast_job_message(message: str):
+    """Broadcast a message to all connected WebSocket clients."""
+    for connection_id in list(state.manager.active_connections.keys()):
+        try:
+            await state.manager.send_message(connection_id, message)
+        except Exception as e:
+            logger.error(f"Error broadcasting to {connection_id}: {e}")

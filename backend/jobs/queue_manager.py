@@ -1,0 +1,886 @@
+"""
+Job Queue Manager - Core Orchestration Layer
+
+Manages the experiment queue using RQ (Redis Queue) for distributed task processing.
+Handles job lifecycle, priority queues, streaming modes, and integration with RLManager.
+
+Architecture:
+- RQ handles job persistence, worker management, and priority queues
+- JobQueueManager handles business logic, WebSocket streaming, and job tracking
+- Lightweight vs Full streaming based on whether job is being actively watched
+"""
+
+import asyncio
+import logging
+import time
+import uuid
+from typing import Dict, Any, Optional, List, Set, Callable
+from datetime import datetime
+import threading
+
+from redis import Redis
+from rq import Queue
+from rq.job import Job as RQJob
+from rq.exceptions import NoSuchJobError
+
+from jobs.models import (
+    Job, JobStatus, JobPriority, CreateJobRequest, QueueStats,
+    JobHistoryData, JobId, SessionId, RQJobId
+)
+from utils.serialization import create_websocket_message
+from utils.monitoring import ResourceMonitor
+from utils.metrics_persistence import get_metrics_persistence
+
+logger = logging.getLogger(__name__)
+
+
+class JobQueueManager:
+    """
+    Manages the experiment queue with RQ integration.
+
+    Features:
+    - Priority-based job execution (high > normal > low)
+    - Max concurrent job limit enforcement
+    - Job persistence via Redis
+    - Real-time progress tracking
+    - Dual streaming modes (lightweight vs full)
+    - Watch/unwatch tracking for optimization
+    """
+
+    def __init__(
+        self,
+        rl_manager,
+        redis_conn: Redis,
+        max_concurrent: int = 3,
+        broadcast_callback: Optional[Callable] = None
+    ):
+        """
+        Initialize Job Queue Manager.
+
+        Args:
+            rl_manager: RLManager instance for training execution
+            redis_conn: Redis connection for RQ
+            max_concurrent: Maximum concurrent running jobs
+            broadcast_callback: Async function to broadcast WebSocket messages
+        """
+        self.rl_manager = rl_manager
+        self.redis = redis_conn
+        self.max_concurrent = max_concurrent
+        self.broadcast_callback = broadcast_callback
+
+        # RQ Priority Queues (workers process in order: high, normal, low)
+        self.high_queue = Queue('high', connection=redis_conn)
+        self.normal_queue = Queue('normal', connection=redis_conn)
+        self.low_queue = Queue('low', connection=redis_conn)
+
+        # Job tracking
+        self.jobs: Dict[JobId, Job] = {}  # All jobs (in-memory cache)
+        self.job_to_session: Dict[JobId, SessionId] = {}  # Job -> RLManager session mapping
+        self.session_to_job: Dict[SessionId, JobId] = {}  # Reverse mapping
+        self.rq_job_to_job: Dict[RQJobId, JobId] = {}  # RQ job ID -> our job ID
+
+        # Watch tracking for streaming optimization
+        self.watched_jobs: Dict[JobId, Set[str]] = {}  # job_id -> set of connection_ids
+        self.watch_lock = threading.Lock()
+
+        # Update throttling
+        self.last_update_times: Dict[JobId, float] = {}  # job_id -> timestamp
+        self.update_lock = threading.Lock()
+
+        # Resource monitoring
+        self.resource_monitor = ResourceMonitor()
+
+        # Job ordering (for drag-and-drop reordering)
+        self.job_order: List[JobId] = []  # Ordered list of job IDs
+
+        # Metrics persistence
+        self.metrics_persistence = get_metrics_persistence(redis_conn)
+
+        logger.info(
+            f"JobQueueManager initialized with max_concurrent={max_concurrent}, "
+            f"RQ queues: high, normal, low"
+        )
+
+        # Load existing jobs from Redis on startup
+        self._load_jobs_from_redis()
+
+    # ============================================================================
+    # JOB CRUD OPERATIONS
+    # ============================================================================
+
+    def create_job(self, request: CreateJobRequest) -> Job:
+        """
+        Create a new job and enqueue it in RQ.
+
+        Args:
+            request: Job creation request with all parameters
+
+        Returns:
+            Created Job instance
+
+        Raises:
+            ValueError: If validation fails
+        """
+        job_id = str(uuid.uuid4())
+        job = request.to_job(job_id)
+
+        # Select RQ queue based on priority
+        rq_queue = self._get_queue_for_priority(job.priority)
+
+        # Enqueue the training task in RQ
+        rq_job = rq_queue.enqueue(
+            'job_worker.execute_training_job',  # Worker function
+            job_id,  # Pass as positional argument
+            timeout='4h',  # Max 4 hours per job
+            result_ttl=86400,  # Keep results for 24 hours
+            failure_ttl=86400,  # Keep failures for 24 hours
+        )
+
+        job.rqJobId = rq_job.id
+        job.status = JobStatus.QUEUED
+
+        # Store job
+        self.jobs[job_id] = job
+        self.rq_job_to_job[rq_job.id] = job_id
+        self.job_order.append(job_id)
+
+        # Update queue positions
+        self._update_queue_positions()
+
+        # Persist to Redis
+        self._save_job_to_redis(job)
+        self._save_job_order_to_redis()
+
+        logger.info(f"Created job {job_id} ({job.name}) with RQ job {rq_job.id}, priority={job.priority.value}")
+
+        return job
+
+    def get_job(self, job_id: JobId) -> Optional[Job]:
+        """Get job by ID."""
+        return self.jobs.get(job_id)
+
+    def list_jobs(self, status_filter: Optional[JobStatus] = None) -> List[Job]:
+        """
+        List all jobs, optionally filtered by status.
+
+        Args:
+            status_filter: If provided, only return jobs with this status
+
+        Returns:
+            List of jobs in queue order
+        """
+        jobs = [self.jobs[jid] for jid in self.job_order if jid in self.jobs]
+
+        if status_filter:
+            jobs = [j for j in jobs if j.status == status_filter]
+
+        return jobs
+
+    def update_job(self, job_id: JobId, updates: Dict[str, Any]) -> Optional[Job]:
+        """
+        Update job fields.
+
+        Args:
+            job_id: Job ID to update
+            updates: Dictionary of field updates
+
+        Returns:
+            Updated job or None if not found
+        """
+        job = self.jobs.get(job_id)
+        if not job:
+            return None
+
+        # Apply updates
+        for key, value in updates.items():
+            if hasattr(job, key):
+                setattr(job, key, value)
+
+        # Persist changes
+        self._save_job_to_redis(job)
+
+        return job
+
+    def delete_job(self, job_id: JobId) -> bool:
+        """
+        Delete a job from the queue.
+
+        Only allows deletion of queued, completed, or failed jobs.
+        Running jobs must be stopped first.
+
+        Args:
+            job_id: Job ID to delete
+
+        Returns:
+            True if deleted successfully, False otherwise
+        """
+        job = self.jobs.get(job_id)
+        if not job:
+            logger.warning(f"Cannot delete job {job_id}: not found")
+            return False
+
+        # Prevent deletion of running jobs
+        if job.status == JobStatus.RUNNING:
+            logger.warning(f"Cannot delete job {job_id}: job is running, stop it first")
+            return False
+
+        # Cancel RQ job if it exists
+        if job.rqJobId:
+            try:
+                rq_job = RQJob.fetch(job.rqJobId, connection=self.redis)
+                rq_job.cancel()
+                logger.info(f"Cancelled RQ job {job.rqJobId}")
+            except NoSuchJobError:
+                logger.debug(f"RQ job {job.rqJobId} not found (already completed)")
+            except Exception as e:
+                logger.error(f"Error cancelling RQ job {job.rqJobId}: {e}")
+
+        # Clean up session if it exists
+        if job.sessionId:
+            try:
+                self.rl_manager.delete_session(job.sessionId)
+                logger.info(f"Deleted RLManager session {job.sessionId}")
+            except Exception as e:
+                logger.error(f"Error deleting session {job.sessionId}: {e}")
+
+        # Remove from tracking
+        self.jobs.pop(job_id, None)
+        self.job_order.remove(job_id)
+        if job.sessionId:
+            self.job_to_session.pop(job_id, None)
+            self.session_to_job.pop(job.sessionId, None)
+        if job.rqJobId:
+            self.rq_job_to_job.pop(job.rqJobId, None)
+
+        # Remove from Redis
+        self.redis.hdel('job_queue:jobs', job_id)
+        self._save_job_order_to_redis()
+
+        logger.info(f"Deleted job {job_id}")
+        return True
+
+    # ============================================================================
+    # JOB CONTROL OPERATIONS
+    # ============================================================================
+
+    async def pause_job(self, job_id: JobId) -> bool:
+        """
+        Pause a running job.
+
+        Args:
+            job_id: Job ID to pause
+
+        Returns:
+            True if paused successfully, False otherwise
+        """
+        job = self.jobs.get(job_id)
+        if not job or job.status != JobStatus.RUNNING:
+            logger.warning(f"Cannot pause job {job_id}: not running")
+            return False
+
+        if not job.sessionId:
+            logger.error(f"Cannot pause job {job_id}: no session ID")
+            return False
+
+        # Pause the RLManager session
+        success = self.rl_manager.pause_training(job.sessionId)
+
+        if success:
+            job.status = JobStatus.PAUSED
+            self._save_job_to_redis(job)
+            logger.info(f"Paused job {job_id}")
+
+        return success
+
+    async def resume_job(self, job_id: JobId) -> bool:
+        """
+        Resume a paused job.
+
+        Args:
+            job_id: Job ID to resume
+
+        Returns:
+            True if resumed successfully, False otherwise
+        """
+        job = self.jobs.get(job_id)
+        if not job or job.status != JobStatus.PAUSED:
+            logger.warning(f"Cannot resume job {job_id}: not paused")
+            return False
+
+        if not job.sessionId:
+            logger.error(f"Cannot resume job {job_id}: no session ID")
+            return False
+
+        # Resume the RLManager session
+        success = self.rl_manager.resume_training(job.sessionId)
+
+        if success:
+            job.status = JobStatus.RUNNING
+            self._save_job_to_redis(job)
+            logger.info(f"Resumed job {job_id}")
+
+        return success
+
+    async def stop_job(self, job_id: JobId) -> bool:
+        """
+        Stop a running or paused job.
+
+        Args:
+            job_id: Job ID to stop
+
+        Returns:
+            True if stopped successfully, False otherwise
+        """
+        job = self.jobs.get(job_id)
+        if not job:
+            logger.warning(f"Cannot stop job {job_id}: not found")
+            return False
+
+        if job.status not in [JobStatus.RUNNING, JobStatus.PAUSED]:
+            logger.warning(f"Cannot stop job {job_id}: not running or paused")
+            return False
+
+        # Cancel RQ job
+        if job.rqJobId:
+            try:
+                rq_job = RQJob.fetch(job.rqJobId, connection=self.redis)
+                rq_job.cancel()
+                logger.info(f"Cancelled RQ job {job.rqJobId}")
+            except Exception as e:
+                logger.error(f"Error cancelling RQ job: {e}")
+
+        # Stop RLManager session
+        if job.sessionId:
+            try:
+                self.rl_manager.stop_training(job.sessionId)
+            except Exception as e:
+                logger.error(f"Error stopping session: {e}")
+
+        job.status = JobStatus.FAILED  # Mark as failed since it was stopped manually
+        job.completedAt = datetime.utcnow().isoformat()
+        job.errorMessage = "Stopped by user"
+        self._save_job_to_redis(job)
+
+        logger.info(f"Stopped job {job_id}")
+        return True
+
+    # ============================================================================
+    # QUEUE MANAGEMENT
+    # ============================================================================
+
+    def reorder_jobs(self, job_order: List[JobId]) -> bool:
+        """
+        Reorder jobs in the queue (for drag-and-drop).
+
+        Only affects queued jobs. Running/completed jobs maintain their position.
+
+        Args:
+            job_order: New order of job IDs
+
+        Returns:
+            True if reordered successfully, False otherwise
+        """
+        # Validate all job IDs exist
+        if not all(jid in self.jobs for jid in job_order):
+            logger.error("Invalid job order: some job IDs not found")
+            return False
+
+        self.job_order = job_order
+        self._update_queue_positions()
+        self._save_job_order_to_redis()
+
+        logger.info(f"Reordered {len(job_order)} jobs")
+        return True
+
+    def clear_completed_jobs(self) -> int:
+        """
+        Remove all completed and failed jobs from the queue.
+
+        Returns:
+            Number of jobs removed
+        """
+        completed_jobs = [
+            jid for jid in self.job_order
+            if self.jobs.get(jid) and self.jobs[jid].status in [JobStatus.COMPLETED, JobStatus.FAILED]
+        ]
+
+        count = 0
+        for job_id in completed_jobs:
+            if self.delete_job(job_id):
+                count += 1
+
+        logger.info(f"Cleared {count} completed/failed jobs")
+        return count
+
+    async def delete_all_jobs(self) -> int:
+        """
+        Deletes all jobs from the queue.
+
+        Stops any running or paused jobs before deleting.
+
+        Returns:
+            The number of jobs deleted.
+        """
+        job_ids = list(self.jobs.keys())
+        count = 0
+        for job_id in job_ids:
+            job = self.jobs.get(job_id)
+            if not job:
+                continue
+
+            if job.status in [JobStatus.RUNNING, JobStatus.PAUSED]:
+                await self.stop_job(job_id)
+
+            if self.delete_job(job_id):
+                count += 1
+        
+        logger.info(f"Deleted {count} jobs")
+        return count
+
+    def update_max_concurrent(self, max_concurrent: int):
+        """
+        Update the maximum number of concurrent jobs.
+
+        Args:
+            max_concurrent: New maximum (must be >= 1)
+        """
+        if max_concurrent < 1:
+            raise ValueError("max_concurrent must be >= 1")
+
+        self.max_concurrent = max_concurrent
+        self.redis.set('job_queue:max_concurrent', max_concurrent)
+
+        logger.info(f"Updated max_concurrent to {max_concurrent}")
+
+    def get_queue_stats(self) -> QueueStats:
+        """
+        Get current queue statistics and resource usage.
+
+        Returns:
+            QueueStats object with counts and resource metrics
+        """
+        # Count jobs by status
+        status_counts = {status: 0 for status in JobStatus}
+        for job in self.jobs.values():
+            status_counts[job.status] += 1
+
+        # Get resource usage
+        cpu_stats = self.resource_monitor.get_current_stats()
+        gpu_usage = self._get_gpu_usage()
+
+        return QueueStats(
+            queuedCount=status_counts[JobStatus.QUEUED],
+            runningCount=status_counts[JobStatus.RUNNING],
+            pausedCount=status_counts[JobStatus.PAUSED],
+            completedCount=status_counts[JobStatus.COMPLETED],
+            failedCount=status_counts[JobStatus.FAILED],
+            totalCount=len(self.jobs),
+            maxConcurrent=self.max_concurrent,
+            gpuUsage=gpu_usage,
+            cpuCores=cpu_stats.get('cpu_cores', 0),
+            cpuPerCoreUsage=cpu_stats.get('cpu_per_core', [])
+        )
+
+    # ============================================================================
+    # WATCH TRACKING (for streaming optimization)
+    # ============================================================================
+
+    def start_watching_job(self, job_id: JobId, connection_id: str):
+        """
+        Mark a job as being actively watched by a client.
+
+        When a job is watched, full streaming mode is enabled.
+
+        Args:
+            job_id: Job ID being watched
+            connection_id: WebSocket connection ID of the watcher
+        """
+        with self.watch_lock:
+            if job_id not in self.watched_jobs:
+                self.watched_jobs[job_id] = set()
+
+            self.watched_jobs[job_id].add(connection_id)
+
+            watcher_count = len(self.watched_jobs[job_id])
+            logger.info(f"Connection {connection_id} started watching job {job_id} ({watcher_count} watchers)")
+
+    def stop_watching_job(self, job_id: JobId, connection_id: str):
+        """
+        Mark a job as no longer being watched by a client.
+
+        When no clients are watching, lightweight streaming mode is used.
+
+        Args:
+            job_id: Job ID no longer being watched
+            connection_id: WebSocket connection ID of the watcher
+        """
+        with self.watch_lock:
+            if job_id in self.watched_jobs:
+                self.watched_jobs[job_id].discard(connection_id)
+
+                # Remove empty sets
+                if not self.watched_jobs[job_id]:
+                    del self.watched_jobs[job_id]
+                    logger.info(f"Job {job_id} no longer being watched (switching to lightweight mode)")
+                else:
+                    logger.info(f"Connection {connection_id} stopped watching job {job_id} ({len(self.watched_jobs[job_id])} watchers remain)")
+
+    def is_job_watched(self, job_id: JobId) -> bool:
+        """Check if a job is being actively watched by any client."""
+        with self.watch_lock:
+            return job_id in self.watched_jobs and len(self.watched_jobs[job_id]) > 0
+
+    # ============================================================================
+    # TRAINING CALLBACKS (called by RQ worker)
+    # ============================================================================
+
+    async def on_training_update(self, job_id: JobId, update_data: Dict[str, Any]):
+        """
+        Called when training progress update is received.
+
+        Implements dual streaming mode:
+        - Full metrics if job is being watched
+        - Lightweight metrics if job is not being watched
+
+        Args:
+            job_id: Job ID being updated
+            update_data: Training metrics from RLManager
+        """
+        job = self.jobs.get(job_id)
+        if not job:
+            logger.warning(f"Received update for unknown job {job_id}")
+            return
+
+        # Update job progress
+        job.update_progress(
+            current_episode=update_data.get('episode', 0),
+            average_reward=update_data.get('average_reward', 0.0),
+            best_reward=update_data.get('best_reward', 0.0),
+            time_elapsed=int(update_data.get('elapsed_time_seconds', 0)),
+            estimated_time_remaining=int(update_data.get('estimated_time_remaining_seconds', 0))
+        )
+
+        # Throttle updates based on watch status
+        if not self._should_send_update(job_id):
+            return
+
+        # Choose streaming mode
+        if self.is_job_watched(job_id):
+            await self._send_full_update(job, update_data)
+        else:
+            await self._send_lightweight_update(job)
+
+        # Persist updated job state
+        self._save_job_to_redis(job)
+
+    async def on_training_started(self, job_id: JobId, session_id: SessionId):
+        """
+        Called when training starts for a job.
+
+        Args:
+            job_id: Job ID that started
+            session_id: RLManager session ID
+        """
+        job = self.jobs.get(job_id)
+        if not job:
+            return
+
+        job.status = JobStatus.RUNNING
+        job.sessionId = session_id
+        job.startedAt = datetime.utcnow().isoformat()
+
+        # Track mappings
+        self.job_to_session[job_id] = session_id
+        self.session_to_job[session_id] = job_id
+
+        self._save_job_to_redis(job)
+        self._update_queue_positions()
+
+        logger.info(f"Job {job_id} started with session {session_id}")
+
+        # Broadcast job update
+        if self.broadcast_callback:
+            await self.broadcast_callback(create_websocket_message('job_updated', job.to_dict()))
+
+    async def on_training_completed(self, job_id: JobId, final_metrics: Dict[str, Any], video_path: Optional[str] = None, metrics_path: Optional[str] = None):
+        """
+        Called when training completes successfully.
+
+        Args:
+            job_id: Job ID that completed
+            final_metrics: Final training metrics
+            video_path: Path to the generated demo video
+            metrics_path: Path to the saved performance metrics
+        """
+        job = self.jobs.get(job_id)
+        if not job:
+            return
+
+        job.status = JobStatus.COMPLETED
+        job.completedAt = datetime.utcnow().isoformat()
+        job.videoPath = video_path
+        job.metricsPath = metrics_path
+
+        # Update final metrics
+        if final_metrics:
+            job.update_progress(
+                current_episode=final_metrics.get('episodes_completed', job.episodes),
+                average_reward=final_metrics.get('average_reward', job.averageReward),
+                best_reward=final_metrics.get('best_reward', job.bestReward),
+                time_elapsed=job.timeElapsed,
+                estimated_time_remaining=0
+            )
+
+        self._save_job_to_redis(job)
+        self._update_queue_positions()
+
+        logger.info(f"Job {job_id} completed successfully. Video: {video_path}, Metrics: {metrics_path}")
+
+        # Broadcast completion
+        if self.broadcast_callback:
+            await self.broadcast_callback(create_websocket_message('job_updated', job.to_dict()))
+
+    async def on_training_failed(self, job_id: JobId, error_message: str):
+        """
+        Called when training fails.
+
+        Args:
+            job_id: Job ID that failed
+            error_message: Error description
+        """
+        job = self.jobs.get(job_id)
+        if not job:
+            return
+
+        job.status = JobStatus.FAILED
+        job.completedAt = datetime.utcnow().isoformat()
+        job.errorMessage = error_message
+
+        self._save_job_to_redis(job)
+        self._update_queue_positions()
+
+        logger.error(f"Job {job_id} failed: {error_message}")
+
+        # Broadcast failure
+        if self.broadcast_callback:
+            await self.broadcast_callback(create_websocket_message('job_updated', job.to_dict()))
+
+    # ============================================================================
+    # JOB HISTORY (for completed jobs)
+    # ============================================================================
+
+    def get_job_history(self, job_id: JobId) -> Optional[JobHistoryData]:
+        """
+        Get historical training data for a completed job.
+
+        Used for replaying training on the dashboard.
+
+        Args:
+            job_id: Job ID to get history for
+
+        Returns:
+            JobHistoryData or None if not available
+        """
+        job = self.jobs.get(job_id)
+        if not job or job.status != JobStatus.COMPLETED or not job.sessionId:
+            return None
+
+        try:
+            metrics = None
+            if job.metricsPath:
+                try:
+                    with open(job.metricsPath, 'r') as f:
+                        import json
+                        metrics = json.load(f)
+                except Exception as e:
+                    logger.error(f"Error reading metrics file {job.metricsPath}: {e}")
+
+            if not metrics:
+                # Fallback to Redis
+                session_id = job.sessionId
+                metrics = self.metrics_persistence.get_metrics(session_id)
+
+            if not metrics:
+                logger.warning(f"No metrics found for session {job.sessionId}")
+                return None
+
+            return JobHistoryData(
+                job=job,
+                historicalMetrics=metrics,
+                videoReplay={'video_path': job.videoPath} if job.videoPath else None
+            )
+        except Exception as e:
+            logger.error(f"Error getting job history for {job_id}: {e}")
+            return None
+
+    # ============================================================================
+    # PRIVATE HELPER METHODS
+    # ============================================================================
+
+    def _get_queue_for_priority(self, priority: JobPriority) -> Queue:
+        """Get RQ queue for given priority."""
+        return {
+            JobPriority.HIGH: self.high_queue,
+            JobPriority.NORMAL: self.normal_queue,
+            JobPriority.LOW: self.low_queue,
+        }[priority]
+
+    def _update_queue_positions(self):
+        """Update queue position for all jobs based on current order."""
+        for position, job_id in enumerate(self.job_order):
+            if job_id in self.jobs:
+                self.jobs[job_id].queuePosition = position
+
+    def _should_send_update(self, job_id: JobId) -> bool:
+        """
+        Check if update should be sent based on throttling.
+
+        Uses different throttle intervals for watched vs unwatched jobs.
+        """
+        current_time = time.time()
+
+        with self.update_lock:
+            last_update = self.last_update_times.get(job_id, 0)
+
+            # Different throttle intervals based on watch status
+            if self.is_job_watched(job_id):
+                throttle_interval = 0.5  # 2 Hz for watched jobs
+            else:
+                throttle_interval = 2.0  # 0.5 Hz for unwatched jobs
+
+            if current_time - last_update < throttle_interval:
+                return False
+
+            self.last_update_times[job_id] = current_time
+            return True
+
+    async def _send_full_update(self, job: Job, update_data: Dict[str, Any]):
+        """Send full training update (for watched jobs)."""
+        if not self.broadcast_callback:
+            return
+
+        message = create_websocket_message('training_update', {
+            'session_id': job.sessionId,
+            'job_id': job.id,
+            'episode': update_data.get('episode'),
+            'current_reward': update_data.get('current_reward'),
+            'average_reward': update_data.get('average_reward'),
+            'best_reward': update_data.get('best_reward'),
+            'loss': update_data.get('loss'),
+            'epsilon': update_data.get('epsilon'),
+            'progress_percentage': update_data.get('progress_percentage'),
+            'elapsed_time_seconds': update_data.get('elapsed_time_seconds'),
+            'estimated_time_remaining_seconds': update_data.get('estimated_time_remaining_seconds'),
+            'episodes_per_second_current': update_data.get('episodes_per_second_current', 0),
+            'episodes_per_second_average': update_data.get('episodes_per_second_average', 0),
+            # Full chart data
+            'episodeRewards': update_data.get('episode_rewards', []),
+            'losses': update_data.get('losses', []),
+            'epsilonValues': update_data.get('epsilon_values', []),
+            'cumulativeRewards': update_data.get('cumulative_rewards', []),
+            'movingAverages': update_data.get('moving_averages', []),
+            'episodeLengths': update_data.get('episode_lengths', []),
+        })
+
+        await self.broadcast_callback(message)
+        logger.debug(f"Sent FULL update for job {job.id} (watched)")
+
+    async def _send_lightweight_update(self, job: Job):
+        """Send lightweight update (for unwatched jobs)."""
+        if not self.broadcast_callback:
+            return
+
+        message = create_websocket_message('job_updated', {
+            'id': job.id,
+            'currentEpisode': job.currentEpisode,
+            'averageReward': job.averageReward,
+            'bestReward': job.bestReward,
+            'timeElapsed': job.timeElapsed,
+            'estimatedTimeRemaining': job.estimatedTimeRemaining,
+            'status': job.status.value,
+        })
+
+        await self.broadcast_callback(message)
+        logger.debug(f"Sent LIGHTWEIGHT update for job {job.id} (not watched)")
+
+    def _get_gpu_usage(self) -> float:
+        """Get GPU usage percentage (if available)."""
+        try:
+            import GPUtil
+            gpus = GPUtil.getGPUs()
+            if gpus:
+                return gpus[0].load * 100
+        except ImportError:
+            pass
+        except Exception as e:
+            logger.debug(f"Error getting GPU usage: {e}")
+
+        return 0.0
+
+    # ============================================================================
+    # PERSISTENCE (Redis storage)
+    # ============================================================================
+
+    def _save_job_to_redis(self, job: Job):
+        """Save job to Redis for persistence."""
+        try:
+            self.redis.hset('job_queue:jobs', job.id, job.to_json())
+        except Exception as e:
+            logger.error(f"Error saving job {job.id} to Redis: {e}")
+
+    def _save_job_order_to_redis(self):
+        """Save job order to Redis."""
+        try:
+            import json
+            self.redis.set('job_queue:order', json.dumps(self.job_order))
+        except Exception as e:
+            logger.error(f"Error saving job order to Redis: {e}")
+
+    def _load_jobs_from_redis(self):
+        """Load jobs from Redis on startup (crash recovery)."""
+        try:
+            import json
+
+            # Load all jobs
+            job_data = self.redis.hgetall('job_queue:jobs')
+            for job_id_bytes, job_json_bytes in job_data.items():
+                try:
+                    job_id = job_id_bytes.decode('utf-8')
+                    job_json = job_json_bytes.decode('utf-8')
+                    job = Job.from_json(job_json)
+                    self.jobs[job_id] = job
+
+                    # Restore mappings
+                    if job.sessionId:
+                        self.job_to_session[job_id] = job.sessionId
+                        self.session_to_job[job.sessionId] = job_id
+                    if job.rqJobId:
+                        self.rq_job_to_job[job.rqJobId] = job_id
+                except Exception as e:
+                    logger.error(f"Error loading job from Redis: {e}")
+
+            # Load job order
+            order_json = self.redis.get('job_queue:order')
+            if order_json:
+                self.job_order = json.loads(order_json)
+            else:
+                # Create order from loaded jobs
+                self.job_order = list(self.jobs.keys())
+
+            # Load max_concurrent setting
+            max_concurrent = self.redis.get('job_queue:max_concurrent')
+            if max_concurrent:
+                self.max_concurrent = int(max_concurrent)
+
+            logger.info(f"Loaded {len(self.jobs)} jobs from Redis")
+
+        except Exception as e:
+            logger.error(f"Error loading jobs from Redis: {e}")
+
+    def shutdown(self):
+        """Clean shutdown - save all state to Redis."""
+        logger.info("JobQueueManager shutting down...")
+        self._save_job_order_to_redis()
+        for job in self.jobs.values():
+            self._save_job_to_redis(job)
+        logger.info("JobQueueManager shutdown complete")
