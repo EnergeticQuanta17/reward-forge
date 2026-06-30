@@ -961,7 +961,16 @@ const Dashboard = () => {
     try {
       // Convert file to base64
       const arrayBuffer = await file.arrayBuffer();
-      const base64Data = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+      const uint8Array = new Uint8Array(arrayBuffer);
+      // Encode in chunks to avoid call stack overflow on large files
+      // (spread operator on large arrays exceeds the max call stack size)
+      let binary = '';
+      const chunkSize = 8192;
+      for (let i = 0; i < uint8Array.length; i += chunkSize) {
+        const chunk = uint8Array.subarray(i, i + chunkSize);
+        binary += String.fromCharCode.apply(null, Array.from(chunk));
+      }
+      const base64Data = btoa(binary);
 
       const message = {
         type: 'load_model_package',
