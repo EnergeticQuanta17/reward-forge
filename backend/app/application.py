@@ -12,6 +12,10 @@ from core.config import (
     ALLOWED_ORIGIN_REGEX,
     MAX_CONCURRENT_SESSIONS,
     VIDEO_SAVE_PATH,
+    REDIS_HOST,
+    REDIS_PORT,
+    REDIS_DB,
+    REDIS_PASSWORD,
 )
 from training.rl_manager import RLManager
 from explainability.handler import ExplainableAIHandler
@@ -53,7 +57,7 @@ def create_app() -> FastAPI:
     state.manager = ConnectionManager()
     state.rl_manager = RLManager(max_concurrent_sessions=MAX_CONCURRENT_SESSIONS)
     state.explainable_ai_handler = ExplainableAIHandler(state.rl_manager)
-    state.redis_conn = Redis(host='localhost', port=6379, db=0, decode_responses=False)
+    state.redis_conn = Redis(host=REDIS_HOST, port=REDIS_PORT, db=REDIS_DB, password=REDIS_PASSWORD, decode_responses=False)
     state.job_queue_manager = JobQueueManager(
         rl_manager=state.rl_manager,
         redis_conn=state.redis_conn,
