@@ -484,15 +484,12 @@ const RewardPolicyEditor = () => {
         toast.error("Backend not connected. Cannot run test.");
         return;
     }
-    setIsTesting(true);
-    setTestResults(null);
-    sendMessage({
-        type: "test_reward_policy",
-        data: {
-            environment_id: environmentId,
-            rules: rules,
-        },
-    });
+    // The backend does not yet implement a test_reward_policy WebSocket handler.
+    // Inform the user instead of setting isTesting(true) which would spin forever
+    // waiting for a reward_policy_test_complete message that is never emitted.
+    toast.info(
+      "Live testing is not yet supported by the backend. Save the policy and start a training run to evaluate it."
+    );
   };
 
   const handleNewPolicy = () => {
