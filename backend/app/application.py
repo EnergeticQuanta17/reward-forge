@@ -43,7 +43,7 @@ def create_app() -> FastAPI:
     )
 
     # --- Static files ---
-    print("VIDEO SAVE_PATH:", VIDEO_SAVE_PATH)
+    logger.info(f"VIDEO SAVE_PATH: {VIDEO_SAVE_PATH}")
     os.makedirs(VIDEO_SAVE_PATH, exist_ok=True)
     os.makedirs("./metrics", exist_ok=True)
     app.mount("/videos", StaticFiles(directory=VIDEO_SAVE_PATH), name="videos")
