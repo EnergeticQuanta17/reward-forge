@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect, Rea
 
 // Import the compatibility configuration to handle auto-selection
 import compatibilityConfig from "@/config/environment-algorithm-compatibility.json";
+import { useWebSocket } from "@/context/WebSocketContext";
 
 // Type for algorithm compatibility info
 interface AlgorithmCompatibility {
@@ -41,6 +42,7 @@ export interface DemoState {
   currentEpisode: number;
   currentStep: number;
   totalSteps: number;
+  totalEpisodes: number;
   speed: number;
   progress: number;
   availableEpisodes: number[];
@@ -70,7 +72,7 @@ interface TrainingContextType {
   selectEnvironment: (environment: string) => void;
   selectAlgorithm: (algorithm: string) => void;
   setSessionId: (sessionId: string | null) => void;
-  startDemo: (episodeSelection?: number | 'best' | 'latest' | 'random') => void;
+  startDemo: (episodeSelection?: number | 'best' | 'latest' | 'random', totalEpisodes?: number, totalSteps?: number) => void;
   pauseDemo: () => void;
   resumeDemo: () => void;
   stopDemo: () => void;
@@ -112,6 +114,7 @@ const initialDemoState: DemoState = {
   currentEpisode: 0,
   currentStep: 0,
   totalSteps: 0,
+  totalEpisodes: 0,
   speed: 1,
   progress: 0,
   availableEpisodes: [],
@@ -173,6 +176,20 @@ const TrainingContext = createContext<TrainingContextType | undefined>(undefined
 
 export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [state, setState] = useState<TrainingState>(getInitialState);
+
+  // Use WebSocket context as the single source of truth for sessionId.
+  const { sessionId: wsSessionId, rotateSessionId } = useWebSocket();
+
+  // On first mount, sync TrainingContext.sessionId to match WebSocketContext
+  // (which reads from localStorage). This eliminates the drift where
+  // TrainingContext.start.sessionId was null while localStorage had a stale id.
+  useEffect(() => {
+    if (state.sessionId !== wsSessionId) {
+      console.log(`[TrainingContext] Syncing sessionId from WS: ${wsSessionId}`);
+      setState(prev => ({ ...prev, sessionId: wsSessionId }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Persist selections to localStorage
   useEffect(() => {
@@ -247,7 +264,7 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
     }));
   }, []);
 
-  const startDemo = useCallback((episodeSelection: number | 'best' | 'latest' | 'random' = 'latest') => {
+  const startDemo = useCallback((episodeSelection: number | 'best' | 'latest' | 'random' = 'latest', totalEpisodes: number = 0, totalSteps: number = 0) => {
     setState(prev => ({
       ...prev,
       demo: {
@@ -255,6 +272,8 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
         isDemoActive: true,
         isPaused: false,
         selectedEpisode: episodeSelection,
+        totalEpisodes,
+        totalSteps,
         progress: 0,
         currentStep: 0,
         isBuffering: true
@@ -439,113 +458,78 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   const selectEnvironment = useCallback((environment: string) => {
     console.log('[TrainingContext] Selecting environment:', environment);
-    setState(prev => {
-      // If environment is actually changing, cleanup old session
-      const isEnvironmentChanging = prev.selectedEnvironment !== environment;
 
+    // Rotate the WS session id if the environment is changing. This keeps
+    // WebSocketContext (the single source of truth) and TrainingContext in sync
+    // — we never set sessionId to null, which is what caused the drift bug.
+    const shouldRotate = state.selectedEnvironment !== environment;
+    const newSessionId = shouldRotate ? rotateSessionId() : state.sessionId;
+
+    setState(prev => {
       const environmentConfig = compatibilityConfig.environments[environment];
       let newAlgorithm = prev.selectedAlgorithm;
 
-      // Check if current algorithm is compatible with new environment
       if (environmentConfig) {
         const currentAlgoCompatibility = environmentConfig.compatibleAlgorithms[prev.selectedAlgorithm] as AlgorithmCompatibility;
-
         if (!currentAlgoCompatibility?.compatible) {
-          // Find first recommended algorithm, or first compatible one
           const recommendedAlgo = Object.entries(environmentConfig.compatibleAlgorithms)
             .find(([_, config]) => (config as AlgorithmCompatibility).compatible && (config as AlgorithmCompatibility).recommended);
-
           if (recommendedAlgo) {
             newAlgorithm = recommendedAlgo[0];
-            console.log(`[TrainingContext] Auto-selected recommended algorithm ${newAlgorithm} for ${environment}`);
           } else {
-            // Fallback to first compatible algorithm
             const compatibleAlgo = Object.entries(environmentConfig.compatibleAlgorithms)
               .find(([_, config]) => (config as AlgorithmCompatibility).compatible);
-
-            if (compatibleAlgo) {
-              newAlgorithm = compatibleAlgo[0];
-              console.log(`[TrainingContext] Auto-selected compatible algorithm ${newAlgorithm} for ${environment}`);
-            }
+            if (compatibleAlgo) newAlgorithm = compatibleAlgo[0];
           }
         }
       }
 
-      // If environment changed, reset session and cleanup state
-      if (isEnvironmentChanging) {
-        console.log('[TrainingContext] Environment changed - resetting session and cleaning up state');
+      if (shouldRotate) {
+        console.log('[TrainingContext] Environment changed - rotating session');
         return {
           ...prev,
           selectedEnvironment: environment,
           selectedAlgorithm: newAlgorithm,
-          // Reset session so a new one will be created with the new environment
-          sessionId: null,
-          // Stop any active training/demo
+          sessionId: newSessionId,
           isTraining: false,
           isPaused: false,
-          // Reset demo state
-          demo: {
-            ...initialDemoState
-          },
-          // Keep metrics but mark as incomplete
-          metrics: {
-            ...prev.metrics,
-            isComplete: false
-          },
-          // Clear old videoReplay to prevent showing old video
-          videoReplay: undefined
+          demo: initialDemoState,
+          metrics: { ...prev.metrics, isComplete: false },
+          videoReplay: undefined,
         };
       }
 
-      const newState = {
+      return {
         ...prev,
         selectedEnvironment: environment,
-        selectedAlgorithm: newAlgorithm
+        selectedAlgorithm: newAlgorithm,
       };
-      console.log('[TrainingContext] New state after environment selection:', newState);
-      return newState;
     });
-  }, []);
+  }, [state.selectedEnvironment, state.sessionId, rotateSessionId]);
 
   const selectAlgorithm = useCallback((algorithm: string) => {
     console.log('[TrainingContext] Selecting algorithm:', algorithm);
-    setState(prev => {
-      // If algorithm is actually changing, cleanup old session
-      const isAlgorithmChanging = prev.selectedAlgorithm !== algorithm;
 
-      // If algorithm changed, reset session and cleanup state
-      if (isAlgorithmChanging) {
-        console.log('[TrainingContext] Algorithm changed - resetting session and cleaning up state');
+    const shouldRotate = state.selectedAlgorithm !== algorithm;
+    const newSessionId = shouldRotate ? rotateSessionId() : state.sessionId;
+
+    setState(prev => {
+      if (shouldRotate) {
+        console.log('[TrainingContext] Algorithm changed - rotating session');
         return {
           ...prev,
           selectedAlgorithm: algorithm,
-          // Reset session so a new one will be created with the new algorithm
-          sessionId: null,
-          // Stop any active training/demo
+          sessionId: newSessionId,
           isTraining: false,
           isPaused: false,
-          // Reset demo state
-          demo: {
-            ...initialDemoState
-          },
-          // Keep metrics but mark as incomplete
-          metrics: {
-            ...prev.metrics,
-            isComplete: false
-          },
-          // Clear old videoReplay to prevent showing old video
-          videoReplay: undefined
+          demo: initialDemoState,
+          metrics: { ...prev.metrics, isComplete: false },
+          videoReplay: undefined,
         };
       }
-
-      const newState = {
-        ...prev,
-        selectedAlgorithm: algorithm
-      };
-      console.log('[TrainingContext] New state after algorithm selection:', newState);
-      return newState;
+      return { ...prev, selectedAlgorithm: algorithm };
     });
-  }, []);
+  }, [state.selectedAlgorithm, state.sessionId, rotateSessionId]);
 
   const setSessionId = useCallback((sessionId: string | null) => {
     setState(prev => ({

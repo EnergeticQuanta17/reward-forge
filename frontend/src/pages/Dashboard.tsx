@@ -105,6 +105,8 @@ const Dashboard = () => {
   const { toast } = useToast();
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasInitializedRef = useRef(false);
+  const totalStepsRef = useRef(0);
 
   // Helper function to handle demo frames
   const handleDemoFrame = useCallback((data: any) => {
@@ -118,21 +120,16 @@ const Dashboard = () => {
     if (data.frame && typeof data.frame === 'string' && data.frame.startsWith('data:image/')) {
       const img = new Image();
       img.onload = () => {
-        // Clear canvas
+        // First frame: resize canvas to match actual frame dimensions
+        if (!canvasInitializedRef.current) {
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          canvasInitializedRef.current = true;
+        }
+
+        // Clear canvas and draw the image at full canvas size
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        // Calculate scaling to fit the image while maintaining aspect ratio
-        const scaleX = canvas.width / img.width;
-        const scaleY = canvas.height / img.height;
-        const scale = Math.min(scaleX, scaleY);
-
-        const newWidth = img.width * scale;
-        const newHeight = img.height * scale;
-        const x = (canvas.width - newWidth) / 2;
-        const y = (canvas.height - newHeight) / 2;
-
-        // Draw the image
-        ctx.drawImage(img, x, y, newWidth, newHeight);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
         // Mark that canvas has content
         setHasCanvasContent(true);
@@ -202,12 +199,43 @@ const Dashboard = () => {
         setHasCanvasContent(false);
       }
     }
+    canvasInitializedRef.current = false;
   }, []);
 
   // Handle WebSocket messages
   const handleWebSocketMessage = useCallback((message: WebSocketMessage) => {
 
     switch (message.type) {
+      case 'session_initialized':
+        // --- Reload / reconnect UX -------------------------------------------------
+        if (message.data.success) {
+          const { session_exists, status, session_id } = message.data;
+          const activeStatuses = ['training', 'paused', 'initializing'];
+          if (session_exists && activeStatuses.includes(status)) {
+            // Session is still active — reattach and restore the training view.
+            console.log('[Dashboard] Reattaching to active session:', session_id, status);
+            setSessionId(session_id);
+            if (status === 'training') {
+              startTraining();
+            } else if (status === 'paused') {
+              startTraining();
+              pauseTraining();
+            }
+            toast({
+              title: "Training Session Restored",
+              description: `Reconnected to ${status} session.`,
+              variant: "default",
+            });
+          } else {
+            // Terminal or non-existent session — show default config.
+            // Do NOT clear localStorage or delete the backend record.
+            console.log('[Dashboard] Session is terminal/missing — showing default dashboard.');
+            // Ensure training flags are reset.
+            if (trainingState.isTraining) stopTraining();
+          }
+        }
+        break;
+
       case 'training_start_success':
         if (message.data.session_id) {
           setSessionId(message.data.session_id);
@@ -275,10 +303,17 @@ const Dashboard = () => {
 
 
       case 'demo_frame':
+        const frameStep = message.data.step || 0;
+
+        // If the frame reports done, lock the total steps to the final step count
+        if (message.data.done) {
+          totalStepsRef.current = frameStep;
+        }
+
         // Update demo progress
         updateDemoProgress(
-          message.data.step || 0,
-          message.data.total_steps || 1000,
+          frameStep,
+          totalStepsRef.current,
           message.data.episode || 1
         );
 
@@ -302,7 +337,13 @@ const Dashboard = () => {
 
       case 'demo_started':
       case 'demo_start_success':
-        startDemo(message.data.selected_episode || 'latest');
+        canvasInitializedRef.current = false;
+        totalStepsRef.current = message.data.total_steps || 0;
+        startDemo(
+          message.data.selected_episode || 'latest',
+          message.data.total_episodes || message.data.episodes || 0,
+          totalStepsRef.current
+        );
         setHasCompletedPlayback(false);
         toast({
           title: "Demo Started",
@@ -1191,6 +1232,16 @@ const Dashboard = () => {
           </div>
 
           <div className="flex items-center space-x-3">
+            {/* Past Experiments Button */}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigate('/past-experiments')}
+            >
+              <Clock className="h-4 w-4 mr-2" />
+              Past Experiments
+            </Button>
+
             {/* Queue Button */}
             <Button
               variant="outline"
@@ -1344,20 +1395,28 @@ const Dashboard = () => {
                   Agent Performance Replay
                 </CardTitle>
                 <div className="flex items-center space-x-2">
-                  <Badge variant="outline">
-                    Episode {(() => {
-                      const isFinished = !trainingState.isTraining && trainingState.metrics.episodeRewards.length > 0;
-                      if (isFinished) return trainingState.metrics.episodeRewards.length;
-                      if (trainingState.isTraining) return trainingState.metrics.episode + 1;
-                      return trainingState.metrics.episode;
-                    })()}
-                    /
-                    {
-                      !trainingState.isTraining && trainingState.metrics.episodeRewards.length > 0
+                  {trainingState.demo.isDemoActive ? (
+                    <Badge variant="secondary" className="text-xs bg-amber-100/20 text-amber-600 dark:text-amber-400">
+                      Demo Episode {
+                        trainingState.demo.currentEpisode || trainingState.demo.selectedEpisode
+                      }/{
+                        trainingState.demo.totalEpisodes || '?'
+                      }
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="text-xs">
+                      Training Episode {(() => {
+                        const isFinished = !trainingState.isTraining && trainingState.metrics.episodeRewards.length > 0;
+                        if (isFinished) return trainingState.metrics.episodeRewards.length;
+                        if (trainingState.isTraining) return trainingState.metrics.episode + 1;
+                        return trainingState.metrics.episode;
+                      })()}
+                      /{!trainingState.isTraining && trainingState.metrics.episodeRewards.length > 0
                         ? trainingState.metrics.episodeRewards.length
                         : numEpisodes
-                    }
-                  </Badge>
+                      }
+                    </Badge>
+                  )}
                   {/* Save & Upload model moved next to episode info */}
                   <div className="flex items-center space-x-2 ml-3">
                     <Button
@@ -1445,17 +1504,6 @@ const Dashboard = () => {
                     )}
                   </div>
 
-                  {trainingState.demo.isDemoActive && (
-                    <div className="flex items-center space-x-2">
-                      <Progress
-                        value={trainingState.demo.progress}
-                        className="w-32 h-2"
-                      />
-                      <span className="text-xs text-muted-foreground">
-                        {trainingState.demo.progress.toFixed(0)}%
-                      </span>
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -1738,19 +1786,20 @@ const Dashboard = () => {
                   style={{ display: 'none' }}
                 />
 
-                {/* Clear Video Button */}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={clearCanvas}
-                  disabled={!hasCanvasContent}
-                  className="h-8 text-xs bg-red-100/10 border-red-200/20 hover:bg-red-100/20"
-                >
-                  <Square className="h-3 w-3 mr-1" />
-                  Clear Video
-                </Button>
-
-                <div className="h-6 w-px bg-border" />
+                {hasCanvasContent && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={clearCanvas}
+                      className="h-8 text-xs bg-red-100/10 border-red-200/20 hover:bg-red-100/20"
+                    >
+                      <Square className="h-3 w-3 mr-1" />
+                      Clear Video
+                    </Button>
+                    <div className="h-6 w-px bg-border" />
+                  </>
+                )}
 
                 {/* Analyze Model Button */}
                 <Button

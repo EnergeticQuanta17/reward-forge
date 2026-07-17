@@ -18,6 +18,7 @@ interface WebSocketContextType {
   onMessage: (callback: (message: WebSocketMessage) => void) => void;
   offMessage: (callback: (message: WebSocketMessage) => void) => void;
   clearSession: () => void;
+  rotateSessionId: () => string;
 }
 
 const WebSocketContext = createContext<WebSocketContextType | null>(null);
@@ -69,6 +70,10 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   
   // Session ID is created once and persists
   const sessionIdRef = useRef<string>(getOrCreateSessionId());
+  // Mirror as state so consumers re-render when the session ID changes
+  // (e.g. after rotateSessionId). The ref remains the source of truth for
+  // outgoing WS messages; the state keeps React consumers in sync.
+  const [sessionId, setSessionIdState] = useState<string>(sessionIdRef.current);
   const { toast } = useToast();
 
   // Refs to read current connection state inside the stable connect callback
@@ -371,13 +376,24 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, []);
 
+  const rotateSessionId = useCallback((): string => {
+    const newId = `sessionid-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    sessionIdRef.current = newId;
+    localStorage.setItem(SESSION_STORAGE_KEY, newId);
+    setSessionIdState(newId);
+    console.log(`[WebSocket] Rotated session ID: ${newId}`);
+    return newId;
+  }, []);
+
   const clearSession = useCallback(() => {
     console.log(`[WebSocket] Clearing session ${sessionIdRef.current}`);
     localStorage.removeItem(SESSION_STORAGE_KEY);
     // Generate new session ID using the format: sessionid-{epochtime}-{uuid}
-    sessionIdRef.current = `sessionid-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-    localStorage.setItem(SESSION_STORAGE_KEY, sessionIdRef.current);
-    console.log(`[WebSocket] New session ID created: ${sessionIdRef.current}`);
+    const newId = `sessionid-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    sessionIdRef.current = newId;
+    localStorage.setItem(SESSION_STORAGE_KEY, newId);
+    setSessionIdState(newId);
+    console.log(`[WebSocket] New session ID created: ${newId}`);
   }, []);
 
   const forceReconnect = useCallback(() => {
@@ -406,14 +422,15 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const contextValue: WebSocketContextType = {
     connectionState,
-    sessionId: sessionIdRef.current,
+    sessionId: sessionId,              // reactive state, not stale ref
     sendMessage,
     connect,
     disconnect,
     forceReconnect,
     onMessage,
     offMessage,
-    clearSession
+    clearSession,
+    rotateSessionId,
   };
 
   return (

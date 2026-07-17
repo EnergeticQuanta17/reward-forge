@@ -68,3 +68,17 @@ AUTO_SAVE_MODELS = os.getenv("AUTO_SAVE_MODELS", "true").lower() == "true"
 AUTO_GENERATE_VIDEOS = os.getenv("AUTO_GENERATE_VIDEOS", "true").lower() == "true"
 VIDEO_FPS = int(os.getenv("VIDEO_FPS", 30))
 VIDEO_MAX_DURATION_SECONDS = int(os.getenv("VIDEO_MAX_DURATION_SECONDS", 60))  # Max 60 seconds per video
+
+# Session summary persistence (Past Experiments feature).
+# SQLite is used (NOT Redis) so terminal-session summaries survive both backend
+# restarts and active-session garbage collection. Redis remains a pure ID set.
+_project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SESSION_DB_PATH = os.getenv(
+    "SESSION_DB_PATH",
+    os.path.join(_project_root, "database", "sessions.db"),
+)
+# Terminal sessions older than this (in hours) are evicted from the in-memory
+# active_sessions dict — their summary row in SQLite keeps them visible in the
+# Past Experiments list.
+SESSION_GC_MAX_AGE_HOURS = int(os.getenv("SESSION_GC_MAX_AGE_HOURS", 24))
+

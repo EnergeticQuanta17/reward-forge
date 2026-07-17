@@ -6,6 +6,7 @@ if TYPE_CHECKING:
     from explainability.handler import ExplainableAIHandler
     from jobs.queue_manager import JobQueueManager
     from app.websocket.connection_manager import ConnectionManager
+    from database.session_store import SessionStore
     from redis import Redis
 
 # These are set by app/application.py during app creation.
@@ -14,3 +15,4 @@ explainable_ai_handler: "ExplainableAIHandler" = None  # type: ignore[assignment
 job_queue_manager: "JobQueueManager" = None  # type: ignore[assignment]
 manager: "ConnectionManager" = None  # type: ignore[assignment]
 redis_conn: "Redis" = None  # type: ignore[assignment]
+session_store: "SessionStore" = None  # type: ignore[assignment]

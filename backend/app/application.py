@@ -22,6 +22,7 @@ from explainability.handler import ExplainableAIHandler
 from jobs.queue_manager import JobQueueManager
 from app import state
 from app.websocket.connection_manager import ConnectionManager
+from database.session_store import get_session_store
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,8 @@ def create_app() -> FastAPI:
     # --- Shared state ---
     state.manager = ConnectionManager()
     state.rl_manager = RLManager(max_concurrent_sessions=MAX_CONCURRENT_SESSIONS)
+    state.session_store = get_session_store()
+    logger.info("SQLite session store initialized for Past Experiments feature")
     state.explainable_ai_handler = ExplainableAIHandler(state.rl_manager)
     state.redis_conn = Redis(host=REDIS_HOST, port=REDIS_PORT, db=REDIS_DB, password=REDIS_PASSWORD, decode_responses=False)
     state.job_queue_manager = JobQueueManager(

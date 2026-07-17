@@ -109,9 +109,11 @@ const ExplainableRL: React.FC = () => {
   const [observationData, setObservationData] = useState<ObservationData | null>(null);
   const [hasCanvasContent, setHasCanvasContent] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasInitializedRef = useRef(false);
 
   // Session and model info
   const sessionId = searchParams.get('session_id');
+  const readonly = searchParams.get('readonly') === '1';
   const [modelInfo, setModelInfo] = useState<{ algorithm: string; environment: string } | null>(null);
   const [hasError, setHasError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -138,8 +140,9 @@ const ExplainableRL: React.FC = () => {
       // Fetch session status from backend
       fetchSessionStatus();
 
-      // Stop any running demo from dashboard to prevent interference
-      if (connectionState.isConnected) {
+      // Stop any running demo from dashboard to prevent interference —
+      // unless we're in readonly mode (viewing a past experiment).
+      if (!readonly && connectionState.isConnected) {
         const message = {
           type: 'stop_demo',
           timestamp: new Date().toISOString(),
@@ -214,21 +217,16 @@ const ExplainableRL: React.FC = () => {
       };
 
       img.onload = () => {
-        // Clear canvas
+        // First frame: resize canvas to match actual frame dimensions
+        if (!canvasInitializedRef.current) {
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          canvasInitializedRef.current = true;
+        }
+
+        // Clear canvas and draw the image at full canvas size
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        // Calculate scaling to fit the image while maintaining aspect ratio
-        const scaleX = canvas.width / img.width;
-        const scaleY = canvas.height / img.height;
-        const scale = Math.min(scaleX, scaleY);
-
-        const newWidth = img.width * scale;
-        const newHeight = img.height * scale;
-        const x = (canvas.width - newWidth) / 2;
-        const y = (canvas.height - newHeight) / 2;
-
-        // Draw the image
-        ctx.drawImage(img, x, y, newWidth, newHeight);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
         // Mark that canvas has content
         setHasCanvasContent(true);
@@ -264,6 +262,9 @@ const ExplainableRL: React.FC = () => {
         if (message.data.episode_data) {
           console.log('[ExplainableRL] Received episode data:', message.data.episode_data);
           console.log(`[ExplainableRL] Episode has ${message.data.episode_data.total_steps} steps`);
+
+          // Reset canvas initialization for new episode frames
+          canvasInitializedRef.current = false;
 
           // Check how many frames are pre-loaded
           const stepsWithFrames = message.data.episode_data.steps.filter((s: any) => s.frame !== null && s.frame !== undefined).length;

@@ -19,6 +19,7 @@ import Playground from "./pages/Playground";
 import PlaygroundSandbox from "./pages/PlaygroundSandbox";
 import ChallengeBuilder from "./pages/ChallengeBuilder";
 import ChallengeLeaderboard from "./pages/ChallengeLeaderboard";
+import PastExperiments from "./pages/PastExperiments";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -40,6 +41,8 @@ const App = () => (
               <Route path="/explainable-rl" element={<ExplainableRL />} />
               <Route path="/environment-customization" element={<EnvironmentCustomization />} />
               <Route path="/experiment-queue" element={<ExperimentQueue />} />
+              <Route path="/past-experiments" element={<PastExperiments />} />
+              <Route path="/past-experiments/:sessionId" element={<PastExperiments />} />
               <Route path="/custom-algorithm-upload" element={<CustomAlgorithmUpload />} />
               <Route path="/hyperparameter-optimization" element={<HyperparameterOptimization />} />
               <Route path="/playground" element={<Playground />} />

@@ -18,6 +18,7 @@ from utils.redis_utils import redis_manager
 from rewards.policy_manager import get_reward_policy_manager
 from rewards.env_wrapper import wrap_environment_with_custom_reward
 from training.config_loader import get_config_manager
+from core.config import SESSION_GC_MAX_AGE_HOURS
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +165,10 @@ class RLManager:
                 logger.info(f"Created training session {session_id} with custom reward policy {reward_policy_id}")
             else:
                 logger.info(f"Created training session {session_id}")
+            
+            # Persist a lightweight summary row for the Past Experiments feature.
+            self._persist_create(session)
+
             return session_id
     
     async def start_training(self, session_id: str, websocket_handler: Callable, max_episodes: Optional[int] = None) -> bool:
@@ -199,6 +204,8 @@ class RLManager:
         # Update session state
         session.state = TrainingState.INITIALIZING
         session.started_at = datetime.utcnow()
+        # Persist started_at / status to SQLite for Past Experiments.
+        self._persist_start(session)
         # Start training in background
         logger.info(f"[start_training] Submitting _run_training for session {session_id}")
         future = self.executor.submit(self._run_training, session_id)
@@ -397,6 +404,9 @@ class RLManager:
             session.state = TrainingState.COMPLETED
             session.completed_at = datetime.utcnow()
             
+            # Persist terminal-state summary + metrics snapshot for Past Experiments.
+            self._persist_terminal(session_id, "completed", performance_tracker, final_metrics)
+
             # Run demo of trained agent
             video_path = None
             try:
@@ -431,6 +441,9 @@ class RLManager:
             session.error_message = str(e)
             session.completed_at = datetime.utcnow()
             
+            # Persist terminal-state with error.
+            self._persist_terminal(session_id, "failed", performance_tracker, error=str(e))
+            
             self._send_websocket_message(session_id, "training_failed", {
                 "session_id": session_id,
                 "error": str(e)
@@ -458,6 +471,9 @@ class RLManager:
         # Update session state
         session.state = TrainingState.STOPPED
         session.completed_at = datetime.utcnow()
+        
+        # Persist terminal state for Past Experiments.
+        self._persist_terminal(session_id, "stopped", session.performance_tracker)
         
         # Send stop message
         self._send_websocket_message(session_id, "training_stopped", {
@@ -711,8 +727,55 @@ class RLManager:
         return status
     
     def list_sessions(self) -> List[Dict[str, Any]]:
-        """List all training sessions."""
-        return [self.get_session_status(session_id) for session_id in self.active_sessions.keys()]
+        """List all training sessions — active in-memory + persisted terminal rows."""
+        # 1. Collect all active sessions (in-memory).
+        active_ids: set = set()
+        active_list: List[Dict[str, Any]] = []
+        for sid in sorted(self.active_sessions.keys(),
+                          key=lambda s: self.active_sessions[s].created_at,
+                          reverse=True):
+            status = self.get_session_status(sid)
+            active_ids.add(sid)
+            active_list.append(status)
+
+        # 2. Run eviction / GC for old terminal sessions.
+        self.evict_old_terminal_sessions()
+
+        # 3. Merge persisted terminal rows not already in memory.
+        try:
+            from app import state as app_state
+            if app_state.session_store:
+                persisted = app_state.session_store.list(exclude_ids=active_ids)
+                for row in persisted:
+                    summary = {
+                        "session_id": row["session_id"],
+                        "environment_id": row.get("environment_id", ""),
+                        "algorithm_name": row.get("algorithm_name", ""),
+                        "hyperparameters": row.get("hyperparameters") or {},
+                        "total_timesteps": row.get("total_timesteps", 0),
+                        "max_episodes": row.get("max_episodes"),
+                        "current_timestep": row.get("current_timestep", 0),
+                        "state": row.get("status", "inactive"),
+                        "created_at": row.get("created_at"),
+                        "started_at": row.get("started_at"),
+                        "completed_at": row.get("completed_at"),
+                        "error_message": row.get("error_message"),
+                        "success_threshold": None,
+                        "progress_percent": (
+                            100 if row.get("status") in ("completed", "failed", "stopped")
+                            else 0
+                        ),
+                        "final_reward": row.get("final_reward"),
+                        "final_success_rate": row.get("final_success_rate"),
+                        "duration_seconds": row.get("duration_seconds"),
+                        "episodes_completed": row.get("episodes_completed"),
+                        "metrics_snapshot": row.get("metrics_snapshot"),
+                    }
+                    active_list.append(summary)
+        except Exception as e:
+            logger.warning(f"Failed to merge persisted sessions: {e}")
+
+        return active_list
     
     def delete_session(self, session_id: str) -> bool:
         """Delete a training session."""
@@ -734,7 +797,147 @@ class RLManager:
         
         logger.info(f"Deleted session {session_id}")
         return True
+
+    def get_session_summary(self, session_id: str) -> Optional[Dict[str, Any]]:
+        """Return a session summary (active in-memory or persisted)."""
+        if session_id in self.active_sessions:
+            return self.get_session_status(session_id)
+        try:
+            from app import state as app_state
+            if app_state.session_store:
+                row = app_state.session_store.get(session_id)
+                if row:
+                    return {
+                        "session_id": row["session_id"],
+                        "environment_id": row.get("environment_id", ""),
+                        "algorithm_name": row.get("algorithm_name", ""),
+                        "hyperparameters": row.get("hyperparameters") or {},
+                        "total_timesteps": row.get("total_timesteps", 0),
+                        "max_episodes": row.get("max_episodes"),
+                        "current_timestep": row.get("current_timestep", 0),
+                        "state": row.get("status", "inactive"),
+                        "created_at": row.get("created_at"),
+                        "started_at": row.get("started_at"),
+                        "completed_at": row.get("completed_at"),
+                        "error_message": row.get("error_message"),
+                        "success_threshold": None,
+                        "progress_percent": 100 if row.get("status") in ("completed", "failed", "stopped") else 0,
+                        "final_reward": row.get("final_reward"),
+                        "final_success_rate": row.get("final_success_rate"),
+                        "duration_seconds": row.get("duration_seconds"),
+                        "episodes_completed": row.get("episodes_completed"),
+                        "metrics_snapshot": row.get("metrics_snapshot"),
+                    }
+        except Exception as e:
+            logger.warning(f"Failed to get session summary from store: {e}")
+        return None
+
+    def evict_old_terminal_sessions(self, max_age_hours: float = None) -> int:
+        """Remove terminal sessions older than *max_age_hours* from active_sessions."""
+        if max_age_hours is None:
+            max_age_hours = SESSION_GC_MAX_AGE_HOURS
+        now = datetime.utcnow()
+        terminal_states = {TrainingState.COMPLETED, TrainingState.FAILED, TrainingState.STOPPED}
+        evicted = 0
+        with self.session_lock:
+            for sid in list(self.active_sessions.keys()):
+                session = self.active_sessions[sid]
+                if session.state in terminal_states and session.completed_at:
+                    age = now - session.completed_at
+                    if age.total_seconds() > max_age_hours * 3600:
+                        self._cleanup_session(sid)
+                        del self.active_sessions[sid]
+                        logger.info(f"Evicted terminal session {sid} (age: {age})")
+                        evicted += 1
+        return evicted
+
     
+
+    # --- Internal helpers for session persistence ----------------------------------
+
+    def _persist_create(self, session: 'TrainingSession') -> None:
+        try:
+            from app import state as app_state
+            if app_state.session_store:
+                app_state.session_store.upsert(
+                    session_id=session.session_id,
+                    environment_id=session.environment_id,
+                    algorithm_name=session.algorithm_name,
+                    status=session.state.value,
+                    created_at=session.created_at,
+                    total_timesteps=session.total_timesteps,
+                    max_episodes=session.max_episodes,
+                    hyperparameters=session.hyperparameters,
+                    current_timestep=0,
+                )
+        except Exception as e:
+            logger.warning(f"Failed to persist session create {session.session_id}: {e}")
+
+    def _persist_start(self, session: 'TrainingSession') -> None:
+        try:
+            from app import state as app_state
+            if app_state.session_store:
+                app_state.session_store.upsert(
+                    session_id=session.session_id,
+                    status=session.state.value,
+                    started_at=session.started_at,
+                )
+        except Exception as e:
+            logger.warning(f"Failed to persist session start {session.session_id}: {e}")
+
+    def _persist_terminal(
+        self,
+        session_id: str,
+        status: str,
+        tracker: Optional['PerformanceTracker'] = None,
+        final_metrics: Optional[Dict[str, Any]] = None,
+        error: Optional[str] = None,
+    ) -> None:
+        """Persist a terminal-state summary + metrics snapshot to SQLite."""
+        try:
+            from app import state as app_state
+            if not app_state.session_store:
+                return
+
+            session = self.active_sessions.get(session_id)
+            if not session:
+                return
+
+            duration = None
+            if session.started_at and session.completed_at:
+                duration = (session.completed_at - session.started_at).total_seconds()
+
+            episodes_completed = None
+            final_reward = None
+            final_success_rate = None
+            metrics_summary = None
+            if tracker:
+                m = tracker.get_current_metrics(lookback=10000)
+                episodes_completed = m.get("episodes_completed", 0)
+                final_reward = m.get("max_reward")
+                final_success_rate = m.get("success_rate")
+                metrics_summary = {
+                    "episode_rewards": tracker.episode_rewards,
+                    "losses": tracker.loss_values,
+                    "episode_lengths": tracker.episode_lengths,
+                }
+
+            app_state.session_store.update_terminal(
+                session_id=session_id,
+                status=status,
+                completed_at=session.completed_at,
+                episodes_completed=episodes_completed,
+                final_reward=final_reward,
+                final_success_rate=final_success_rate,
+                duration_seconds=duration,
+                error_message=error or session.error_message,
+                metrics_snapshot=metrics_summary,
+                current_timestep=session.current_timestep,
+            )
+        except Exception as e:
+            logger.warning(f"Failed to persist terminal state for {session_id}: {e}")
+
+
     def save_model(self, session_id: str, model_name: str) -> str:
         """Save trained model for a session."""
         if session_id not in self.active_sessions:
