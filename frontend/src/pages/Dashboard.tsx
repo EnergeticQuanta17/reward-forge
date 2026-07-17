@@ -1206,27 +1206,27 @@ const Dashboard = () => {
               <div className="flex items-center space-x-2">
                 <p className="text-sm text-muted-foreground">Experiment Dashboard</p>
                 {/* Connection Status Indicator */}
-                <div className={`flex items-center space-x-1 px-2 py-1 rounded-full text-xs ${connectionState.isConnected
-                  ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
-                  : connectionState.isConnecting
-                    ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200'
-                    : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200'
+                {connectionState.isConnected ? (
+                  <div
+                    title="Backend Connected"
+                    className="flex items-center justify-center w-6 h-6 rounded-full cursor-default"
+                  >
+                    <div className="w-2.5 h-2.5 rounded-full bg-green-500 shadow-[0_0_6px_2px_rgba(34,197,94,0.5)]"></div>
+                  </div>
+                ) : (
+                  <div className={`flex items-center space-x-1 px-2 py-1 rounded-full text-xs ${
+                    connectionState.isConnecting
+                      ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200'
+                      : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200'
                   }`}>
-                  <div className={`w-2 h-2 rounded-full ${connectionState.isConnected
-                    ? 'bg-green-500'
-                    : connectionState.isConnecting
-                      ? 'bg-yellow-500 animate-pulse'
-                      : 'bg-red-500'
+                    <div className={`w-2 h-2 rounded-full ${
+                      connectionState.isConnecting ? 'bg-yellow-500 animate-pulse' : 'bg-red-500'
                     }`}></div>
-                  <span>
-                    {connectionState.isConnected
-                      ? 'Backend Connected'
-                      : connectionState.isConnecting
-                        ? 'Connecting...'
-                        : 'Backend Offline'
-                    }
-                  </span>
-                </div>
+                    <span>
+                      {connectionState.isConnecting ? 'Connecting...' : 'Backend Offline'}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </div>

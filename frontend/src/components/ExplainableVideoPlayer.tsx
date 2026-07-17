@@ -34,11 +34,11 @@ const ExplainableVideoPlayer: React.FC<ExplainableVideoPlayerProps> = ({
           <canvas
             ref={canvasRef}
             className="object-contain"
-            width={640}
-            height={480}
             style={{
               maxWidth: '100%',
               maxHeight: '400px',
+              width: 'auto',
+              height: 'auto',
               objectFit: 'contain',
               display: hasCanvasContent ? 'block' : 'none'
             }}

@@ -1,7 +1,7 @@
 .PHONY: install dev-backend dev-frontend start-workers stop-workers lint-frontend build-frontend up down logs build help
 
 install:
-	cd backend && python3 -m venv venv && source venv/bin/activate && pip install -r requirements.txt
+	cd backend && uv venv venv --python python3 && uv pip install --python venv/bin/python -r requirements.txt
 	cd frontend && npm install
 
 dev-backend:

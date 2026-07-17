@@ -534,7 +534,6 @@ class WebSocketCallback(BaseCallback):
             self.best_trajectory = {
                 'episode_id': self.episode_count,
                 'total_reward': self.current_episode_reward,
-                'total_steps': self.current_episode_length,
                 'steps': list(self.current_trajectory)  # Make a copy
             }
             logger.info(f"Stored new best trajectory: Episode {self.episode_count}, Reward: {self.current_episode_reward:.2f}")
@@ -1582,7 +1581,8 @@ class AlgorithmManager:
                     session_id,
                     episodes,
                     selected_episode=episode_selection,
-                    selected_episode_reward=selected_episode_info.reward if selected_episode_info else None
+                    selected_episode_reward=selected_episode_info.reward if selected_episode_info else None,
+                    total_steps=selected_episode_info.length if selected_episode_info else None
                 )
                 websocket_handler(start_message)
             except Exception as e:

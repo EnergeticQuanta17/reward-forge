@@ -131,12 +131,14 @@ export interface DemoStartedMessage extends BaseWebSocketMessage {
   type: 'demo_started' | 'demo_start_success';
   data: {
     session_id: string;
-    total_episodes: number;
     episodes?: number;
+    total_episodes?: number;
+    total_steps?: number;
     fps?: number;
-    environment: string;
+    environment?: string;
     model_path?: string;
     selected_episode?: number | 'best' | 'latest' | 'random';
+    selected_episode_reward?: number;
   };
 }
 

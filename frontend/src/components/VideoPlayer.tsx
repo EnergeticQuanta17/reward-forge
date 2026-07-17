@@ -77,6 +77,7 @@ const VideoPlayer = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasInitialized = useRef(false);
   const [isHovering, setIsHovering] = useState(false);
 
   useEffect(() => {
@@ -129,6 +130,12 @@ const VideoPlayer = ({
             if (ctx) {
               const img = new Image();
               img.onload = () => {
+                // First frame: resize canvas to match actual frame dimensions
+                if (!canvasInitialized.current) {
+                  canvas.width = img.naturalWidth;
+                  canvas.height = img.naturalHeight;
+                  canvasInitialized.current = true;
+                }
                 ctx.clearRect(0, 0, canvas.width, canvas.height);
                 ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
               };
@@ -226,8 +233,6 @@ const VideoPlayer = ({
           <canvas
             ref={canvasRef}
             className="object-contain"
-            width={640}
-            height={480}
             style={isFullscreen ? {
               width: '100%',
               height: '100%',
@@ -266,35 +271,7 @@ const VideoPlayer = ({
           </div>
         )}
 
-        {/* Demo Status Overlay */}
-        {isDemoActive && (
-          <div className="absolute top-4 left-4 bg-black/70 text-white px-3 py-2 rounded-lg z-10">
-            <div className="flex items-center space-x-2">
-              {isBuffering ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : isDemoPaused ? (
-                <Pause className="h-4 w-4" />
-              ) : (
-                <Play className="h-4 w-4" />
-              )}
-              <span className="text-sm font-medium">
-                Demo {isDemoPaused ? 'Paused' : isBuffering ? 'Loading...' : 'Playing'}
-              </span>
-            </div>
-            <div className="text-xs mt-1">
-              Episode {currentEpisode} • Step {currentStep}/{totalSteps}
-            </div>
-            <div className="text-xs mt-1 space-y-1">
-              <div>Step Reward: <span className="text-green-400 font-mono">{currentStepReward.toFixed(2)}</span></div>
-              <div>Total Reward: <span className="text-blue-400 font-mono">{currentTotalReward.toFixed(2)}</span></div>
-            </div>
-            <Progress
-              value={progress}
-              className="mt-2 h-1 w-32"
-            />
-          </div>
-        )}
-
+        
         {/* Fullscreen Button - Always visible in bottom right */}
         <div
           className={`absolute bottom-4 right-4 z-10 transition-opacity duration-200 ${
@@ -317,13 +294,40 @@ const VideoPlayer = ({
         </div>
       </div>
 
+      {/* Demo Info Bar - below canvas, non-occluding */}
+      {isDemoActive && (
+        <div className="px-4 py-2 bg-muted/30 border-t border-border flex items-center justify-between text-sm">
+          <div className="flex items-center space-x-4">
+            <span className="flex items-center gap-1">
+              {isBuffering ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : isDemoPaused ? (
+                <Pause className="h-3 w-3" />
+              ) : (
+                <Play className="h-3 w-3" />
+              )}
+              <span className="font-medium">
+                Demo {isDemoPaused ? 'Paused' : isBuffering ? 'Loading...' : 'Playing'}
+              </span>
+            </span>
+            <span className="text-muted-foreground">
+              Episode {currentEpisode} • Step {totalSteps > 0 ? `${currentStep}/${totalSteps}` : currentStep}
+            </span>
+          </div>
+          <div className="flex items-center space-x-4">
+            <span>Step: <span className="font-mono text-green-400">{currentStepReward.toFixed(2)}</span></span>
+            <span>Total: <span className="font-mono text-blue-400">{currentTotalReward.toFixed(2)}</span></span>
+          </div>
+        </div>
+      )}
+
       {/* Timeline Controls - Show during demo OR after playback completed */}
       {(isDemoActive || hasCompletedPlayback) && (
         <div className="px-4 py-3 bg-muted/30 space-y-2">
           {/* Timeline Slider */}
           <div className="flex items-center space-x-3">
             <span className="text-xs text-muted-foreground min-w-[60px]">
-              {currentStep}/{totalSteps}
+              {totalSteps > 0 ? `${currentStep}/${totalSteps}` : currentStep}
             </span>
             <Slider
               value={[progress]}
@@ -333,9 +337,6 @@ const VideoPlayer = ({
               className="flex-1"
               disabled={!canSeek}
             />
-            <span className="text-xs text-muted-foreground min-w-[40px] text-right">
-              {progress.toFixed(0)}%
-            </span>
           </div>
 
           {/* Playback controls */}

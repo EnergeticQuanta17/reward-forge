@@ -176,16 +176,20 @@ def create_demo_frame(session_id: str, frame_data: str, episode: int,
 
 def create_demo_started(session_id: str, episodes: int = 10, 
                        selected_episode: Union[str, int] = 'latest',
-                       selected_episode_reward: float = None) -> str:
+                       selected_episode_reward: float = None,
+                       total_steps: int = None) -> str:
     """Create demo started message with episode selection info."""
     data = {
         "session_id": session_id,
         "episodes": episodes,
+        "total_episodes": episodes,
         "selected_episode": selected_episode
     }
     
     if selected_episode_reward is not None:
         data["selected_episode_reward"] = selected_episode_reward
+    if total_steps is not None:
+        data["total_steps"] = total_steps
     
     return create_websocket_message("demo_start_success", data)
 

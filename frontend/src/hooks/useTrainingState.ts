@@ -28,6 +28,7 @@ export interface DemoState {
   currentEpisode: number;
   currentStep: number;
   totalSteps: number;
+  totalEpisodes: number;
   speed: number;
   progress: number;
   availableEpisodes: number[];
@@ -72,6 +73,7 @@ const initialDemoState: DemoState = {
   currentEpisode: 0,
   currentStep: 0,
   totalSteps: 0,
+  totalEpisodes: 0,
   speed: 1,
   progress: 0,
   availableEpisodes: [],
@@ -99,7 +101,7 @@ const getInitialState = (): TrainingState => {
   } catch (error) {
     console.warn('Failed to load training state from localStorage:', error);
   }
-  
+
   // Return default state if no stored state or error
   return {
     isTraining: false,
@@ -184,7 +186,7 @@ export const useTrainingState = () => {
   }, []);
 
   // Demo control functions
-  const startDemo = useCallback((episodeSelection: number | 'best' | 'latest' | 'random' = 'latest') => {
+  const startDemo = useCallback((episodeSelection: number | 'best' | 'latest' | 'random' = 'latest', totalEpisodes: number = 0, totalSteps: number = 0) => {
     setState(prev => ({
       ...prev,
       demo: {
@@ -192,6 +194,8 @@ export const useTrainingState = () => {
         isDemoActive: true,
         isPaused: false,
         selectedEpisode: episodeSelection,
+        totalEpisodes,
+        totalSteps,
         progress: 0,
         currentStep: 0,
         isBuffering: true
@@ -270,49 +274,49 @@ export const useTrainingState = () => {
   const updateMetrics = useCallback((newMetrics: Partial<TrainingMetrics>) => {
     setState(prev => {
       const updatedMetrics = { ...prev.metrics, ...newMetrics };
-      
+
       // Update episode rewards array and best episode tracking
       if (newMetrics.episode !== undefined && newMetrics.reward !== undefined) {
         const episodeRewards = [...updatedMetrics.episodeRewards];
-        
+
         // Ensure array is large enough
         while (episodeRewards.length <= newMetrics.episode) {
           episodeRewards.push(0);
         }
-        
+
         episodeRewards[newMetrics.episode] = newMetrics.reward;
-        
+
         // Update other arrays to match episode count
         const losses = [...updatedMetrics.losses];
         const epsilonValues = [...updatedMetrics.epsilonValues];
         const episodeLengths = [...updatedMetrics.episodeLengths];
         const cumulativeRewards = [...updatedMetrics.cumulativeRewards];
         const movingAverages = [...updatedMetrics.movingAverages];
-        
+
         // Ensure all arrays are the same length
         while (losses.length <= newMetrics.episode) losses.push(newMetrics.loss || 0);
         while (epsilonValues.length <= newMetrics.episode) epsilonValues.push(0.1); // Default epsilon
         while (episodeLengths.length <= newMetrics.episode) episodeLengths.push(100); // Default length
         while (cumulativeRewards.length <= newMetrics.episode) cumulativeRewards.push(0);
         while (movingAverages.length <= newMetrics.episode) movingAverages.push(0);
-        
+
         // Calculate cumulative reward
         if (newMetrics.episode > 0) {
           cumulativeRewards[newMetrics.episode] = (cumulativeRewards[newMetrics.episode - 1] || 0) + newMetrics.reward;
         } else {
           cumulativeRewards[newMetrics.episode] = newMetrics.reward;
         }
-        
+
         // Calculate moving average (last 10 episodes)
         const start = Math.max(0, newMetrics.episode - 9);
         const recentRewards = episodeRewards.slice(start, newMetrics.episode + 1);
         movingAverages[newMetrics.episode] = recentRewards.reduce((a, b) => a + b, 0) / recentRewards.length;
-        
+
         // Update current episode loss and epsilon if provided
         if (newMetrics.loss !== undefined) {
           losses[newMetrics.episode] = newMetrics.loss;
         }
-        
+
         // Find best episode
         let bestEpisode = 0;
         let bestReward = -Infinity;
@@ -322,7 +326,7 @@ export const useTrainingState = () => {
             bestEpisode = index;
           }
         });
-        
+
         updatedMetrics.episodeRewards = episodeRewards;
         updatedMetrics.losses = losses;
         updatedMetrics.epsilonValues = epsilonValues;
@@ -331,10 +335,10 @@ export const useTrainingState = () => {
         updatedMetrics.movingAverages = movingAverages;
         updatedMetrics.bestEpisode = bestEpisode;
         updatedMetrics.bestReward = bestReward;
-        
+
         // Update available episodes for demo
         const availableEpisodes = episodeRewards.map((_, index) => index + 1).filter(ep => ep > 0);
-        
+
         return {
           ...prev,
           metrics: updatedMetrics,
@@ -344,7 +348,7 @@ export const useTrainingState = () => {
           }
         };
       }
-      
+
       return {
         ...prev,
         metrics: updatedMetrics
