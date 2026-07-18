@@ -1804,9 +1804,18 @@ class AlgorithmManager:
 
                         websocket_handler(frame_message)
 
-                        # Sleep to maintain target FPS with dynamic speed adjustment
+                        # Sleep to maintain target FPS with dynamic speed adjustment.
+                        # Clamp the speed to a safe positive minimum so a 0
+                        # (or negative/garbage) value stored in demo_speed_settings
+                        # can never trigger a ZeroDivisionError / negative-sleep
+                        # here even if it slipped past validation.
                         if speed_settings and session_id in speed_settings:
-                            current_speed = speed_settings[session_id]
+                            try:
+                                current_speed = float(speed_settings[session_id])
+                            except (TypeError, ValueError):
+                                current_speed = 1.0
+                            if not (0 < current_speed <= 16):
+                                current_speed = 1.0
                             current_interval = frame_interval / current_speed
                         else:
                             current_interval = frame_interval

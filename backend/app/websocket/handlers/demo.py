@@ -163,6 +163,18 @@ async def handle_change_demo_speed(connection_id: str, data: Dict[str, Any]):
         if not session_id:
             raise ValueError("Missing session_id")
 
+        # Coerce and validate.  A speed of 0 used to reach
+        # `frame_interval / current_speed` in the demo loop and raise
+        # ZeroDivisionError, killing the demo thread; a negative speed
+        # made time.sleep() raise ValueError; a non-numeric value raised
+        # TypeError.  Reject those up front instead of crashing playback.
+        try:
+            speed = float(speed)
+        except (TypeError, ValueError):
+            raise ValueError("speed must be a number")
+        if not (0 < speed <= 16):
+            raise ValueError("speed must be a positive number (e.g. 0.25–16)")
+
         handle_received_session_id(session_id)
 
         success = state.rl_manager.change_demo_speed(session_id, speed)
