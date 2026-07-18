@@ -385,7 +385,27 @@ class JobQueueManager:
             logger.error("Invalid job order: some job IDs not found")
             return False
 
-        self.job_order = job_order
+        # The client typically sends only the QUEUED subset when
+        # reordering via drag-and-drop.  Replacing job_order verbatim
+        # would drop running/completed/failed jobs from the list while
+        # they remain in self.jobs — recreating the stats-vs-list zombie
+        # mismatch (get_queue_stats counts self.jobs, list_jobs walks
+        # job_order).  Preserve any existing job that was omitted from
+        # the new order, then append any orphan still in self.jobs, so
+        # the two views stay consistent.  This also matches the
+        # documented behaviour: "Running/completed jobs maintain their
+        # position."
+        new_order = list(job_order)
+        provided = set(job_order)
+        for jid in self.job_order:
+            if jid not in provided and jid in self.jobs:
+                new_order.append(jid)
+                provided.add(jid)
+        for jid in self.jobs:
+            if jid not in provided:
+                new_order.append(jid)
+                provided.add(jid)
+        self.job_order = new_order
         self._update_queue_positions()
         self._save_job_order_to_redis()
 
