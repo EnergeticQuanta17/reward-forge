@@ -382,7 +382,7 @@ class RLManager:
                         session_id,
                         session.algorithm_name,
                         env.env,
-                        **session.hyperparameters
+                        **(session.hyperparameters or {})
                     )
                     
                 logger.info(f"[_run_training] Starting training for session {session_id}")

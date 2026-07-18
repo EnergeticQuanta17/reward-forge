@@ -72,7 +72,7 @@ async def handle_create_session(connection_id: str, data: Dict[str, Any]):
         session_id = await state.rl_manager.create_session(
             environment_id=data["environment_id"],
             algorithm_name=data["algorithm_name"],
-            hyperparameters=data.get("hyperparameters", {}),
+            hyperparameters=data.get("hyperparameters") or {},
             total_timesteps=data["total_timesteps"],
             max_episodes=data.get("episodes") or data.get("max_episodes"),
             session_id=frontend_session_id
@@ -101,7 +101,7 @@ async def handle_start_training(connection_id: str, data: Dict[str, Any]):
     session_id = data.get("session_id")
     environment_id = data.get("environment") or data.get("environment_id")
     algorithm_name = data.get("algorithm") or data.get("algorithm_name")
-    hyperparameters = data.get("hyperparameters", {})
+    hyperparameters = data.get("hyperparameters") or {}
     success_threshold = data.get("success_threshold")
 
     if success_threshold is not None:
