@@ -135,9 +135,11 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
 
   // Prepare windowed performance data
   const windowedData = useMemo(() => {
-    const windowSizeNum = parseInt(windowSize);
+    // Guard against a NaN/empty windowSize (e.g. while the Select is
+    // transitioning) so the reduce/Math.min below never blow up.
+    const windowSizeNum = Math.max(1, parseInt(windowSize, 10) || 10);
     const data: WindowData[] = [];
-    
+
     for (let i = windowSizeNum - 1; i < episodeData.length; i += windowSizeNum) {
       const windowRewards = episodeData.slice(i - windowSizeNum + 1, i + 1).map(d => d.reward);
       const avgReward = windowRewards.reduce((a, b) => a + b, 0) / windowRewards.length;
@@ -145,7 +147,7 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
       const maxReward = Math.max(...windowRewards);
       const variance = windowRewards.reduce((sum, r) => sum + Math.pow(r - avgReward, 2), 0) / windowRewards.length;
       const stdDev = Math.sqrt(variance);
-      
+
       data.push({
         window: Math.floor((i + 1) / windowSizeNum),
         avgReward,
@@ -154,7 +156,25 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
         stdDev
       });
     }
-    
+
+    // Short training runs (fewer episodes than the window — e.g. a 6-episode
+    // CartPole run against the default 10-episode window) produced ZERO
+    // windows, leaving the Performance/Convergence charts completely blank
+    // even though real data existed.  Fall back to a single window spanning
+    // all available episodes so those tabs always show something.
+    if (data.length === 0 && episodeData.length > 0) {
+      const windowRewards = episodeData.map(d => d.reward);
+      const avgReward = windowRewards.reduce((a, b) => a + b, 0) / windowRewards.length;
+      const variance = windowRewards.reduce((sum, r) => sum + Math.pow(r - avgReward, 2), 0) / windowRewards.length;
+      data.push({
+        window: 1,
+        avgReward,
+        minReward: Math.min(...windowRewards),
+        maxReward: Math.max(...windowRewards),
+        stdDev: Math.sqrt(variance)
+      });
+    }
+
     return data;
   }, [episodeData, windowSize]);
 
