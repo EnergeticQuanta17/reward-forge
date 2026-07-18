@@ -69,12 +69,16 @@ async def handle_create_session(connection_id: str, data: Dict[str, Any]):
 
         frontend_session_id = data.get("session_id")
 
+        # Respect an explicit episodes value (including 0) rather than the
+        # falsy-`or` shortcut that silently swapped 0 for max_episodes.
+        _ep = data.get("episodes")
+        _max_ep = _ep if _ep is not None else data.get("max_episodes")
         session_id = await state.rl_manager.create_session(
             environment_id=data["environment_id"],
             algorithm_name=data["algorithm_name"],
             hyperparameters=data.get("hyperparameters") or {},
             total_timesteps=data["total_timesteps"],
-            max_episodes=data.get("episodes") or data.get("max_episodes"),
+            max_episodes=_max_ep,
             session_id=frontend_session_id
         )
 
@@ -111,7 +115,15 @@ async def handle_start_training(connection_id: str, data: Dict[str, Any]):
             logger.warning(f"Invalid success_threshold value: {success_threshold}, ignoring")
             success_threshold = None
 
-    max_episodes = data.get("episodes") or data.get("max_episodes", 10)
+    # Respect an explicitly-provided episode count, including 0.
+    # `data.get("episodes") or ...` used to treat 0 as falsy and silently
+    # substitute the max_episodes default (10), so a client/jober asking
+    # for 0 episodes would unexpectedly run 10.  Use an explicit None
+    # check instead.
+    episodes_val = data.get("episodes")
+    if episodes_val is None:
+        episodes_val = data.get("max_episodes", 10)
+    max_episodes = episodes_val
 
     try:
         if session_id:
