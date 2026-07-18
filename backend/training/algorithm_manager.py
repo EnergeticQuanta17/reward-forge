@@ -680,6 +680,10 @@ class WebSocketCallback(BaseCallback):
         
         # Update progress and timing information
         current_stats.update({
+            # Consumers use this to distinguish a completed episode from the
+            # periodic, in-progress updates emitted below.  Without it the UI
+            # can overwrite a completed reward with a partial episode reward.
+            "is_episode_complete": True,
             "progress_percentage": float(progress),
             "elapsed_time_seconds": elapsed_time,
             "estimated_time_remaining_seconds": remaining_time,
@@ -735,6 +739,7 @@ class WebSocketCallback(BaseCallback):
         
         # Update progress and timing information
         current_stats.update({
+            "is_episode_complete": False,
             "progress_percentage": float(progress),
             "elapsed_time_seconds": elapsed_time,
             "estimated_time_remaining_seconds": remaining_time,

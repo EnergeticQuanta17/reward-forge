@@ -62,15 +62,15 @@ const Landing = () => {
     },
     {
       icon: <Globe className="h-8 w-8 text-info" />,
-      title: "25+ Environments + Upload Custom",
-      description: "Classic Control, Box2D, MuJoCo physics simulations, and community marketplace. Upload your own custom challenges.",
+      title: "25+ Environments + Local Files",
+      description: "Classic Control, Box2D, and MuJoCo physics simulations, with local environment source files for your own workflow.",
       category: "Environment",
       link: "/environments"
     },
     {
       icon: <Bot className="h-8 w-8 text-primary" />,
-      title: "8+ Algorithms + Upload Your Own",
-      description: "PPO, DQN, A2C, SAC, TD3, and more. Fork existing algorithms or upload custom Python implementations with auto-validation.",
+      title: "8+ Algorithms + Local Drafts",
+      description: "PPO, DQN, A2C, SAC, TD3, and more. Keep custom Python algorithm drafts locally while you develop them.",
       category: "AI",
       link: "/algorithms"
     },
@@ -91,9 +91,9 @@ const Landing = () => {
     },
     {
       icon: <Upload className="h-8 w-8 text-info" />,
-      title: "Share Your Algorithms",
-      description: "Upload Python files, configure hyperparameters, auto-validate, and publish to the community. Support for discrete, continuous, multi-agent.",
-      badge: "COMMUNITY",
+      title: "Add Local Algorithms",
+      description: "Keep Python algorithm drafts locally while you develop and evaluate them in your own workflow.",
+      badge: "LOCAL",
       category: "Platform",
       link: "/custom-algorithm-upload"
     }

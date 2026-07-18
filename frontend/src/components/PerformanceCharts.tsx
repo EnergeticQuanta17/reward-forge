@@ -94,7 +94,6 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
   algorithm,
   environment,
   cumulativeRewards = [],
-  movingAverages = [],
   epsilonValues = [],
   episodeLengths = []
 }) => {
@@ -104,6 +103,8 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
   const [windowSize, setWindowSize] = useState('10');
   const [chartStyle, setChartStyle] = useState<'line' | 'area' | 'bar'>('line');
   
+  const movingAverageWindow = Number.parseInt(windowSize, 10);
+
   // Prepare episode data - use only real training data
   const episodeData = useMemo(() => {
     if (episodeRewards.length === 0) return [];
@@ -111,22 +112,26 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
     const data: EpisodeData[] = [];
     
     episodeRewards.forEach((reward, index) => {
+      const start = Math.max(0, index - movingAverageWindow + 1);
+      const recentRewards = episodeRewards.slice(start, index + 1);
       data.push({
         episode: index + 1,
         reward,
-        cumulativeReward: cumulativeRewards[index] || 0,
-        movingAverage: movingAverages[index] || reward,
-        loss: losses[index] || 0,
-        epsilon: epsilonValues[index] || 0.1,
-        steps: episodeLengths[index] || 100,
+        cumulativeReward: cumulativeRewards[index] ?? 0,
+        // Calculate from the selected window instead of relabeling a fixed
+        // 10-episode series when the user changes the control.
+        movingAverage: recentRewards.reduce((sum, value) => sum + value, 0) / recentRewards.length,
+        loss: losses[index] ?? 0,
+        epsilon: epsilonValues[index] ?? 0,
+        steps: episodeLengths[index] ?? 0,
         success: reward > (Math.max(...episodeRewards) * 0.7), // Consider top 30% as success
-        explorationSteps: Math.floor((episodeLengths[index] || 100) * (epsilonValues[index] || 0.1)),
-        exploitationSteps: Math.floor((episodeLengths[index] || 100) * (1 - (epsilonValues[index] || 0.1)))
+        explorationSteps: Math.floor((episodeLengths[index] ?? 0) * (epsilonValues[index] ?? 0)),
+        exploitationSteps: Math.floor((episodeLengths[index] ?? 0) * (1 - (epsilonValues[index] ?? 0)))
       });
     });
     
     return data;
-  }, [episodeRewards, losses, windowSize, cumulativeRewards, movingAverages, epsilonValues, episodeLengths]);
+  }, [episodeRewards, losses, movingAverageWindow, cumulativeRewards, epsilonValues, episodeLengths]);
 
   // Prepare windowed performance data
   const windowedData = useMemo(() => {
@@ -391,14 +396,26 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                             )}
                           </AreaChart>
                         ) : chartStyle === 'bar' ? (
-                          <BarChart data={episodeData.slice(-50)}> {/* Show last 50 for readability */}
+                          <ComposedChart data={episodeData.slice(-50)}> {/* Show last 50 for readability */}
                             <CartesianGrid strokeDasharray="3 3" />
                             <XAxis dataKey="episode" />
                             <YAxis />
                             <Tooltip content={<CustomTooltip />} />
                             <Legend />
-                            <Bar dataKey="reward" fill="#8884d8" name="Episode Reward" />
-                          </BarChart>
+                            {showIndividualEpisodes && (
+                              <Bar dataKey="reward" fill="#8884d8" name="Episode Reward" />
+                            )}
+                            {showMovingAverage && (
+                              <Line
+                                type="monotone"
+                                dataKey="movingAverage"
+                                stroke="#82ca9d"
+                                strokeWidth={2}
+                                dot={false}
+                                name={`Moving Average (${windowSize})`}
+                              />
+                            )}
+                          </ComposedChart>
                         ) : (
                           <LineChart data={episodeData}>
                             <CartesianGrid strokeDasharray="3 3" />
@@ -557,6 +574,12 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                           const max = Math.max(...rewards);
                           const bins = 20;
                           const binSize = (max - min) / bins;
+                          // Constant-reward runs (common during short CartPole
+                          // training) have no range.  A single bin avoids a
+                          // NaN index and a broken chart.
+                          if (binSize === 0) {
+                            return [{ range: min.toFixed(0), count: rewards.length, binStart: min }];
+                          }
                           const histogram = Array(bins).fill(0).map((_, i) => ({
                             range: `${(min + i * binSize).toFixed(0)}-${(min + (i + 1) * binSize).toFixed(0)}`,
                             count: 0,

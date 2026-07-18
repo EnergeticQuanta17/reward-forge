@@ -178,6 +178,16 @@ class RLManager:
             logger.error(f"[start_training] Session {session_id} not found")
             raise ValueError(f"Session {session_id} not found")
         session = self.active_sessions[session_id]
+
+        # A completed session can be trained again with the same model.  The
+        # episode limit belongs to the *current run*, though, not to the
+        # session's first run.  Previously this argument was only used when a
+        # session was created, so a request for 10 episodes on a session that
+        # had first run for 100 silently launched another 100-episode run.
+        if max_episodes is not None:
+            if not isinstance(max_episodes, int) or isinstance(max_episodes, bool) or max_episodes <= 0:
+                raise ValueError("max_episodes must be a positive integer")
+            session.max_episodes = max_episodes
         
         # Allow starting training from IDLE, COMPLETED, FAILED, or STOPPED states
         # This enables continuing training after completion or restarting after failure
@@ -734,7 +744,17 @@ class RLManager:
         for sid in sorted(self.active_sessions.keys(),
                           key=lambda s: self.active_sessions[s].created_at,
                           reverse=True):
-            status = self.get_session_status(sid)
+            session = self.active_sessions[sid]
+            # Terminal sessions remain in memory for a short period so their
+            # model/demo can still be used.  Their basic in-memory status does
+            # not contain the final metrics, however; those are written to
+            # SQLite at the terminal transition.  Prefer that complete record
+            # so the list and detail views agree before the GC eviction runs.
+            status = self._get_persisted_summary(sid) if session.state in {
+                TrainingState.COMPLETED, TrainingState.FAILED, TrainingState.STOPPED
+            } else None
+            if status is None:
+                status = self.get_session_status(sid)
             active_ids.add(sid)
             active_list.append(status)
 
@@ -747,31 +767,7 @@ class RLManager:
             if app_state.session_store:
                 persisted = app_state.session_store.list(exclude_ids=active_ids)
                 for row in persisted:
-                    summary = {
-                        "session_id": row["session_id"],
-                        "environment_id": row.get("environment_id", ""),
-                        "algorithm_name": row.get("algorithm_name", ""),
-                        "hyperparameters": row.get("hyperparameters") or {},
-                        "total_timesteps": row.get("total_timesteps", 0),
-                        "max_episodes": row.get("max_episodes"),
-                        "current_timestep": row.get("current_timestep", 0),
-                        "state": row.get("status", "inactive"),
-                        "created_at": row.get("created_at"),
-                        "started_at": row.get("started_at"),
-                        "completed_at": row.get("completed_at"),
-                        "error_message": row.get("error_message"),
-                        "success_threshold": None,
-                        "progress_percent": (
-                            100 if row.get("status") in ("completed", "failed", "stopped")
-                            else 0
-                        ),
-                        "final_reward": row.get("final_reward"),
-                        "final_success_rate": row.get("final_success_rate"),
-                        "duration_seconds": row.get("duration_seconds"),
-                        "episodes_completed": row.get("episodes_completed"),
-                        "metrics_snapshot": row.get("metrics_snapshot"),
-                    }
-                    active_list.append(summary)
+                    active_list.append(self._summary_from_persisted_row(row))
         except Exception as e:
             logger.warning(f"Failed to merge persisted sessions: {e}")
 
@@ -801,36 +797,50 @@ class RLManager:
     def get_session_summary(self, session_id: str) -> Optional[Dict[str, Any]]:
         """Return a session summary (active in-memory or persisted)."""
         if session_id in self.active_sessions:
+            session = self.active_sessions[session_id]
+            if session.state in {TrainingState.COMPLETED, TrainingState.FAILED, TrainingState.STOPPED}:
+                persisted_summary = self._get_persisted_summary(session_id)
+                if persisted_summary is not None:
+                    return persisted_summary
             return self.get_session_status(session_id)
         try:
-            from app import state as app_state
-            if app_state.session_store:
-                row = app_state.session_store.get(session_id)
-                if row:
-                    return {
-                        "session_id": row["session_id"],
-                        "environment_id": row.get("environment_id", ""),
-                        "algorithm_name": row.get("algorithm_name", ""),
-                        "hyperparameters": row.get("hyperparameters") or {},
-                        "total_timesteps": row.get("total_timesteps", 0),
-                        "max_episodes": row.get("max_episodes"),
-                        "current_timestep": row.get("current_timestep", 0),
-                        "state": row.get("status", "inactive"),
-                        "created_at": row.get("created_at"),
-                        "started_at": row.get("started_at"),
-                        "completed_at": row.get("completed_at"),
-                        "error_message": row.get("error_message"),
-                        "success_threshold": None,
-                        "progress_percent": 100 if row.get("status") in ("completed", "failed", "stopped") else 0,
-                        "final_reward": row.get("final_reward"),
-                        "final_success_rate": row.get("final_success_rate"),
-                        "duration_seconds": row.get("duration_seconds"),
-                        "episodes_completed": row.get("episodes_completed"),
-                        "metrics_snapshot": row.get("metrics_snapshot"),
-                    }
+            return self._get_persisted_summary(session_id)
         except Exception as e:
             logger.warning(f"Failed to get session summary from store: {e}")
         return None
+
+    @staticmethod
+    def _summary_from_persisted_row(row: Dict[str, Any]) -> Dict[str, Any]:
+        """Convert a SessionStore row to the public session-summary shape."""
+        return {
+            "session_id": row["session_id"],
+            "environment_id": row.get("environment_id", ""),
+            "algorithm_name": row.get("algorithm_name", ""),
+            "hyperparameters": row.get("hyperparameters") or {},
+            "total_timesteps": row.get("total_timesteps", 0),
+            "max_episodes": row.get("max_episodes"),
+            "current_timestep": row.get("current_timestep", 0),
+            "state": row.get("status", "inactive"),
+            "created_at": row.get("created_at"),
+            "started_at": row.get("started_at"),
+            "completed_at": row.get("completed_at"),
+            "error_message": row.get("error_message"),
+            "success_threshold": None,
+            "progress_percent": 100 if row.get("status") in ("completed", "failed", "stopped") else 0,
+            "final_reward": row.get("final_reward"),
+            "final_success_rate": row.get("final_success_rate"),
+            "duration_seconds": row.get("duration_seconds"),
+            "episodes_completed": row.get("episodes_completed"),
+            "metrics_snapshot": row.get("metrics_snapshot"),
+        }
+
+    def _get_persisted_summary(self, session_id: str) -> Optional[Dict[str, Any]]:
+        """Return the durable summary for *session_id*, if one is available."""
+        from app import state as app_state
+        if not app_state.session_store:
+            return None
+        row = app_state.session_store.get(session_id)
+        return self._summary_from_persisted_row(row) if row else None
 
     def evict_old_terminal_sessions(self, max_age_hours: float = None) -> int:
         """Remove terminal sessions older than *max_age_hours* from active_sessions."""
@@ -881,6 +891,7 @@ class RLManager:
                     session_id=session.session_id,
                     status=session.state.value,
                     started_at=session.started_at,
+                    max_episodes=session.max_episodes,
                 )
         except Exception as e:
             logger.warning(f"Failed to persist session start {session.session_id}: {e}")
@@ -921,6 +932,34 @@ class RLManager:
                     "losses": tracker.loss_values,
                     "episode_lengths": tracker.episode_lengths,
                 }
+
+            # The trainer's callback owns the real episode history.  The
+            # PerformanceTracker is not fed by the current SB3 training path,
+            # so using it alone persisted zero/empty values for otherwise
+            # successful runs.  Prefer the final training result and callback
+            # data when they are available.
+            if final_metrics:
+                episodes_completed = final_metrics.get("episodes_completed", episodes_completed)
+                final_reward = final_metrics.get("final_reward", final_reward)
+                session.current_timestep = final_metrics.get("total_steps", session.current_timestep)
+
+            training_data = self.algorithm_manager.session_training_data.get(session_id)
+            if training_data and training_data.episode_data:
+                episode_data = training_data.episode_data
+                rewards = [float(episode.reward) for episode in episode_data]
+                lengths = [int(episode.length) for episode in episode_data]
+                metrics_summary = {
+                    "episode_rewards": rewards,
+                    "losses": (metrics_summary or {}).get("losses", []),
+                    "episode_lengths": lengths,
+                }
+                episodes_completed = len(episode_data)
+                # ``final_reward`` is the final completed episode, matching
+                # the value emitted by train_algorithm.
+                final_reward = rewards[-1]
+                final_success_rate = (
+                    sum(1 for reward in rewards if reward > 0) / len(rewards)
+                )
 
             app_state.session_store.update_terminal(
                 session_id=session_id,

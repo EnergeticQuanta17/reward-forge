@@ -283,6 +283,7 @@ const VideoPlayer = ({
             size="sm"
             onClick={toggleFullscreen}
             className="bg-black/70 text-white border-white/20 hover:bg-black/90 hover:text-white"
+            aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
             title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
           >
             {isFullscreen ? (
@@ -348,6 +349,7 @@ const VideoPlayer = ({
                 size="sm"
                 onClick={onPauseResume}
                 className="h-7 text-xs"
+                aria-label={isDemoPaused ? "Resume replay" : "Pause replay"}
                 title={isDemoPaused ? "Resume" : "Pause"}
               >
                 {isDemoPaused ? (
@@ -367,6 +369,7 @@ const VideoPlayer = ({
                   onClick={() => onSeek && onSeek(Math.max(0, currentStep - 10))}
                   disabled={currentStep <= 0}
                   className="h-7 text-xs"
+                  aria-label="Seek back 10 steps"
                 >
                   <SkipBack className="h-3 w-3 mr-1" />
                   -10
@@ -377,6 +380,7 @@ const VideoPlayer = ({
                   onClick={() => onSeek && onSeek(Math.max(0, currentStep - 1))}
                   disabled={currentStep <= 0}
                   className="h-7 text-xs"
+                  aria-label="Seek back 1 step"
                 >
                   -1
                 </Button>
@@ -389,6 +393,7 @@ const VideoPlayer = ({
                   onClick={() => onSeek && onSeek(Math.min(totalSteps, currentStep + 1))}
                   disabled={currentStep >= totalSteps}
                   className="h-7 text-xs"
+                  aria-label="Seek forward 1 step"
                 >
                   +1
                 </Button>
@@ -398,6 +403,7 @@ const VideoPlayer = ({
                   onClick={() => onSeek && onSeek(Math.min(totalSteps, currentStep + 10))}
                   disabled={currentStep >= totalSteps}
                   className="h-7 text-xs"
+                  aria-label="Seek forward 10 steps"
                 >
                   +10
                   <SkipForward className="h-3 w-3 ml-1" />

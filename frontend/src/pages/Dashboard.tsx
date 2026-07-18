@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Slider } from "@/components/ui/slider";
 import { useTrainingState } from "@/context/TrainingContext";
@@ -244,8 +244,12 @@ const Dashboard = () => {
 
       case 'training_update':
         updateMetrics({
-          episode: message.data.episode,
-          reward: message.data.current_reward,
+          // A training update is also emitted while an episode is running.
+          // Only completed episodes belong in the reward series.
+          ...(message.data.is_episode_complete ? {
+            episode: message.data.episode,
+            reward: message.data.current_reward,
+          } : {}),
           successRate: (message.data.success_rate || 0),
           loss: message.data.loss,
           trainingTime: message.data.elapsed_time_seconds,
@@ -803,7 +807,6 @@ const Dashboard = () => {
 
     setCurrentTotalReward(0);
     clearCanvas();
-    clearCanvas();
 
     if (trainingState.sessionId) {
       const message = {
@@ -903,12 +906,10 @@ const Dashboard = () => {
   };
 
   const handleSaveModel = () => {
-    // Check backend connection first
-    if (!checkBackendConnection()) {
-      return;
-    }
-
     if (trainingState.sessionId) {
+      if (!checkBackendConnection()) {
+        return;
+      }
       const modelName = `${trainingState.selectedAlgorithm}_${trainingState.selectedEnvironment}_${new Date().toISOString().split('T')[0]}`;
 
       const message = {
@@ -1285,6 +1286,9 @@ const Dashboard = () => {
               <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>Training Settings</DialogTitle>
+                  <DialogDescription>
+                    Configure the reward target, episode count, and algorithm hyperparameters for the next training run.
+                  </DialogDescription>
                 </DialogHeader>
 
                 <div className="space-y-6">
@@ -1297,7 +1301,6 @@ const Dashboard = () => {
                         value={successThreshold}
                         onChange={(e) => setSuccessThreshold(Number(e.target.value))}
                         min={0}
-                        className="bg-zinc-900 border-zinc-700"
                       />
                       <TooltipProvider>
                         <Tooltip>
@@ -1423,7 +1426,7 @@ const Dashboard = () => {
                       variant="outline"
                       size="sm"
                       onClick={handleSaveModel}
-                      disabled={!trainingState.sessionId || trainingState.metrics.episode === 0}
+                      disabled={trainingState.metrics.episode === 0}
                       className="h-8 text-xs"
                     >
                       <Download className="h-3 w-3 mr-1" />
@@ -1669,6 +1672,8 @@ const Dashboard = () => {
                             }
                           }}
                           className="h-8 text-xs"
+                          aria-label={trainingState.demo.isPaused || hasCompletedPlayback ? "Resume replay" : "Pause replay"}
+                          title={trainingState.demo.isPaused || hasCompletedPlayback ? "Resume replay" : "Pause replay"}
                         >
                           {(trainingState.demo.isPaused || hasCompletedPlayback) ? (
                             <Play className="h-3 w-3" />
@@ -1693,6 +1698,8 @@ const Dashboard = () => {
                             }
                           }}
                           className="h-8 text-xs"
+                          aria-label="Stop replay"
+                          title="Stop replay"
                         >
                           <Square className="h-3 w-3" />
                         </Button>

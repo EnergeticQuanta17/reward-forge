@@ -17,8 +17,6 @@ import CustomAlgorithmUpload from "./pages/CustomAlgorithmUpload";
 import HyperparameterOptimization from "./pages/HyperparameterOptimization";
 import Playground from "./pages/Playground";
 import PlaygroundSandbox from "./pages/PlaygroundSandbox";
-import ChallengeBuilder from "./pages/ChallengeBuilder";
-import ChallengeLeaderboard from "./pages/ChallengeLeaderboard";
 import PastExperiments from "./pages/PastExperiments";
 import NotFound from "./pages/NotFound";
 
@@ -47,8 +45,6 @@ const App = () => (
               <Route path="/hyperparameter-optimization" element={<HyperparameterOptimization />} />
               <Route path="/playground" element={<Playground />} />
               <Route path="/playground/sandbox/:agentId" element={<PlaygroundSandbox />} />
-              <Route path="/playground/challenge/create" element={<ChallengeBuilder />} />
-              <Route path="/playground/challenge/:challengeId" element={<ChallengeLeaderboard />} />
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
               <Route path="*" element={<NotFound />} />
             </Routes>

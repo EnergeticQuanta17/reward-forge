@@ -86,24 +86,24 @@ const PastExperimentsList: React.FC = () => {
   useEffect(() => { fetchSessions(); }, [fetchSessions]);
 
   if (loading) return (
-    <div className="p-8 max-w-5xl mx-auto space-y-4">
+    <div className="p-8 max-w-5xl mx-auto space-y-4 min-h-screen bg-white">
       <Skeleton className="h-8 w-48" />
       {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-16 w-full" />)}
     </div>
   );
 
   return (
-    <div className="p-8 max-w-5xl mx-auto space-y-6">
+    <div className="p-8 max-w-5xl mx-auto space-y-6 min-h-screen bg-white text-gray-900">
       <div className="flex items-center gap-4">
         <Button variant="ghost" size="sm" onClick={() => navigate('/dashboard')}>
           <ArrowLeft className="h-4 w-4 mr-2" /> Dashboard
         </Button>
-        <h1 className="text-2xl font-bold">Past Experiments</h1>
+        <h1 className="text-2xl font-bold text-gray-900">Past Experiments</h1>
       </div>
 
       {sessions.length === 0 ? (
-        <Card className="border-zinc-800 bg-zinc-950">
-          <CardContent className="py-12 text-center text-zinc-500">
+        <Card className="border-gray-200 bg-gray-50">
+          <CardContent className="py-12 text-center text-gray-500">
             No experiments yet. Start training an agent to see results here.
           </CardContent>
         </Card>
@@ -112,34 +112,34 @@ const PastExperimentsList: React.FC = () => {
           {sessions.map(s => (
             <Card
               key={s.session_id}
-              className="border-zinc-800 bg-zinc-950 hover:border-zinc-600 cursor-pointer transition-colors"
+              className="border-gray-200 bg-white hover:border-gray-400 hover:shadow-sm cursor-pointer transition-all"
               onClick={() => navigate(`/past-experiments/${s.session_id}`)}
             >
               <CardContent className="py-4 flex items-center justify-between">
                 <div className="flex items-center gap-6">
                   <div>
                     <div className="flex items-center gap-2">
-                      <FlaskConical className="h-4 w-4 text-zinc-400" />
-                      <span className="font-medium text-white">{s.environment_id}</span>
+                      <FlaskConical className="h-4 w-4 text-gray-400" />
+                      <span className="font-medium text-gray-900">{s.environment_id}</span>
                     </div>
-                    <div className="flex items-center gap-1 text-sm text-zinc-400 mt-1">
+                    <div className="flex items-center gap-1 text-sm text-gray-500 mt-1">
                       <Cpu className="h-3 w-3" />
                       {s.algorithm_name}
                     </div>
                   </div>
-                  <div className="text-sm text-zinc-500">
+                  <div className="text-sm text-gray-400">
                     {s.created_at ? new Date(s.created_at).toLocaleDateString() : '—'}
                   </div>
                   {statusBadge(s.state || s.status || 'unknown')}
                 </div>
                 <div className="text-right text-sm space-y-1">
                   {s.final_reward != null && (
-                    <div className="text-green-400">Reward: {s.final_reward?.toFixed(2)}</div>
+                    <div className="text-green-600">Reward: {s.final_reward?.toFixed(2)}</div>
                   )}
                   {s.final_success_rate != null && (
-                    <div className="text-blue-400">Success: {(s.final_success_rate * 100).toFixed(0)}%</div>
+                    <div className="text-blue-600">Success: {(s.final_success_rate * 100).toFixed(0)}%</div>
                   )}
-                  <div className="text-zinc-500">{formatDuration(s.duration_seconds)}</div>
+                  <div className="text-gray-400">{formatDuration(s.duration_seconds)}</div>
                 </div>
               </CardContent>
             </Card>
@@ -170,18 +170,18 @@ const PastExperimentDetail: React.FC = () => {
   }, [sessionId, toast]);
 
   if (loading) return (
-    <div className="p-8 max-w-6xl mx-auto space-y-4">
+    <div className="p-8 max-w-6xl mx-auto space-y-4 min-h-screen bg-white">
       <Skeleton className="h-8 w-48" />
       <Skeleton className="h-64 w-full" />
     </div>
   );
 
   if (!session) return (
-    <div className="p-8 max-w-6xl mx-auto">
+    <div className="p-8 max-w-6xl mx-auto min-h-screen bg-white">
       <Button variant="ghost" onClick={() => navigate('/past-experiments')}>
         <ArrowLeft className="h-4 w-4 mr-2" /> Back
       </Button>
-      <p className="text-zinc-500 mt-4">Session not found.</p>
+      <p className="text-gray-500 mt-4">Session not found.</p>
     </div>
   );
 
@@ -192,13 +192,13 @@ const PastExperimentDetail: React.FC = () => {
   const hasMetrics = snapshot && (snapshot.episode_rewards?.length || snapshot.losses?.length);
 
   return (
-    <div className="p-8 max-w-6xl mx-auto space-y-6">
+    <div className="p-8 max-w-6xl mx-auto space-y-6 min-h-screen bg-white text-gray-900">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-4">
           <Button variant="ghost" size="sm" onClick={() => navigate('/past-experiments')}>
             <ArrowLeft className="h-4 w-4 mr-2" /> Back
           </Button>
-          <h1 className="text-2xl font-bold">Experiment Detail</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Experiment Detail</h1>
         </div>
         {isInMemory && (
           <Button variant="outline" onClick={() => navigate(`/explainable-rl?session_id=${session.session_id}&readonly=1`)}>
@@ -208,63 +208,63 @@ const PastExperimentDetail: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="border-zinc-800 bg-zinc-950">
-          <CardHeader className="pb-2"><CardDescription>Environment</CardDescription></CardHeader>
-          <CardContent><div className="text-lg font-semibold">{session.environment_id}</div></CardContent>
+        <Card className="border-gray-200 bg-gray-50">
+          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Environment</CardDescription></CardHeader>
+          <CardContent><div className="text-lg font-semibold text-gray-900">{session.environment_id}</div></CardContent>
         </Card>
-        <Card className="border-zinc-800 bg-zinc-950">
-          <CardHeader className="pb-2"><CardDescription>Algorithm</CardDescription></CardHeader>
-          <CardContent><div className="text-lg font-semibold">{session.algorithm_name}</div></CardContent>
+        <Card className="border-gray-200 bg-gray-50">
+          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Algorithm</CardDescription></CardHeader>
+          <CardContent><div className="text-lg font-semibold text-gray-900">{session.algorithm_name}</div></CardContent>
         </Card>
-        <Card className="border-zinc-800 bg-zinc-950">
-          <CardHeader className="pb-2"><CardDescription>Status</CardDescription></CardHeader>
+        <Card className="border-gray-200 bg-gray-50">
+          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Status</CardDescription></CardHeader>
           <CardContent>{statusBadge(status)}</CardContent>
         </Card>
-        <Card className="border-zinc-800 bg-zinc-950">
-          <CardHeader className="pb-2"><CardDescription>Duration</CardDescription></CardHeader>
-          <CardContent><div className="text-lg font-semibold">{formatDuration(session.duration_seconds)}</div></CardContent>
+        <Card className="border-gray-200 bg-gray-50">
+          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Duration</CardDescription></CardHeader>
+          <CardContent><div className="text-lg font-semibold text-gray-900">{formatDuration(session.duration_seconds)}</div></CardContent>
         </Card>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="border-zinc-800 bg-zinc-950">
-          <CardHeader className="pb-2"><CardDescription>Final Reward</CardDescription></CardHeader>
+        <Card className="border-gray-200 bg-gray-50">
+          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Final Reward</CardDescription></CardHeader>
           <CardContent>
-            <div className="text-lg font-semibold text-green-400">
+            <div className="text-lg font-semibold text-green-600">
               {session.final_reward != null ? session.final_reward.toFixed(2) : '—'}
             </div>
           </CardContent>
         </Card>
-        <Card className="border-zinc-800 bg-zinc-950">
-          <CardHeader className="pb-2"><CardDescription>Success Rate</CardDescription></CardHeader>
+        <Card className="border-gray-200 bg-gray-50">
+          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Success Rate</CardDescription></CardHeader>
           <CardContent>
-            <div className="text-lg font-semibold text-blue-400">
+            <div className="text-lg font-semibold text-blue-600">
               {session.final_success_rate != null ? `${(session.final_success_rate * 100).toFixed(0)}%` : '—'}
             </div>
           </CardContent>
         </Card>
-        <Card className="border-zinc-800 bg-zinc-950">
-          <CardHeader className="pb-2"><CardDescription>Episodes</CardDescription></CardHeader>
-          <CardContent><div className="text-lg font-semibold">{session.episodes_completed ?? '—'}</div></CardContent>
+        <Card className="border-gray-200 bg-gray-50">
+          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Episodes</CardDescription></CardHeader>
+          <CardContent><div className="text-lg font-semibold text-gray-900">{session.episodes_completed ?? '—'}</div></CardContent>
         </Card>
-        <Card className="border-zinc-800 bg-zinc-950">
-          <CardHeader className="pb-2"><CardDescription>Created</CardDescription></CardHeader>
-          <CardContent><div className="text-sm">{session.created_at ? new Date(session.created_at).toLocaleString() : '—'}</div></CardContent>
+        <Card className="border-gray-200 bg-gray-50">
+          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Created</CardDescription></CardHeader>
+          <CardContent><div className="text-sm text-gray-700">{session.created_at ? new Date(session.created_at).toLocaleString() : '—'}</div></CardContent>
         </Card>
       </div>
 
       {session.error_message && (
-        <Card className="border-red-800 bg-red-950/50">
-          <CardHeader className="pb-2"><CardDescription className="text-red-400">Error</CardDescription></CardHeader>
-          <CardContent><p className="text-red-300 text-sm">{session.error_message}</p></CardContent>
+        <Card className="border-red-200 bg-red-50">
+          <CardHeader className="pb-2"><CardDescription className="text-red-500">Error</CardDescription></CardHeader>
+          <CardContent><p className="text-red-700 text-sm">{session.error_message}</p></CardContent>
         </Card>
       )}
 
       {hasMetrics ? (
-        <Card className="border-zinc-800 bg-zinc-950">
+        <Card className="border-gray-200 bg-white">
           <CardHeader>
-            <CardTitle>Performance Charts (read-only)</CardTitle>
-            <CardDescription>Historical metrics from this training run.</CardDescription>
+            <CardTitle className="text-gray-900">Performance Charts (read-only)</CardTitle>
+            <CardDescription className="text-gray-500">Historical metrics from this training run.</CardDescription>
           </CardHeader>
           <CardContent>
             <PerformanceCharts
@@ -279,8 +279,8 @@ const PastExperimentDetail: React.FC = () => {
           </CardContent>
         </Card>
       ) : (
-        <Card className="border-zinc-800 bg-zinc-950">
-          <CardContent className="py-8 text-center text-zinc-500">
+        <Card className="border-gray-200 bg-gray-50">
+          <CardContent className="py-8 text-center text-gray-500">
             No metrics available for this session.
           </CardContent>
         </Card>

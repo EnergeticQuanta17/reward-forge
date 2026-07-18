@@ -385,13 +385,17 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
       const updatedMetrics = { ...prev.metrics, ...newMetrics };
 
       if (newMetrics.episode !== undefined && newMetrics.reward !== undefined) {
+        // Backend episode numbers are one-based; chart arrays are zero-based.
+        // Keeping that conversion here prevents a synthetic zero-reward first
+        // episode and keeps all per-episode arrays aligned.
+        const episodeIndex = Math.max(0, newMetrics.episode - 1);
         const episodeRewards = [...updatedMetrics.episodeRewards];
 
-        while (episodeRewards.length <= newMetrics.episode) {
+        while (episodeRewards.length <= episodeIndex) {
           episodeRewards.push(0);
         }
 
-        episodeRewards[newMetrics.episode] = newMetrics.reward;
+        episodeRewards[episodeIndex] = newMetrics.reward;
 
         const losses = [...updatedMetrics.losses];
         const epsilonValues = [...updatedMetrics.epsilonValues];
@@ -399,24 +403,22 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
         const cumulativeRewards = [...updatedMetrics.cumulativeRewards];
         const movingAverages = [...updatedMetrics.movingAverages];
 
-        while (losses.length <= newMetrics.episode) losses.push(newMetrics.loss || 0);
-        while (epsilonValues.length <= newMetrics.episode) epsilonValues.push(0.1);
-        while (episodeLengths.length <= newMetrics.episode) episodeLengths.push(100);
-        while (cumulativeRewards.length <= newMetrics.episode) cumulativeRewards.push(0);
-        while (movingAverages.length <= newMetrics.episode) movingAverages.push(0);
+        while (losses.length <= episodeIndex) losses.push(0);
+        while (epsilonValues.length <= episodeIndex) epsilonValues.push(0);
+        while (episodeLengths.length <= episodeIndex) episodeLengths.push(0);
+        while (cumulativeRewards.length <= episodeIndex) cumulativeRewards.push(0);
+        while (movingAverages.length <= episodeIndex) movingAverages.push(0);
 
-        if (newMetrics.episode > 0) {
-          cumulativeRewards[newMetrics.episode] = (cumulativeRewards[newMetrics.episode - 1] || 0) + newMetrics.reward;
-        } else {
-          cumulativeRewards[newMetrics.episode] = newMetrics.reward;
-        }
+        cumulativeRewards[episodeIndex] = episodeIndex > 0
+          ? cumulativeRewards[episodeIndex - 1] + newMetrics.reward
+          : newMetrics.reward;
 
-        const start = Math.max(0, newMetrics.episode - 9);
-        const recentRewards = episodeRewards.slice(start, newMetrics.episode + 1);
-        movingAverages[newMetrics.episode] = recentRewards.reduce((a, b) => a + b, 0) / recentRewards.length;
+        const start = Math.max(0, episodeIndex - 9);
+        const recentRewards = episodeRewards.slice(start, episodeIndex + 1);
+        movingAverages[episodeIndex] = recentRewards.reduce((a, b) => a + b, 0) / recentRewards.length;
 
         if (newMetrics.loss !== undefined) {
-          losses[newMetrics.episode] = newMetrics.loss;
+          losses[episodeIndex] = newMetrics.loss;
         }
 
         let bestEpisode = 0;
@@ -424,7 +426,7 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
         episodeRewards.forEach((reward, index) => {
           if (reward > bestReward) {
             bestReward = reward;
-            bestEpisode = index;
+            bestEpisode = index + 1;
           }
         });
 
