@@ -177,7 +177,14 @@ async def update_max_concurrent(request: dict):
     """Update maximum concurrent jobs."""
     try:
         max_concurrent = request.get('max_concurrent')
-        if max_concurrent is None or max_concurrent < 1:
+        # Coerce to int so a JSON string ("3") or float (2.5) doesn't crash
+        # the `<` comparison with a TypeError (which previously surfaced as
+        # an HTTP 500).  Non-numeric strings raise ValueError -> 400.
+        try:
+            max_concurrent = int(max_concurrent)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid max_concurrent value")
+        if max_concurrent < 1:
             raise HTTPException(status_code=400, detail="Invalid max_concurrent value")
 
         state.job_queue_manager.update_max_concurrent(max_concurrent)
