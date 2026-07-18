@@ -25,7 +25,7 @@ const CreateJobModal = ({ open, onClose, onSubmit }: CreateJobModalProps) => {
     priority: 'normal',
     hyperparameters: {
       learning_rate: 0.0003,
-      batchSize: 64,
+      batch_size: 64,
       gamma: 0.99,
     },
     runWithSeeds: false,
@@ -59,7 +59,7 @@ const CreateJobModal = ({ open, onClose, onSubmit }: CreateJobModalProps) => {
       priority: 'normal',
       hyperparameters: {
         learning_rate: 0.0003,
-        batchSize: 64,
+        batch_size: 64,
         gamma: 0.99,
       },
       runWithSeeds: false,
@@ -169,14 +169,14 @@ const CreateJobModal = ({ open, onClose, onSubmit }: CreateJobModalProps) => {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="batchSize">Batch Size</Label>
+                  <Label htmlFor="batch_size">Batch Size</Label>
                   <Input
-                    id="batchSize"
+                    id="batch_size"
                     type="number"
-                    value={formData.hyperparameters?.batchSize}
+                    value={formData.hyperparameters?.batch_size}
                     onChange={(e) => setFormData({
                       ...formData,
-                      hyperparameters: { ...formData.hyperparameters, batchSize: parseInt(e.target.value) }
+                      hyperparameters: { ...formData.hyperparameters, batch_size: parseInt(e.target.value) }
                     })}
                   />
                 </div>
