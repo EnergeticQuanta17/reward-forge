@@ -867,6 +867,20 @@ class JobQueueManager:
                 # Create order from loaded jobs
                 self.job_order = list(self.jobs.keys())
 
+            # Reconcile job_order with the actually-loaded jobs.  The order
+            # list and the jobs hash are persisted independently and can drift
+            # apart (e.g. a crash between the two writes, or an older order
+            # blob).  When they diverge, get_queue_stats() counts every job in
+            # self.jobs while list_jobs() only walks job_order — producing
+            # "runningCount: 1, total: 0" zombies that are invisible in the UI
+            # but inflate the stats.  Drop stale ids and append any orphan job
+            # so both views agree.
+            loaded_ids = set(self.jobs.keys())
+            self.job_order = [jid for jid in self.job_order if jid in loaded_ids]
+            for orphan_id in loaded_ids - set(self.job_order):
+                self.job_order.append(orphan_id)
+            self._save_job_order_to_redis()
+
             # Load max_concurrent setting
             max_concurrent = self.redis.get('job_queue:max_concurrent')
             if max_concurrent:
