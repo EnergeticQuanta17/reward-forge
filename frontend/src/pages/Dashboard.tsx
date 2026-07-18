@@ -262,10 +262,18 @@ const Dashboard = () => {
       case 'training_complete':
       case 'training_completed':
         const finalMetrics = message.data.final_metrics || message.data;
+        // NOTE: we intentionally do NOT pass `reward` here.  The completion
+        // payload only carries an *average* reward (final_average_reward),
+        // not the last episode's actual reward.  Writing it into updateMetrics
+        // would overwrite the real last-episode reward and — worse — make the
+        // cumulative-reward chart recompute the final point from that average,
+        // producing a visible dip at the end of training (the CartPole chart
+        // bug).  The per-episode series is already populated by the
+        // is_episode_complete training_update messages, so leave it alone.
         updateMetrics({
           episode: finalMetrics.episodes_completed || message.data.total_episodes,
-          reward: finalMetrics.final_reward || finalMetrics.average_reward || message.data.final_average_reward,
-          trainingTime: message.data.total_time || message.data.total_training_time_seconds
+          trainingTime: message.data.total_time || message.data.total_training_time_seconds,
+          isComplete: true
         });
         stopTraining();
         setPerformanceTab("charts");
