@@ -277,14 +277,21 @@ export const useTrainingState = () => {
 
       // Update episode rewards array and best episode tracking
       if (newMetrics.episode !== undefined && newMetrics.reward !== undefined) {
+        // Backend episode numbers are 1-based; chart arrays are 0-based.
+        // Using the episode number directly as an index used to create a
+        // synthetic zero-reward episode at index 0 and shift every real
+        // reward one slot to the right, distorting the reward/cumulative
+        // charts.  Convert to a 0-based index first (matches the
+        // TrainingContext implementation).
+        const episodeIndex = Math.max(0, newMetrics.episode - 1);
         const episodeRewards = [...updatedMetrics.episodeRewards];
 
         // Ensure array is large enough
-        while (episodeRewards.length <= newMetrics.episode) {
+        while (episodeRewards.length <= episodeIndex) {
           episodeRewards.push(0);
         }
 
-        episodeRewards[newMetrics.episode] = newMetrics.reward;
+        episodeRewards[episodeIndex] = newMetrics.reward;
 
         // Update other arrays to match episode count
         const losses = [...updatedMetrics.losses];
@@ -294,27 +301,27 @@ export const useTrainingState = () => {
         const movingAverages = [...updatedMetrics.movingAverages];
 
         // Ensure all arrays are the same length
-        while (losses.length <= newMetrics.episode) losses.push(newMetrics.loss || 0);
-        while (epsilonValues.length <= newMetrics.episode) epsilonValues.push(0.1); // Default epsilon
-        while (episodeLengths.length <= newMetrics.episode) episodeLengths.push(100); // Default length
-        while (cumulativeRewards.length <= newMetrics.episode) cumulativeRewards.push(0);
-        while (movingAverages.length <= newMetrics.episode) movingAverages.push(0);
+        while (losses.length <= episodeIndex) losses.push(newMetrics.loss || 0);
+        while (epsilonValues.length <= episodeIndex) epsilonValues.push(0.1); // Default epsilon
+        while (episodeLengths.length <= episodeIndex) episodeLengths.push(100); // Default length
+        while (cumulativeRewards.length <= episodeIndex) cumulativeRewards.push(0);
+        while (movingAverages.length <= episodeIndex) movingAverages.push(0);
 
         // Calculate cumulative reward
-        if (newMetrics.episode > 0) {
-          cumulativeRewards[newMetrics.episode] = (cumulativeRewards[newMetrics.episode - 1] || 0) + newMetrics.reward;
+        if (episodeIndex > 0) {
+          cumulativeRewards[episodeIndex] = (cumulativeRewards[episodeIndex - 1] || 0) + newMetrics.reward;
         } else {
-          cumulativeRewards[newMetrics.episode] = newMetrics.reward;
+          cumulativeRewards[episodeIndex] = newMetrics.reward;
         }
 
         // Calculate moving average (last 10 episodes)
-        const start = Math.max(0, newMetrics.episode - 9);
-        const recentRewards = episodeRewards.slice(start, newMetrics.episode + 1);
-        movingAverages[newMetrics.episode] = recentRewards.reduce((a, b) => a + b, 0) / recentRewards.length;
+        const start = Math.max(0, episodeIndex - 9);
+        const recentRewards = episodeRewards.slice(start, episodeIndex + 1);
+        movingAverages[episodeIndex] = recentRewards.reduce((a, b) => a + b, 0) / recentRewards.length;
 
         // Update current episode loss and epsilon if provided
         if (newMetrics.loss !== undefined) {
-          losses[newMetrics.episode] = newMetrics.loss;
+          losses[episodeIndex] = newMetrics.loss;
         }
 
         // Find best episode
@@ -323,7 +330,7 @@ export const useTrainingState = () => {
         episodeRewards.forEach((reward, index) => {
           if (reward > bestReward) {
             bestReward = reward;
-            bestEpisode = index;
+            bestEpisode = index + 1;
           }
         });
 
