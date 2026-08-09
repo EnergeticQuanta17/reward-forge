@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { backendAsset } from "@/lib/backend";
 
 interface DemoFrameMessage {
   type: string;
@@ -215,7 +216,7 @@ const VideoPlayer = ({
           <video
             key={videoReplay.video_path}
             ref={videoRef}
-            src={`http://localhost:8000/videos/${videoReplay.video_path.replace(/^\.\//, '')}`}
+            src={backendAsset(`videos/${videoReplay.video_path.replace(/^\.\//, '')}`)}
             controls
             autoPlay
             className="object-contain"

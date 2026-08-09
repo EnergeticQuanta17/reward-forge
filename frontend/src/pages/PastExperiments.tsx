@@ -10,6 +10,7 @@ import {
   Clock, ArrowLeft, FlaskConical, Cpu, CheckCircle, XCircle, Pause, Play, AlertCircle, Plus
 } from 'lucide-react';
 import { EmptyState, PageHeader } from '@/components/studio';
+import { API_BASE } from '@/lib/backend';
 
 interface SessionSummary {
   session_id: string;
@@ -32,8 +33,6 @@ interface SessionSummary {
   } | null;
   error_message?: string;
 }
-
-const API_BASE = 'http://localhost:8000';
 
 function formatDuration(seconds?: number): string {
   if (!seconds) return '—';

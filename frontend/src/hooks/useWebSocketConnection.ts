@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useToast } from "@/hooks/use-toast";
 import { WebSocketMessage, OutgoingWebSocketMessage } from "@/types/websocket";
+import { WEBSOCKET_URL } from "@/lib/backend";
 
 export interface ConnectionState {
   isConnected: boolean;
@@ -8,7 +9,6 @@ export interface ConnectionState {
   error: string | null;
 }
 
-const WEBSOCKET_URL = 'ws://localhost:8000/ws';
 const RECONNECT_INTERVAL = 3000;
 const MAX_RECONNECT_ATTEMPTS = 5;
 

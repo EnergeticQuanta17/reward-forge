@@ -26,6 +26,7 @@ import {
   Activity,
 } from 'lucide-react';
 import { PageHeader, StatusBadge } from '@/components/studio';
+import { API_BASE } from '@/lib/backend';
 
 const ExperimentQueue = () => {
   const navigate = useNavigate();
@@ -53,7 +54,7 @@ const ExperimentQueue = () => {
   // Fetch jobs from backend REST API
   const fetchJobs = useCallback(async () => {
     try {
-      const response = await fetch('http://localhost:8000/api/jobs');
+      const response = await fetch(`${API_BASE}/api/jobs`);
       if (response.ok) {
         const data = await response.json();
         setJobs(data.jobs || []);
@@ -80,7 +81,7 @@ const ExperimentQueue = () => {
   // Fetch queue stats from backend
   const fetchQueueStats = useCallback(async () => {
     try {
-      const response = await fetch('http://localhost:8000/api/queue/stats');
+      const response = await fetch(`${API_BASE}/api/queue/stats`);
       if (response.ok) {
         const stats = await response.json();
         setQueueStats(stats);
@@ -183,7 +184,7 @@ const ExperimentQueue = () => {
 
   const handleCreateJob = async (jobData: CreateJobRequest) => {
     try {
-      const response = await fetch('http://localhost:8000/api/jobs', {
+      const response = await fetch(`${API_BASE}/api/jobs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(jobData),
@@ -212,7 +213,7 @@ const ExperimentQueue = () => {
 
   const handlePauseJob = async (id: string) => {
     try {
-      const response = await fetch(`http://localhost:8000/api/jobs/${id}`, {
+      const response = await fetch(`${API_BASE}/api/jobs/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'pause' }),
@@ -237,7 +238,7 @@ const ExperimentQueue = () => {
 
   const handleResumeJob = async (id: string) => {
     try {
-      const response = await fetch(`http://localhost:8000/api/jobs/${id}`, {
+      const response = await fetch(`${API_BASE}/api/jobs/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'resume' }),
@@ -262,7 +263,7 @@ const ExperimentQueue = () => {
 
   const handleStopJob = async (id: string) => {
     try {
-      const response = await fetch(`http://localhost:8000/api/jobs/${id}`, {
+      const response = await fetch(`${API_BASE}/api/jobs/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'stop' }),
@@ -287,7 +288,7 @@ const ExperimentQueue = () => {
 
   const handleDeleteJob = async (id: string) => {
     try {
-      const response = await fetch(`http://localhost:8000/api/jobs/${id}`, {
+      const response = await fetch(`${API_BASE}/api/jobs/${id}`, {
         method: 'DELETE',
       });
 
@@ -340,7 +341,7 @@ const ExperimentQueue = () => {
 
   const handleClearCompleted = async () => {
     try {
-      const response = await fetch('http://localhost:8000/api/jobs/clear-completed', {
+      const response = await fetch(`${API_BASE}/api/jobs/clear-completed`, {
         method: 'POST',
       });
 
@@ -370,7 +371,7 @@ const ExperimentQueue = () => {
           // No bulk "clear all" endpoint exists on the backend;
           // delete each job individually via DELETE /api/jobs/{id}.
           const deletePromises = jobs.map(job =>
-            fetch(`http://localhost:8000/api/jobs/${job.id}`, { method: 'DELETE' })
+            fetch(`${API_BASE}/api/jobs/${job.id}`, { method: 'DELETE' })
           );
           await Promise.all(deletePromises);
 
@@ -395,7 +396,7 @@ const ExperimentQueue = () => {
         const maxConcurrent = parseInt(value);
         try {
           // Use REST API — the backend has no WebSocket handler for this.
-          const response = await fetch('http://localhost:8000/api/queue/max-concurrent', {
+      const response = await fetch(`${API_BASE}/api/queue/max-concurrent`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ max_concurrent: maxConcurrent }),
@@ -435,7 +436,7 @@ const ExperimentQueue = () => {
       // Send reorder request to backend
       try {
         const jobOrder = newJobs.map(job => job.id);
-        const response = await fetch('http://localhost:8000/api/jobs/reorder', {
+      const response = await fetch(`${API_BASE}/api/jobs/reorder`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ job_order: jobOrder }),

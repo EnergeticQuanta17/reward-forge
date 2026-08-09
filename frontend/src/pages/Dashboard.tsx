@@ -53,6 +53,7 @@ import {
 import CreateJobModal from '@/components/CreateJobModal';
 import { CreateJobRequest } from '@/types/job';
 import { PageHeader, StatusBadge, TrainingControlBar, TrainingWorkspace } from "@/components/studio";
+import { API_BASE } from "@/lib/backend";
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -604,7 +605,7 @@ const Dashboard = () => {
     if (sessionId && !jobId) {
       const validateSession = async () => {
         try {
-          const response = await fetch(`http://localhost:8000/sessions/${sessionId}/status`);
+          const response = await fetch(`${API_BASE}/sessions/${sessionId}/status`);
 
           if (!response.ok) {
             if (response.status === 404) {
@@ -650,7 +651,7 @@ const Dashboard = () => {
         setJobLoadError(null);
 
         try {
-          const response = await fetch(`http://localhost:8000/api/jobs/${jobId}`);
+          const response = await fetch(`${API_BASE}/api/jobs/${jobId}`);
 
           if (!response.ok) {
             throw new Error(`Failed to fetch job: HTTP ${response.status}`);
@@ -674,7 +675,7 @@ const Dashboard = () => {
           }
 
           if (job.status === 'completed') {
-            const historyResponse = await fetch(`http://localhost:8000/api/jobs/${jobId}/history`);
+          const historyResponse = await fetch(`${API_BASE}/api/jobs/${jobId}/history`);
 
             if (historyResponse.ok) {
               const history = await historyResponse.json();

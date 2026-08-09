@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useRef, useState, useEffect, useCallback } from 'react';
 import { useToast } from "@/hooks/use-toast";
 import { WebSocketMessage, OutgoingWebSocketMessage } from "@/types/websocket";
+import { WEBSOCKET_URL } from "@/lib/backend";
 
 export interface ConnectionState {
   isConnected: boolean;
@@ -23,7 +24,6 @@ interface WebSocketContextType {
 
 const WebSocketContext = createContext<WebSocketContextType | null>(null);
 
-const WEBSOCKET_URL = import.meta.env.VITE_WS_URL ?? 'ws://localhost:8000/ws';
 const INITIAL_RECONNECT_DELAY = 1000; // Start with 1 second
 const MAX_RECONNECT_DELAY = 30000; // Cap at 30 seconds
 const MAX_RECONNECT_ATTEMPTS = 10; // Increased attempts
