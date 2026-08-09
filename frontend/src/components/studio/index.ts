@@ -1,5 +1,6 @@
 export * from "./EmptyState";
 export * from "./ExperimentSummary";
+export * from "./InspectorPanel";
 export * from "./MetricTile";
 export * from "./PageHeader";
 export * from "./QuickAction";
@@ -11,3 +12,4 @@ export * from "./StatusBadge";
 export * from "./StudioShell";
 export * from "./ThemeProvider";
 export * from "./ThemeToggle";
+export * from "./ValidationSummary";

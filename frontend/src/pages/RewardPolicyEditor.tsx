@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { ArrowLeft, Plus, Check, X, Edit, Trash2, ChevronDown, Eye, Gamepad2, Target, Lightbulb, BarChart3, Zap, ChevronRight, Save, FileText, Loader2, GripVertical } from "lucide-react";
+import { Plus, Check, X, Edit, Trash2, ChevronDown, Eye, Gamepad2, Target, Lightbulb, BarChart3, Zap, ChevronRight, Save, FileText, Loader2, GripVertical } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { EmptyState, PageHeader, StatusBadge } from "@/components/studio";
 
 interface RewardRule {
   id: string;
@@ -517,7 +518,7 @@ const RewardPolicyEditor = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="studio-page flex min-h-[70vh] items-center justify-center">
         <div className="text-center">
           <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" />
           <p className="text-muted-foreground">Loading environment configuration...</p>
@@ -528,61 +529,36 @@ const RewardPolicyEditor = () => {
 
   if (!environmentId || observations.length === 0) {
     return (
-      <div className="min-h-screen bg-background">
-        <div className="container mx-auto px-6 py-8">
-          <Card>
-            <CardContent className="pt-6">
-              <div className="text-center py-12">
-                <Target className="h-16 w-16 mx-auto mb-4 text-muted-foreground" />
-                <h2 className="text-2xl font-bold mb-2">No Environment Selected</h2>
-                <p className="text-muted-foreground mb-6">
-                  Please select an environment to create custom reward policies
-                </p>
-                <Link to="/environments">
-                  <Button>Select Environment</Button>
-                </Link>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+      <div className="studio-page">
+        <PageHeader eyebrow="Build / Reward" title="Reward design" description="Shape agent behavior with environment-aware rules and reusable policies." />
+        <EmptyState
+          icon={Target}
+          title="Choose an environment first"
+          description="Reward rules depend on the selected environment's observation and action spaces."
+          action={<Button asChild><Link to="/environments">Select environment</Link></Button>}
+        />
       </div>
     );
   }
 
   return (
     <TooltipProvider>
-      <div className="min-h-screen bg-background">
-        {/* Header */}
-        <div className="border-b bg-card">
-          <div className="container mx-auto px-6 py-4">
-            <div className="flex items-center gap-4">
-              <Link to="/dashboard">
-                <Button variant="ghost" size="sm">
-                  <ArrowLeft className="h-4 w-4 mr-2" />
-                  Back to Dashboard
-                </Button>
-              </Link>
-              <div className="flex-1">
-                <h1 className="text-2xl font-bold text-primary">Reward Policy Editor</h1>
-                <p className="text-muted-foreground">Design custom reward functions for your RL agent</p>
-              </div>
+      <div className="studio-page">
+        <PageHeader
+          eyebrow="Build / Reward"
+          title="Reward design"
+          description="Turn observations into explicit reward rules, validate the policy, and attach it to the current experiment."
+          meta={
+            <>
+              <StatusBadge status={isDirty ? "draft" : currentPolicyId ? "ready" : "draft"} label={isDirty ? "Unsaved changes" : currentPolicyId ? "Saved locally" : "New policy"} />
+              <Badge variant="info"><Gamepad2 className="h-3 w-3 mr-1" />{environmentName}</Badge>
+              <Badge variant="outline" className="font-mono">{rules.length} rules</Badge>
+            </>
+          }
+          actions={<Button variant="outline" onClick={handleNewPolicy}><Plus /> New policy</Button>}
+        />
 
-              {/* Environment Badge */}
-              <Badge variant="outline" className="bg-info/10 border-info/20 text-info">
-                <Gamepad2 className="h-3 w-3 mr-1" />
-                Environment: {environmentName}
-              </Badge>
-
-              {/* Action Buttons */}
-              <Button variant="outline" onClick={handleNewPolicy}>
-                <Plus className="h-4 w-4 mr-2" />
-                New Policy
-              </Button>
-            </div>
-          </div>
-        </div>
-
-        <div className="container mx-auto px-6 py-8 space-y-8">
+        <div className="space-y-6">
           {/* Policy Metadata */}
           <Card>
             <CardHeader>
