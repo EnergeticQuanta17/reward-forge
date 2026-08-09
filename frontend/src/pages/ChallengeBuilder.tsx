@@ -12,6 +12,7 @@ import { EnvironmentConfiguration } from "@/types/playground";
 import { ArrowLeft, Save, Eye, Rocket } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Separator } from "@/components/ui/separator";
+import { PageHeader, StatusBadge } from "@/components/studio";
 
 const defaultConfig: EnvironmentConfiguration = {
   baseEnvironmentXML: "",
@@ -77,46 +78,28 @@ export default function ChallengeBuilder() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header */}
-      <header className="border-b bg-card/50 backdrop-blur-sm sticky top-0 z-50">
-        <div className="container mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <Button
-              variant="ghost"
-              onClick={() => navigate("/playground")}
-              className="gap-2"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back to Playground
-            </Button>
-            <div className="flex gap-2">
+    <div className="studio-page space-y-6">
+      <PageHeader
+        eyebrow="Compete / Challenge"
+        title="Create challenge"
+        description="Design a controlled environment variation and define measurable success criteria."
+        meta={<StatusBadge status="draft" />}
+        actions={<>
+            <Button variant="outline" onClick={() => navigate("/playground")}><ArrowLeft /> Playground</Button>
               <Button variant="outline" onClick={handleSaveDraft}>
-                <Save className="h-4 w-4 mr-2" />
-                Save as Draft
+                <Save className="h-4 w-4" /> Save draft
               </Button>
               <Button variant="outline" onClick={handlePreview}>
-                <Eye className="h-4 w-4 mr-2" />
-                Preview
+                <Eye className="h-4 w-4" /> Preview
               </Button>
               <Button onClick={handlePublish}>
-                <Rocket className="h-4 w-4 mr-2" />
-                Publish Challenge
+                <Rocket className="h-4 w-4" /> Publish
               </Button>
-            </div>
-          </div>
-        </div>
-      </header>
+        </>}
+      />
 
-      <main className="container mx-auto px-4 py-12">
-        <div className="max-w-6xl mx-auto space-y-8">
-          {/* Page Title */}
-          <div>
-            <h1 className="text-4xl font-bold mb-2">🎯 Create Challenge</h1>
-            <p className="text-muted-foreground">
-              Design a custom environment challenge and share it with the community
-            </p>
-          </div>
+      <main className="mx-auto w-full max-w-6xl">
+        <div className="space-y-8">
 
           {/* Step 1: Configure Environment */}
           <Card>

@@ -2,32 +2,30 @@ import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Gamepad2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader, StatusBadge } from "@/components/studio";
 
 export default function Playground() {
   const navigate = useNavigate();
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="border-b bg-card/50">
-        <div className="container mx-auto px-4 py-4">
-          <Button variant="ghost" onClick={() => navigate("/dashboard")} className="gap-2">
-            <ArrowLeft className="h-4 w-4" /> Back to dashboard
-          </Button>
-        </div>
-      </header>
-      <main className="container mx-auto max-w-3xl px-4 py-16">
-        <div className="text-center">
-          <Gamepad2 className="mx-auto h-10 w-10 text-primary" />
-          <h1 className="mt-4 text-4xl font-bold">Agent Playground</h1>
-          <p className="mt-3 text-lg text-muted-foreground">Run and inspect agents trained in your own experiments.</p>
-        </div>
-        <Card className="mt-10">
+    <div className="studio-page space-y-6">
+      <PageHeader
+        eyebrow="Compete / Sandbox"
+        title="Agent playground"
+        description="Stress-test agents trained in your own experiments against controlled environment changes."
+        meta={<StatusBadge status="draft" label="Local experiments only" />}
+        actions={<Button variant="outline" onClick={() => navigate("/dashboard")}><ArrowLeft /> Training Studio</Button>}
+      />
+      <main className="mx-auto w-full max-w-4xl">
+        <Card className="overflow-hidden">
           <CardHeader>
-            <CardTitle>Use a trained agent</CardTitle>
-            <CardDescription>Open an experiment to work with real training output. Pretrained sample agents and community challenges are not included.</CardDescription>
+            <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-lg border border-primary/20 bg-primary/10"><Gamepad2 className="h-5 w-5 text-primary" /></div>
+            <CardTitle>Start from a trained run</CardTitle>
+            <CardDescription>Open an experiment to work with real training output. Pretrained sample agents and community challenges are intentionally not included.</CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="flex flex-wrap items-center gap-3 border-t bg-muted/20 py-4">
             <Button onClick={() => navigate("/past-experiments")}>View past experiments</Button>
+            <span className="text-xs text-muted-foreground">Choose a completed experiment, then open its sandbox.</span>
           </CardContent>
         </Card>
       </main>

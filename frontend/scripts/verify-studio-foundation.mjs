@@ -10,7 +10,7 @@ async function source(relativePath) {
 }
 
 async function verify() {
-  const [css, main, app, navigation, shell, themeProvider, landing, environments, algorithms, rewards, customization, customAlgorithm, dashboard, queue, hpo, history, explainability] = await Promise.all([
+  const [css, main, app, navigation, shell, themeProvider, landing, environments, algorithms, rewards, customization, customAlgorithm, dashboard, queue, hpo, history, explainability, playground, sandbox, challenge, leaderboard, notFound] = await Promise.all([
     source("src/index.css"),
     source("src/main.tsx"),
     source("src/App.tsx"),
@@ -28,6 +28,11 @@ async function verify() {
     source("src/pages/HyperparameterOptimization.tsx"),
     source("src/pages/PastExperiments.tsx"),
     source("src/pages/ExplainableRL.tsx"),
+    source("src/pages/Playground.tsx"),
+    source("src/pages/PlaygroundSandbox.tsx"),
+    source("src/pages/ChallengeBuilder.tsx"),
+    source("src/pages/ChallengeLeaderboard.tsx"),
+    source("src/pages/NotFound.tsx"),
   ]);
 
   assert.match(css, /--studio-sidebar:/, "studio sidebar token is required");
@@ -73,6 +78,11 @@ async function verify() {
   assert.match(history, /PageHeader/, "experiment history must use the shared page header");
   assert.match(explainability, /PageHeader/, "explainability must use the shared page header");
   assert.match(explainability, /Analysis workspace/, "explainability must identify the analysis workspace");
+  assert.match(playground, /PageHeader/, "playground must use the shared page header");
+  assert.match(sandbox, /PageHeader/, "playground sandbox must use the shared page header");
+  assert.match(challenge, /PageHeader/, "challenge builder must use the shared page header");
+  assert.match(leaderboard, /PageHeader/, "challenge leaderboard must use the shared page header");
+  assert.match(notFound, /EmptyState/, "not-found route must use the shared empty state");
 }
 
 verify()

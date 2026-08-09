@@ -5,10 +5,10 @@ import { Badge } from "@/components/ui/badge";
 import { PlaygroundControls } from "@/components/PlaygroundControls";
 import { PlaygroundViewport } from "@/components/PlaygroundViewport";
 import { EnvironmentConfiguration, SimulationState } from "@/types/playground";
-import { ArrowLeft, Play, Pause, RotateCcw, Save, Share2, Settings } from "lucide-react";
+import { ArrowLeft, Play, Pause, RotateCcw, Save, Share2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Separator } from "@/components/ui/separator";
 import { Progress } from "@/components/ui/progress";
+import { PageHeader, StatusBadge } from "@/components/studio";
 
 const defaultConfig: EnvironmentConfiguration = {
   baseEnvironmentXML: "",
@@ -80,54 +80,27 @@ export default function PlaygroundSandbox() {
   const recentEpisodes = [423, 387, 512, 456, 398, 467, 534, 489, 401, 456];
 
   return (
-    <div className="h-screen flex flex-col bg-background">
-      {/* Top Bar */}
-      <header className="border-b bg-card/50 backdrop-blur-sm">
-        <div className="px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => navigate("/playground")}
-            >
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              Back
-            </Button>
-            <Separator orientation="vertical" className="h-6" />
-            <div>
-              <h1 className="text-lg font-semibold flex items-center gap-2">
-                🎮 Agent Playground: Humanoid PPO v3
-              </h1>
-              <p className="text-xs text-muted-foreground">
-                Testing robustness in modified environment
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
+    <div className="studio-page space-y-6">
+      <PageHeader
+        eyebrow="Compete / Sandbox"
+        title="Robustness sandbox"
+        description="Perturb an environment and observe how a trained policy behaves outside its nominal conditions."
+        meta={<><StatusBadge status={simulationState.isRunning ? "running" : "paused"} /><Badge variant="outline" className="font-mono">Agent {agentId || "local"}</Badge></>}
+        actions={<>
+            <Button variant="outline" onClick={() => navigate("/playground")}><ArrowLeft /> Playground</Button>
             <Button variant="outline" size="sm">
-              <Save className="h-4 w-4 mr-2" />
-              Save Config
+              <Save className="h-4 w-4" /> Save config
             </Button>
             <Button variant="outline" size="sm">
-              <Share2 className="h-4 w-4 mr-2" />
-              Share
+              <Share2 className="h-4 w-4" /> Share
             </Button>
-            <Button variant="outline" size="sm" onClick={handleReset}>
-              <RotateCcw className="h-4 w-4 mr-2" />
-              Reset
-            </Button>
-            <Button variant="ghost" size="sm">
-              <Settings className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-      </header>
+        </>}
+      />
 
       {/* Main Content */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="grid min-h-[44rem] overflow-hidden rounded-lg border bg-card lg:grid-cols-[19rem_minmax(0,1fr)]">
         {/* Left Sidebar - Control Panel */}
-        <aside className="border-r bg-card/30 overflow-y-auto">
+        <aside className="overflow-y-auto border-r bg-muted/15">
           <PlaygroundControls
             config={config}
             onConfigChange={setConfig}
@@ -136,7 +109,7 @@ export default function PlaygroundSandbox() {
         </aside>
 
         {/* Main Viewport */}
-        <main className="flex-1 flex flex-col">
+        <main className="flex min-w-0 flex-col">
           {/* 3D Viewport */}
           <div className="flex-1 p-4">
             <PlaygroundViewport simulationState={simulationState} />
@@ -194,7 +167,7 @@ export default function PlaygroundSandbox() {
                     <CardContent className="pt-6">
                       <div className="text-center">
                         <p className="text-sm text-muted-foreground mb-2">Success Rate</p>
-                        <p className="text-3xl font-bold text-green-500">{successRate}%</p>
+                        <p className="font-mono text-3xl font-semibold text-success">{successRate}%</p>
                         <Progress value={successRate} className="mt-2" />
                       </div>
                     </CardContent>
@@ -217,7 +190,7 @@ export default function PlaygroundSandbox() {
                       <div className="text-center">
                         <p className="text-sm text-muted-foreground mb-2">Robustness Score</p>
                         <div className="flex items-baseline justify-center gap-1">
-                          <p className="text-3xl font-bold">{simulationState.robustnessScore.toFixed(1)}</p>
+                          <p className="font-mono text-3xl font-semibold">{simulationState.robustnessScore.toFixed(1)}</p>
                           <p className="text-sm text-muted-foreground">/10</p>
                         </div>
                         <Progress value={simulationState.robustnessScore * 10} className="mt-2" />

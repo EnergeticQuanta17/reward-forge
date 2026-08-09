@@ -7,6 +7,7 @@ import { LeaderboardEntry, RecentAttempt } from "@/types/playground";
 import { ArrowLeft, Trophy, Users, TrendingUp, Eye, Gamepad2, MessageSquare } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Separator } from "@/components/ui/separator";
+import { PageHeader, StatusBadge } from "@/components/studio";
 
 // Mock data
 const mockLeaderboard: LeaderboardEntry[] = [
@@ -63,30 +64,23 @@ export default function ChallengeLeaderboard() {
   const difficultyStars = "★★★★☆";
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header */}
-      <header className="border-b bg-card/50 backdrop-blur-sm sticky top-0 z-50">
-        <div className="container mx-auto px-4 py-4">
-          <Button
-            variant="ghost"
-            onClick={() => navigate("/playground")}
-            className="gap-2"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to Playground
-          </Button>
-        </div>
-      </header>
+    <div className="studio-page space-y-6">
+      <PageHeader
+        eyebrow="Compete / Leaderboard"
+        title="The Earthquake"
+        description="Survive 100 steps with random gravity spikes and compare policy robustness."
+        meta={<><StatusBadge status="ready" label="Challenge active" /><Badge variant="outline" className="font-mono">156 attempts</Badge></>}
+        actions={<Button variant="outline" onClick={() => navigate("/playground")}><ArrowLeft /> Playground</Button>}
+      />
 
-      {/* Challenge Header */}
-      <section className="border-b bg-gradient-to-b from-primary/5 to-background">
-        <div className="container mx-auto px-4 py-12">
+      <section className="rounded-lg border bg-primary/[0.035]">
+        <div className="p-6">
           <div className="max-w-4xl mx-auto space-y-6">
             <div className="flex items-start justify-between">
               <div className="space-y-2">
                 <div className="flex items-center gap-3">
                   <Trophy className="h-8 w-8 text-yellow-500" />
-                  <h1 className="text-4xl font-bold">The Earthquake</h1>
+                  <h2 className="text-2xl font-semibold">Challenge brief</h2>
                 </div>
                 <div className="flex items-center gap-4 text-sm text-muted-foreground">
                   <span>by @user123</span>
@@ -127,7 +121,7 @@ export default function ChallengeLeaderboard() {
       </section>
 
       {/* Main Content */}
-      <main className="container mx-auto px-4 py-12">
+      <main>
         <div className="max-w-6xl mx-auto space-y-8">
           {/* Leaderboard */}
           <Card>
@@ -211,7 +205,7 @@ export default function ChallengeLeaderboard() {
               </CardHeader>
               <CardContent>
                 <div className="text-3xl font-bold flex items-center gap-2">
-                  <TrendingUp className="h-6 w-6 text-green-500" />
+                  <TrendingUp className="h-6 w-6 text-success" />
                   23%
                 </div>
               </CardContent>
@@ -258,7 +252,7 @@ export default function ChallengeLeaderboard() {
                     </div>
                     <div className="text-right">
                       {attempt.success ? (
-                        <Badge variant="default" className="bg-green-500">
+                        <Badge variant="default" className="bg-success text-success-foreground">
                           Success! {attempt.stepsCompleted} steps
                         </Badge>
                       ) : (
