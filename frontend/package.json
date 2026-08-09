@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:lan": "bash ../start-lan.sh",
     "build": "vite build",
     "build:dev": "vite build --mode development",
     "verify:studio": "node scripts/verify-studio-foundation.mjs",

@@ -15,20 +15,31 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
-  echo "Starting Redis and RL backend with Docker..."
-  ALLOWED_ORIGINS_EXTRA="http://${lan_ip}:${frontend_port}" BACKEND_PORT="$backend_port" \
-    docker compose -f "$repo_root/docker-compose.yml" up --build -d redis backend
-else
-  echo "Docker Compose not found; starting the backend with backend/start.sh..."
-  (cd "$repo_root/backend" && WEBSOCKET_HOST=0.0.0.0 WEBSOCKET_PORT="$backend_port" \
-    ALLOWED_ORIGINS_EXTRA="http://${lan_ip}:${frontend_port}" ./start.sh) &
-  backend_pid=$!
+if ! command -v redis-server >/dev/null 2>&1; then
+  echo "Redis is required but redis-server was not found. Install it once with:"
+  echo "  brew install redis"
+  exit 1
 fi
+
+if ! redis-cli -h 127.0.0.1 -p 6379 ping >/dev/null 2>&1; then
+  echo "Starting the native Redis service..."
+  brew services start redis >/dev/null
+fi
+
+if ! redis-cli -h 127.0.0.1 -p 6379 ping >/dev/null 2>&1; then
+  echo "Redis did not become available on 127.0.0.1:6379."
+  echo "Try: brew services info redis"
+  exit 1
+fi
+
+echo "Starting the RL backend with the local Python environment..."
+(cd "$repo_root/backend" && WEBSOCKET_HOST=0.0.0.0 WEBSOCKET_PORT="$backend_port" \
+  ALLOWED_ORIGINS_EXTRA="http://${lan_ip}:${frontend_port}" ./start.sh) &
+backend_pid=$!
 
 echo "RL Studio: http://localhost:${frontend_port}"
 echo "LAN URL:  http://${lan_ip}:${frontend_port}"
-echo "Press Ctrl-C to stop the frontend."
+echo "Press Ctrl-C to stop the frontend and backend. Redis remains managed by Homebrew."
 
 cd "$repo_root/frontend"
 VITE_PORT="$frontend_port" VITE_ALLOWED_HOSTS="$lan_ip" npm run dev -- --host 0.0.0.0
