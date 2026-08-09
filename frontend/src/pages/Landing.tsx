@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Atom,
   BarChart3,
+  Bot,
   BrainCircuit,
   Check,
   FlaskConical,
