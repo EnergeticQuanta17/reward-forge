@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+async function source(relativePath) {
+  return readFile(path.join(root, relativePath), "utf8");
+}
+
+async function verify() {
+  const [css, main, app, navigation, shell, themeProvider] = await Promise.all([
+    source("src/index.css"),
+    source("src/main.tsx"),
+    source("src/App.tsx"),
+    source("src/config/studio-navigation.ts"),
+    source("src/components/studio/StudioShell.tsx"),
+    source("src/components/studio/ThemeProvider.tsx"),
+  ]);
+
+  assert.match(css, /--studio-sidebar:/, "studio sidebar token is required");
+  assert.match(css, /\.studio-page\s*\{/, "shared studio page class is required");
+  assert.match(css, /Space Grotesk/, "research heading font is required");
+  assert.match(main, /StudioThemeProvider/, "app must mount the theme provider");
+  assert.match(themeProvider, /defaultTheme="light"/, "light theme must be the default");
+  assert.match(themeProvider, /storageKey="rl-studio-theme"/, "theme must persist");
+  assert.match(app, /StudioShell/, "research routes must use the studio shell");
+  assert.match(shell, /<Outlet\s*\/>/, "studio shell must render nested routes");
+
+  for (const group of ["Overview", "Build", "Run", "Analyze", "Compete"]) {
+    assert.match(navigation, new RegExp(`label: ["']${group}["']`), `${group} navigation group is required`);
+  }
+
+  for (const route of [
+    "/overview",
+    "/dashboard",
+    "/environments",
+    "/algorithms",
+    "/reward-policy",
+    "/experiment-queue",
+    "/past-experiments",
+    "/playground",
+  ]) {
+    assert.match(navigation, new RegExp(`["']${route}["']`), `${route} must be navigable`);
+  }
+}
+
+verify()
+  .then(() => console.log("studio foundation acceptance checks passed"))
+  .catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });

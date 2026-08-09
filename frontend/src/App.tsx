@@ -19,6 +19,8 @@ import Playground from "./pages/Playground";
 import PlaygroundSandbox from "./pages/PlaygroundSandbox";
 import PastExperiments from "./pages/PastExperiments";
 import NotFound from "./pages/NotFound";
+import Overview from "./pages/Overview";
+import { StudioShell } from "./components/studio/StudioShell";
 
 const queryClient = new QueryClient();
 
@@ -32,21 +34,23 @@ const App = () => (
           <BrowserRouter>
             <Routes>
               <Route path="/" element={<Landing />} />
-              <Route path="/dashboard" element={<Dashboard />} />
-              <Route path="/environments" element={<EnvironmentSelection />} />
-              <Route path="/algorithms" element={<AlgorithmSelection />} />
-              <Route path="/reward-policy" element={<RewardPolicyEditor />} />
-              <Route path="/explainable-rl" element={<ExplainableRL />} />
-              <Route path="/environment-customization" element={<EnvironmentCustomization />} />
-              <Route path="/experiment-queue" element={<ExperimentQueue />} />
-              <Route path="/past-experiments" element={<PastExperiments />} />
-              <Route path="/past-experiments/:sessionId" element={<PastExperiments />} />
-              <Route path="/custom-algorithm-upload" element={<CustomAlgorithmUpload />} />
-              <Route path="/hyperparameter-optimization" element={<HyperparameterOptimization />} />
-              <Route path="/playground" element={<Playground />} />
-              <Route path="/playground/sandbox/:agentId" element={<PlaygroundSandbox />} />
-              {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-              <Route path="*" element={<NotFound />} />
+              <Route element={<StudioShell />}>
+                <Route path="/overview" element={<Overview />} />
+                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/environments" element={<EnvironmentSelection />} />
+                <Route path="/algorithms" element={<AlgorithmSelection />} />
+                <Route path="/reward-policy" element={<RewardPolicyEditor />} />
+                <Route path="/explainable-rl" element={<ExplainableRL />} />
+                <Route path="/environment-customization" element={<EnvironmentCustomization />} />
+                <Route path="/experiment-queue" element={<ExperimentQueue />} />
+                <Route path="/past-experiments" element={<PastExperiments />} />
+                <Route path="/past-experiments/:sessionId" element={<PastExperiments />} />
+                <Route path="/custom-algorithm-upload" element={<CustomAlgorithmUpload />} />
+                <Route path="/hyperparameter-optimization" element={<HyperparameterOptimization />} />
+                <Route path="/playground" element={<Playground />} />
+                <Route path="/playground/sandbox/:agentId" element={<PlaygroundSandbox />} />
+                <Route path="*" element={<NotFound />} />
+              </Route>
             </Routes>
           </BrowserRouter>
         </TrainingProvider>
