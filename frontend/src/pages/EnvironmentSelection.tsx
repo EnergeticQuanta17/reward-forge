@@ -3,15 +3,13 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTrainingState } from "@/context/TrainingContext";
 import { useToast } from "@/hooks/use-toast";
+import { EmptyState, ExperimentSummary, PageHeader, ResourcePickerShell, StatusBadge } from "@/components/studio";
 import { 
-  ArrowLeft, 
-  Search, 
   Gamepad2, 
   Target, 
   Zap,
@@ -78,7 +76,7 @@ const EnvironmentSelection = () => {
 
   if (!configData) {
     return (
-      <div className="min-h-screen bg-background p-6 flex items-center justify-center">
+      <div className="studio-page flex min-h-[70vh] items-center justify-center">
         <div className="text-center">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
           <p>Loading environment configuration...</p>
@@ -158,59 +156,46 @@ const EnvironmentSelection = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background p-6">
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-8">
-          <div className="flex items-center space-x-4">
-            <Button 
-              variant="outline" 
-              size="sm"
-              onClick={() => navigate("/dashboard")}
-              className="hover-scale"
-            >
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              Back to Dashboard
+    <div className="studio-page">
+        <PageHeader
+          eyebrow="Build / Environment"
+          title="Choose an environment"
+          description="Select the world, dynamics, and action space your agent will learn to master."
+          meta={<StatusBadge status="draft" label={`Selected · ${trainingState.selectedEnvironment}`} />}
+          actions={
+            <Button variant="outline" onClick={() => navigate("/environment-customization")}>
+              <Zap /> Customize environment
             </Button>
-            <div>
-              <h1 className="text-3xl font-bold text-gradient">Choose Environment</h1>
-              <p className="text-muted-foreground">Select the world where your AI agent will learn</p>
-            </div>
-          </div>
-        </div>
+          }
+        />
 
-        {/* Search and Filters */}
-        <div className="mb-8">
-          <div className="flex flex-col md:flex-row gap-4 mb-6">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search environments..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-10"
-              />
-            </div>
-          </div>
-
-          <Tabs value={selectedCategory} onValueChange={setSelectedCategory}>
-            <TabsList className="mb-6">
+        <ResourcePickerShell
+          query={searchTerm}
+          onQueryChange={setSearchTerm}
+          placeholder="Search environments"
+          resultCount={filteredEnvironments.length}
+          resultLabel={filteredEnvironments.length === 1 ? "environment" : "environments"}
+          summary={<ExperimentSummary />}
+          filters={
+            <Tabs value={selectedCategory} onValueChange={setSelectedCategory}>
+            <TabsList className="h-9 w-max bg-muted/70">
               {categories.map((category) => (
                 <TabsTrigger key={category.id} value={category.id}>
                   {category.label}
                 </TabsTrigger>
               ))}
             </TabsList>
-          </Tabs>
-        </div>
+            </Tabs>
+          }
+        >
 
         {/* Environment Grid */}
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
           {filteredEnvironments.map((env) => (
-            <Card key={env.id} className={`glass hover-scale transition-all duration-300 ${env.color} overflow-hidden`}>
+            <Card key={env.id} className={`overflow-hidden hover-lift ${trainingState.selectedEnvironment === env.id ? "border-primary/50 ring-1 ring-primary/15" : ""}`}>
               <CardHeader className="p-0">
                 {/* GIF Preview */}
-                <div className="w-full h-64 bg-muted/30 flex items-center justify-center overflow-hidden">
+                <div className="flex h-44 w-full items-center justify-center overflow-hidden border-b bg-muted/30 xl:h-52">
                   <img
                     src={`/environment-previews/${env.id}_preview.gif`}
                     alt={`${env.name} preview`}
@@ -476,14 +461,8 @@ const EnvironmentSelection = () => {
           ))}
         </div>
 
-        {filteredEnvironments.length === 0 && (
-          <div className="text-center py-12">
-            <Gamepad2 className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-            <h3 className="text-lg font-semibold mb-2">No environments found</h3>
-            <p className="text-muted-foreground">Try adjusting your search or filters</p>
-          </div>
-        )}
-      </div>
+        {filteredEnvironments.length === 0 && <EmptyState icon={Gamepad2} title="No environments found" description="Try another search term or broaden the category filter." />}
+        </ResourcePickerShell>
     </div>
   );
 };

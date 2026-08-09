@@ -8,8 +8,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTrainingState } from "@/context/TrainingContext";
 import { useToast } from "@/hooks/use-toast";
+import { EmptyState, ExperimentSummary, PageHeader, ResourcePickerShell, StatusBadge } from "@/components/studio";
 import { 
-  ArrowLeft, 
   Brain, 
   Target, 
   Zap,
@@ -258,37 +258,41 @@ const AlgorithmSelection = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background p-6">
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-8">
-          <div className="flex items-center space-x-4">
-            <Button 
-              variant="outline" 
-              size="sm"
-              onClick={() => navigate("/dashboard")}
-              className="hover-scale"
-            >
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              Back to Dashboard
-            </Button>
-            <div>
-              <h1 className="text-3xl font-bold text-gradient">Choose Algorithm</h1>
-              <p className="text-muted-foreground">Select the AI brain that will learn to master your environment</p>
-            </div>
-          </div>
+    <div className="studio-page">
+        <PageHeader
+          eyebrow="Build / Algorithm"
+          title="Choose a learning algorithm"
+          description={`Compare compatible learners for ${trainingState.selectedEnvironment} before committing compute.`}
+          meta={<StatusBadge status="draft" label={`Selected · ${trainingState.selectedAlgorithm}`} />}
+          actions={
           <Button 
             onClick={() => navigate("/custom-algorithm-upload")}
-            className="hover-scale"
+            variant="outline"
           >
             <Brain className="h-4 w-4 mr-2" />
             Add Custom Algorithm
           </Button>
-        </div>
+          }
+        />
+
+        <ResourcePickerShell
+          resultCount={filteredAlgorithms.length}
+          resultLabel={filteredAlgorithms.length === 1 ? "algorithm" : "algorithms"}
+          summary={<ExperimentSummary />}
+          filters={
+            <Tabs value={selectedFilter} onValueChange={setSelectedFilter}>
+              <TabsList className="h-9 w-max bg-muted/70">
+                {filters.map((filter) => (
+                  <TabsTrigger key={filter.id} value={filter.id}>{filter.label}</TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          }
+        >
 
         {/* Recommended Section */}
         {recommendedAlgorithms.length > 0 && (
-          <div className="mb-8">
+          <section className="studio-panel p-4 sm:p-5">
             <div className="flex items-center space-x-2 mb-4">
               <Target className="h-5 w-5 text-primary" />
               <h2 className="text-xl font-semibold">
@@ -299,7 +303,7 @@ const AlgorithmSelection = () => {
               {recommendedAlgorithms.slice(0, 3).map((algo) => {
                 const IconComponent = algo.icon;
                 return (
-                  <Card key={algo.id} className={`glass hover-scale transition-all duration-300 ${algo.color} border-2 border-primary/30`}>
+                  <Card key={algo.id} className="border-primary/30 bg-primary/[0.025] hover-lift">
                     <CardHeader className="pb-3">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center space-x-2">
@@ -325,26 +329,15 @@ const AlgorithmSelection = () => {
                 );
               })}
             </div>
-          </div>
+          </section>
         )}
 
-        {/* Filters */}
-        <Tabs value={selectedFilter} onValueChange={setSelectedFilter} className="mb-8">
-          <TabsList>
-            {filters.map((filter) => (
-              <TabsTrigger key={filter.id} value={filter.id}>
-                {filter.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-
         {/* Algorithm Grid */}
-        <div className="grid md:grid-cols-2 gap-6">
+        <div className="grid gap-4 xl:grid-cols-2">
           {filteredAlgorithms.map((algo) => {
             const IconComponent = algo.icon;
             return (
-              <Card key={algo.id} className={`glass hover-scale transition-all duration-300 ${algo.color} ${
+              <Card key={algo.id} className={`hover-lift ${
                 !algo.isCompatible ? 'opacity-60 border-destructive/30' : ''
               }`}>
                 <CardHeader>
@@ -546,14 +539,8 @@ const AlgorithmSelection = () => {
           })}
         </div>
 
-        {filteredAlgorithms.length === 0 && (
-          <div className="text-center py-12">
-            <Brain className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-            <h3 className="text-lg font-semibold mb-2">No algorithms found</h3>
-            <p className="text-muted-foreground">Try adjusting your filters</p>
-          </div>
-        )}
-      </div>
+        {filteredAlgorithms.length === 0 && <EmptyState icon={Brain} title="No algorithms found" description="Broaden the compatibility or action-space filter to see more learners." />}
+        </ResourcePickerShell>
     </div>
   );
 };

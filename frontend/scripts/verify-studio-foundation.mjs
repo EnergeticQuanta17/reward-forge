@@ -10,13 +10,16 @@ async function source(relativePath) {
 }
 
 async function verify() {
-  const [css, main, app, navigation, shell, themeProvider] = await Promise.all([
+  const [css, main, app, navigation, shell, themeProvider, landing, environments, algorithms] = await Promise.all([
     source("src/index.css"),
     source("src/main.tsx"),
     source("src/App.tsx"),
     source("src/config/studio-navigation.ts"),
     source("src/components/studio/StudioShell.tsx"),
     source("src/components/studio/ThemeProvider.tsx"),
+    source("src/pages/Landing.tsx"),
+    source("src/pages/EnvironmentSelection.tsx"),
+    source("src/pages/AlgorithmSelection.tsx"),
   ]);
 
   assert.match(css, /--studio-sidebar:/, "studio sidebar token is required");
@@ -44,6 +47,13 @@ async function verify() {
   ]) {
     assert.match(navigation, new RegExp(`["']${route}["']`), `${route} must be navigable`);
   }
+
+  assert.match(landing, /RL research, finally in one place/, "landing must communicate the research-studio value");
+  assert.match(landing, /to="\/overview"/, "landing must provide a research-home entry point");
+  assert.match(environments, /ResourcePickerShell/, "environment catalog must use the shared resource picker");
+  assert.match(environments, /PageHeader/, "environment catalog must use the shared page header");
+  assert.match(algorithms, /ResourcePickerShell/, "algorithm catalog must use the shared resource picker");
+  assert.match(algorithms, /PageHeader/, "algorithm catalog must use the shared page header");
 }
 
 verify()
