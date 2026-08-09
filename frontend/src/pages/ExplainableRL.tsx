@@ -15,6 +15,7 @@ import EpisodeControls from '@/components/EpisodeControls';
 import { useWebSocket } from '@/context/WebSocketContext';
 import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { PageHeader, StatusBadge } from '@/components/studio';
 
 // Types for API data structure
 interface ActionRanking {
@@ -568,18 +569,15 @@ const ExplainableRL: React.FC = () => {
   if (hasError) {
     return (
       <TooltipProvider>
-        <div className="min-h-screen bg-background p-4 md:p-6">
-          <div className="max-w-7xl mx-auto space-y-6">
-            <div className="flex items-center justify-between mb-4">
-              <Button
-                variant="outline"
-                onClick={() => navigate('/dashboard')}
-                className="flex items-center gap-2"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                Back to Dashboard
-              </Button>
-            </div>
+        <div className="studio-page">
+          <div className="space-y-6">
+            <PageHeader
+              eyebrow="Analyze / Decision trace"
+              title="Explainability unavailable"
+              description="A trained session is required before the studio can reconstruct an agent decision trace."
+              meta={<StatusBadge status="failed" label="Session unavailable" />}
+              actions={<Button variant="outline" onClick={() => navigate('/dashboard')}><ArrowLeft /> Training Studio</Button>}
+            />
 
             <Alert variant="destructive">
               <AlertCircle className="h-4 w-4" />
@@ -602,28 +600,15 @@ const ExplainableRL: React.FC = () => {
   if (isLoading && !episodeData && !errorMessage) {
     return (
       <TooltipProvider>
-        <div className="min-h-screen bg-background p-4 md:p-6">
-          <div className="max-w-7xl mx-auto space-y-6">
-            <div className="flex items-center justify-between mb-4">
-              <Button
-                variant="outline"
-                onClick={() => navigate('/dashboard')}
-                className="flex items-center gap-2"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                Back to Dashboard
-              </Button>
-            </div>
-
-            <div className="text-center space-y-2">
-              <h1 className="text-4xl font-bold text-violet-600 flex items-center justify-center gap-2">
-                <Brain className="w-8 h-8" />
-                Explainable RL - AI Decision Analysis
-              </h1>
-              <p className="text-muted-foreground text-lg">
-                Understanding AI decision-making through interactive timeline analysis
-              </p>
-            </div>
+        <div className="studio-page">
+          <div className="space-y-6">
+            <PageHeader
+              eyebrow="Analysis workspace"
+              title="Decision trace"
+              description="Reconstructing episode frames, action values, and confidence evidence for this session."
+              meta={<StatusBadge status="running" label="Loading trace" />}
+              actions={<Button variant="outline" onClick={() => navigate('/dashboard')}><ArrowLeft /> Training Studio</Button>}
+            />
             <div className="text-center py-8">
               <Skeleton className="h-64 w-full" />
               <p className="text-muted-foreground mt-4">Loading episode data...</p>
@@ -636,39 +621,22 @@ const ExplainableRL: React.FC = () => {
 
   return (
     <TooltipProvider>
-      <div className="min-h-screen bg-background p-4 md:p-6">
-        <div className="max-w-7xl mx-auto space-y-6">
-          {/* Header with Back Button */}
-          <div className="flex items-center justify-between mb-4">
-            <Button
-              variant="outline"
-              onClick={() => navigate('/dashboard')}
-              className="flex items-center gap-2"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Back to Dashboard
-            </Button>
-            {modelInfo && (
-              <div className="flex items-center gap-2">
-                <Badge variant="secondary">{modelInfo.algorithm}</Badge>
-                <Badge variant="outline">{modelInfo.environment}</Badge>
-              </div>
-            )}
-          </div>
-
-          {/* Header */}
-          <div className="text-center space-y-2">
-            <h1 className="text-4xl font-bold text-violet-600 flex items-center justify-center gap-2">
-              <Brain className="w-8 h-8" />
-              Explainable RL - AI Decision Analysis
-            </h1>
-            <p className="text-muted-foreground text-lg">
-              Understanding AI decision-making through interactive timeline analysis
-            </p>
-            {sessionId && (
-              <p className="text-xs text-muted-foreground">Session: {sessionId}</p>
-            )}
-          </div>
+      <div className="studio-page">
+        <div className="space-y-6">
+          <PageHeader
+            eyebrow="Analysis workspace"
+            title="Decision trace"
+            description="Replay a trajectory step by step, inspect observations, and connect each action to the agent's confidence evidence."
+            meta={
+              <>
+                <StatusBadge status={connectionState.isConnected ? 'ready' : 'offline'} label={connectionState.isConnected ? 'Trace connected' : 'Backend offline'} />
+                {modelInfo && <Badge variant="secondary" className="font-mono">{modelInfo.algorithm}</Badge>}
+                {modelInfo && <Badge variant="outline" className="font-mono">{modelInfo.environment}</Badge>}
+                {sessionId && <span className="font-mono text-[0.68rem] text-muted-foreground">{sessionId}</span>}
+              </>
+            }
+            actions={<Button variant="outline" onClick={() => navigate('/dashboard')}><ArrowLeft /> Training Studio</Button>}
+          />
 
           {/* Error Alert - shown within page when there's an error but page should stay functional */}
           {errorMessage && (
@@ -681,10 +649,10 @@ const ExplainableRL: React.FC = () => {
 
           {/* Show message when no episode data is available */}
           {!episodeData && !isLoading && (
-            <Card className="border-yellow-200 bg-yellow-50 dark:bg-yellow-950/20 dark:border-yellow-800">
+            <Card className="border-warning/25 bg-warning/5">
               <CardContent className="pt-6">
                 <div className="text-center space-y-4">
-                  <AlertCircle className="w-12 h-12 mx-auto text-yellow-600" />
+                  <AlertCircle className="mx-auto h-10 w-10 text-warning" />
                   <div>
                     <h3 className="text-lg font-semibold mb-2">No Episode Data Available</h3>
                     <p className="text-muted-foreground">
@@ -722,7 +690,7 @@ const ExplainableRL: React.FC = () => {
               />
 
               {/* Two Column Layout */}
-              <div className="grid lg:grid-cols-2 gap-6">
+              <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(22rem,0.85fr)]">
                 {/* Left Column - Video and Timeline */}
                 <div className="space-y-6">
                   <ExplainableVideoPlayer
@@ -1091,22 +1059,22 @@ const ExplainableRL: React.FC = () => {
               </Card>
 
               {/* Tips Section */}
-              <Card className="bg-blue-50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-800">
+              <Card className="border-info/20 bg-info/5">
                 <CardContent className="pt-6">
                   <div className="space-y-2">
-                    <div className="flex items-center gap-2 text-blue-700 dark:text-blue-300">
+                    <div className="flex items-center gap-2 text-info">
                       <span>💡</span>
                       <span className="text-sm">
                         <strong>Tip:</strong> Higher Q-values indicate actions the agent believes will lead to better outcomes
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 text-blue-700 dark:text-blue-300">
+                    <div className="flex items-center gap-2 text-info">
                       <span>⚖️</span>
                       <span className="text-sm">
                         <strong>Balance:</strong> Watch for consistent action preferences to understand your agent's strategy
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 text-blue-700 dark:text-blue-300">
+                    <div className="flex items-center gap-2 text-info">
                       <span>🔄</span>
                       <span className="text-sm">
                         <strong>Analysis:</strong> Use the pause feature to examine specific decision moments in detail

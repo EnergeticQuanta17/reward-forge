@@ -48,19 +48,19 @@ const EpisodeControls: React.FC<EpisodeControlsProps> = ({
   onPlaybackSpeedChange
 }) => {
   return (
-    <Card className="bg-muted/30 border-muted">
+    <Card className="overflow-hidden">
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base">
           <Target className="w-4 h-4" />
-          Control Panel
+          Replay controls
         </CardTitle>
       </CardHeader>
       <CardContent className="pb-4">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           {/* Episode Selection Criteria */}
-          <div className="space-y-2">
+          <div className="space-y-2 rounded-md border bg-muted/20 p-3">
             <label className="text-sm font-medium flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-violet-600" />
+              <Sparkles className="w-4 h-4 text-primary" />
               Replay Trajectory
             </label>
             <Select value={episodeSelection} onValueChange={onEpisodeSelectionChange}>
@@ -88,13 +88,13 @@ const EpisodeControls: React.FC<EpisodeControlsProps> = ({
                 </SelectItem>
               </SelectContent>
             </Select>
-            <Badge variant="outline" className="text-xs">
+            <Badge variant="outline" className="font-mono text-xs">
               Episode #{currentEpisode} of {totalEpisodes}
             </Badge>
           </div>
 
           {/* Video Controls */}
-          <div className="space-y-2">
+          <div className="space-y-2 rounded-md border bg-muted/20 p-3">
             <label className="text-sm font-medium">Video Playback</label>
             <div className="flex items-center gap-3">
               <Button
@@ -125,7 +125,7 @@ const EpisodeControls: React.FC<EpisodeControlsProps> = ({
           </div>
 
           {/* Analysis Controls */}
-          <div className="space-y-2">
+          <div className="space-y-2 rounded-md border bg-muted/20 p-3">
             <label className="text-sm font-medium">Analysis Options</label>
             <div className="space-y-3">
               <div className="flex items-center gap-2">

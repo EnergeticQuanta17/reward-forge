@@ -10,7 +10,7 @@ async function source(relativePath) {
 }
 
 async function verify() {
-  const [css, main, app, navigation, shell, themeProvider, landing, environments, algorithms, rewards, customization, customAlgorithm, dashboard, queue, hpo, history] = await Promise.all([
+  const [css, main, app, navigation, shell, themeProvider, landing, environments, algorithms, rewards, customization, customAlgorithm, dashboard, queue, hpo, history, explainability] = await Promise.all([
     source("src/index.css"),
     source("src/main.tsx"),
     source("src/App.tsx"),
@@ -27,6 +27,7 @@ async function verify() {
     source("src/pages/ExperimentQueue.tsx"),
     source("src/pages/HyperparameterOptimization.tsx"),
     source("src/pages/PastExperiments.tsx"),
+    source("src/pages/ExplainableRL.tsx"),
   ]);
 
   assert.match(css, /--studio-sidebar:/, "studio sidebar token is required");
@@ -70,6 +71,8 @@ async function verify() {
   assert.match(queue, /PageHeader/, "experiment queue must use the shared page header");
   assert.match(hpo, /PageHeader/, "hyperparameter search must use the shared page header");
   assert.match(history, /PageHeader/, "experiment history must use the shared page header");
+  assert.match(explainability, /PageHeader/, "explainability must use the shared page header");
+  assert.match(explainability, /Analysis workspace/, "explainability must identify the analysis workspace");
 }
 
 verify()

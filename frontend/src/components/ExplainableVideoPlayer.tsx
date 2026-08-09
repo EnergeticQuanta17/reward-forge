@@ -26,10 +26,10 @@ const ExplainableVideoPlayer: React.FC<ExplainableVideoPlayerProps> = ({
   const progress = totalSteps > 0 ? (currentStep / totalSteps) * 100 : 0;
 
   return (
-    <Card className="bg-gradient-to-br from-violet-50 to-blue-50 dark:from-violet-950/20 dark:to-blue-950/20">
-      <CardContent className="p-6">
+    <Card className="overflow-hidden">
+      <CardContent className="p-4">
         {/* Episode Visualization Area */}
-        <div className="relative bg-white dark:bg-slate-900 rounded-lg border-2 border-violet-200 dark:border-violet-800 min-h-[400px] flex items-center justify-center mb-4 overflow-hidden">
+        <div className="relative mb-4 flex min-h-[440px] items-center justify-center overflow-hidden rounded-md border border-studio-sidebar-muted bg-studio-sidebar shadow-inner">
           {/* Canvas for rendering environment */}
           <canvas
             ref={canvasRef}
@@ -48,13 +48,13 @@ const ExplainableVideoPlayer: React.FC<ExplainableVideoPlayerProps> = ({
           {!hasCanvasContent && (
             <div className="absolute inset-0 flex items-center justify-center p-8">
               <div className="text-center">
-                <div className="inline-flex items-center justify-center w-24 h-24 rounded-full bg-violet-100 dark:bg-violet-900/50 mb-4">
-                  <Gamepad2 className="w-12 h-12 text-violet-600 dark:text-violet-400" />
+                <div className="mb-4 inline-flex h-20 w-20 items-center justify-center rounded-2xl border border-primary/25 bg-primary/15">
+                  <Gamepad2 className="h-10 w-10 text-primary" />
                 </div>
-                <h3 className="text-2xl font-bold text-violet-900 dark:text-violet-100 mb-2">
+                <h3 className="mb-2 text-2xl font-semibold text-white">
                   Episode {episodeNumber}
                 </h3>
-                <p className="text-sm text-muted-foreground mb-4">
+                <p className="mb-4 font-mono text-xs text-studio-sidebar-foreground/60">
                   Step {currentStep} of {totalSteps}
                 </p>
 
@@ -76,7 +76,7 @@ const ExplainableVideoPlayer: React.FC<ExplainableVideoPlayerProps> = ({
 
           {/* Episode Badge in Top Right */}
           <div className="absolute top-4 right-4">
-            <Badge variant="outline" className="text-xs">
+            <Badge variant="outline" className="border-white/15 bg-black/40 font-mono text-xs text-white">
               Episode #{episodeNumber}
             </Badge>
           </div>
@@ -103,26 +103,26 @@ const ExplainableVideoPlayer: React.FC<ExplainableVideoPlayerProps> = ({
         <div className="space-y-2">
           <div className="flex items-center justify-between text-sm">
             <span className="text-muted-foreground">Episode Progress</span>
-            <span className="font-medium">{progress.toFixed(1)}%</span>
+            <span className="font-mono text-xs font-medium">{progress.toFixed(1)}%</span>
           </div>
           <Progress value={progress} className="h-3" />
         </div>
 
         {/* Stats Grid */}
         <div className="grid grid-cols-2 gap-4 mt-4">
-          <div className="text-center p-3 bg-white dark:bg-slate-900 rounded-lg border">
+          <div className="rounded-md border bg-muted/25 p-3 text-center">
             <p className="text-xs text-muted-foreground mb-1">Current Step</p>
-            <p className="text-2xl font-bold text-violet-600">{currentStep}</p>
+            <p className="font-mono text-2xl font-semibold text-primary">{currentStep}</p>
           </div>
-          <div className="text-center p-3 bg-white dark:bg-slate-900 rounded-lg border">
+          <div className="rounded-md border bg-muted/25 p-3 text-center">
             <p className="text-xs text-muted-foreground mb-1">Total Score</p>
-            <p className="text-2xl font-bold text-blue-600">{currentScore}</p>
+            <p className="font-mono text-2xl font-semibold text-info">{currentScore}</p>
           </div>
         </div>
 
         {/* Note about video rendering */}
-        <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-lg">
-          <p className="text-xs text-blue-700 dark:text-blue-300">
+        <div className="mt-4 rounded-md border border-info/20 bg-info/5 p-3">
+          <p className="text-xs text-info">
             💡 <strong>Note:</strong> Visual rendering of the environment will be available when WebSocket connection sends frame data.
           </p>
         </div>

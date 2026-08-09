@@ -49,17 +49,17 @@ const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
   onStepForward10
 }) => {
   const getStepColor = (reward: number) => {
-    if (reward > 0) return 'bg-green-500';
-    if (reward < 0) return 'bg-red-500';
+    if (reward > 0) return 'bg-success';
+    if (reward < 0) return 'bg-destructive';
     return 'bg-muted';
   };
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2">
           <MapPin className="w-5 h-5" />
-          Episode Timeline
+          Episode timeline
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -96,7 +96,7 @@ const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
             
             {/* Current Position Indicator */}
             <div
-              className="absolute top-0 w-0.5 h-full bg-blue-600 transition-all duration-300"
+              className="absolute top-0 h-full w-0.5 bg-primary transition-all duration-300"
               style={{ left: `${(currentStep / totalSteps) * 100}%` }}
             />
           </div>
@@ -137,22 +137,22 @@ const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
         </div>
 
         {/* Step Counter */}
-        <div className="text-center text-sm text-muted-foreground">
+        <div className="text-center font-mono text-xs text-muted-foreground">
           Step {currentStep} of {totalSteps}
         </div>
 
         {/* Timeline Legend */}
         <div className="flex items-center justify-center gap-4 text-xs">
           <div className="flex items-center gap-1">
-            <div className="w-2 h-2 bg-green-500 rounded-full" />
+            <div className="h-2 w-2 rounded-full bg-success" />
             <span>Positive Reward</span>
           </div>
           <div className="flex items-center gap-1">
-            <div className="w-2 h-2 bg-red-500 rounded-full" />
+            <div className="h-2 w-2 rounded-full bg-destructive" />
             <span>Negative Reward</span>
           </div>
           <div className="flex items-center gap-1">
-            <div className="w-2 h-2 bg-blue-600 rounded-full" />
+            <div className="h-2 w-2 rounded-full bg-primary" />
             <span>Current Step</span>
           </div>
         </div>
