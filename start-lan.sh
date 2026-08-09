@@ -32,9 +32,21 @@ if ! redis-cli -h 127.0.0.1 -p 6379 ping >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "Starting the RL backend with the local Python environment..."
+backend_python="$repo_root/backend/venv/bin/python"
+if [ ! -x "$backend_python" ]; then
+  echo "Creating the backend Python environment..."
+  python3 -m venv "$repo_root/backend/venv"
+  "$backend_python" -m pip install -r "$repo_root/backend/requirements.txt"
+fi
+
+if ! "$backend_python" -c "import fastapi, redis, rq" >/dev/null 2>&1; then
+  echo "Installing missing backend dependencies..."
+  "$backend_python" -m pip install -r "$repo_root/backend/requirements.txt"
+fi
+
+echo "Starting the RL backend directly (skipping the missing test_setup.py check)..."
 (cd "$repo_root/backend" && WEBSOCKET_HOST=0.0.0.0 WEBSOCKET_PORT="$backend_port" \
-  ALLOWED_ORIGINS_EXTRA="http://${lan_ip}:${frontend_port}" ./start.sh) &
+  ALLOWED_ORIGINS_EXTRA="http://${lan_ip}:${frontend_port}" "$backend_python" main.py) &
 backend_pid=$!
 
 echo "RL Studio: http://localhost:${frontend_port}"
