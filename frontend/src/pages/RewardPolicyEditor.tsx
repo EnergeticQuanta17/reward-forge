@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { ArrowLeft, Plus, Check, X, Edit, Trash2, ChevronDown, Eye, Gamepad2, Target, Lightbulb, BarChart3, Zap, ChevronRight, Save, FileText, Loader2, GripVertical } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -183,15 +183,29 @@ const RewardPolicyEditor = () => {
     }
   }
 
+  // Track connection transitions so we only surface an error when the
+  // connection drops after being established. On initial mount the socket
+  // may still be connecting, which is not an error.
+  const wasConnectedRef = useRef(false);
+
   // Load environment details when component mounts or environment changes
   useEffect(() => {
+    const lostConnection = wasConnectedRef.current && !connectionState.isConnected;
+    wasConnectedRef.current = connectionState.isConnected;
+
+    if (lostConnection) {
+      toast.error("Backend is not connected. Please start the backend server.");
+    }
+
     if (!environmentId) {
       toast.error("No environment selected. Please select an environment first.");
       return;
     }
 
     if (!connectionState.isConnected) {
-      toast.error("Backend is not connected. Please start the backend server.");
+      // Socket is still connecting (or reconnecting). Wait silently — this
+      // effect re-runs when isConnected changes. The WebSocket provider
+      // surfaces its own error toast if the connection ultimately fails.
       return;
     }
 

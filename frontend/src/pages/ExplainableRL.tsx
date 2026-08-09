@@ -98,7 +98,7 @@ interface EpisodeData {
 const ExplainableRL: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { connectionState, sendMessage, onMessage, offMessage } = useWebSocket();
+  const { connectionState, sendMessage, onMessage, offMessage, sessionId: wsSessionId } = useWebSocket();
   const { toast } = useToast();
 
   const [isLoading, setIsLoading] = useState(true);
@@ -111,8 +111,11 @@ const ExplainableRL: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasInitializedRef = useRef(false);
 
-  // Session and model info
-  const sessionId = searchParams.get('session_id');
+  // Session and model info.
+  // Prefer an explicit session_id from the URL (e.g. Dashboard "Analyze Model",
+  // PastExperiments) and fall back to the active WebSocket session so the page
+  // also works when reached directly (e.g. from the Landing page feature card).
+  const sessionId = searchParams.get('session_id') || wsSessionId;
   const readonly = searchParams.get('readonly') === '1';
   const [modelInfo, setModelInfo] = useState<{ algorithm: string; environment: string } | null>(null);
   const [hasError, setHasError] = useState(false);
