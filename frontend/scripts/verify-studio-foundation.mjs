@@ -10,7 +10,7 @@ async function source(relativePath) {
 }
 
 async function verify() {
-  const [css, main, app, navigation, shell, themeProvider, landing, environments, algorithms, rewards, customization, customAlgorithm] = await Promise.all([
+  const [css, main, app, navigation, shell, themeProvider, landing, environments, algorithms, rewards, customization, customAlgorithm, dashboard] = await Promise.all([
     source("src/index.css"),
     source("src/main.tsx"),
     source("src/App.tsx"),
@@ -23,6 +23,7 @@ async function verify() {
     source("src/pages/RewardPolicyEditor.tsx"),
     source("src/pages/EnvironmentCustomization.tsx"),
     source("src/pages/CustomAlgorithmUpload.tsx"),
+    source("src/pages/Dashboard.tsx"),
   ]);
 
   assert.match(css, /--studio-sidebar:/, "studio sidebar token is required");
@@ -60,6 +61,9 @@ async function verify() {
   assert.match(rewards, /PageHeader/, "reward design must use the shared page header");
   assert.match(customization, /PageHeader/, "environment customization must use the shared page header");
   assert.match(customAlgorithm, /ValidationSummary/, "custom algorithm import must expose persistent validation");
+  assert.match(dashboard, /PageHeader/, "training dashboard must use the shared page header");
+  assert.match(dashboard, /TrainingControlBar/, "training controls must use the shared control surface");
+  assert.match(dashboard, /TrainingWorkspace/, "training dashboard must use the shared workspace layout");
 }
 
 verify()

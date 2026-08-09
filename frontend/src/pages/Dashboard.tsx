@@ -52,6 +52,7 @@ import {
 } from "lucide-react";
 import CreateJobModal from '@/components/CreateJobModal';
 import { CreateJobRequest } from '@/types/job';
+import { PageHeader, StatusBadge, TrainingControlBar, TrainingWorkspace } from "@/components/studio";
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -1202,45 +1203,27 @@ const Dashboard = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background p-6">
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-8">
-          <div className="flex items-center space-x-4">
-            <div className="p-2 bg-gradient-primary rounded-xl glow-primary">
-              <Bot className="h-6 w-6 text-white" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-gradient">RLPlayground</h1>
-              <div className="flex items-center space-x-2">
-                <p className="text-sm text-muted-foreground">Experiment Dashboard</p>
-                {/* Connection Status Indicator */}
-                {connectionState.isConnected ? (
-                  <div
-                    title="Backend Connected"
-                    className="flex items-center justify-center w-6 h-6 rounded-full cursor-default"
-                  >
-                    <div className="w-2.5 h-2.5 rounded-full bg-green-500 shadow-[0_0_6px_2px_rgba(34,197,94,0.5)]"></div>
-                  </div>
-                ) : (
-                  <div className={`flex items-center space-x-1 px-2 py-1 rounded-full text-xs ${
-                    connectionState.isConnecting
-                      ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200'
-                      : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200'
-                  }`}>
-                    <div className={`w-2 h-2 rounded-full ${
-                      connectionState.isConnecting ? 'bg-yellow-500 animate-pulse' : 'bg-red-500'
-                    }`}></div>
-                    <span>
-                      {connectionState.isConnecting ? 'Connecting...' : 'Backend Offline'}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+    <div className="studio-page">
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow="Run / Live experiment"
+          title="Training Studio"
+          description="Configure the run, watch the environment, and inspect learning signals as they arrive."
+          meta={
+            <>
+              <StatusBadge
+                status={!connectionState.isConnected ? "offline" : trainingState.isTraining ? trainingState.isPaused ? "paused" : "running" : trainingState.metrics.isComplete ? "completed" : "ready"}
+                label={!connectionState.isConnected ? connectionState.isConnecting ? "Connecting" : "Backend offline" : undefined}
+              />
+              <Badge variant="outline"><Gamepad2 className="mr-1 size-3" />{trainingState.selectedEnvironment}</Badge>
+              <Badge variant="outline"><Brain className="mr-1 size-3" />{trainingState.selectedAlgorithm}</Badge>
+              <span className="font-mono text-[0.68rem] text-muted-foreground">{trainingState.sessionId ?? "session pending"}</span>
+            </>
+          }
+        />
 
-          <div className="flex items-center space-x-3">
+        <div className="studio-panel flex flex-wrap items-center gap-2 p-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Past Experiments Button */}
             <Button
               variant="outline"
@@ -1396,16 +1379,16 @@ const Dashboard = () => {
         </div>
 
         {/* Main Training Area */}
-        <div className="space-y-6">
+        <TrainingWorkspace>
           {/* Training Visualization */}
-          <Card className="glass">
+          <Card className="overflow-hidden">
             <CardHeader>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                 <CardTitle className="flex items-center">
                   <Target className="h-5 w-5 mr-2 text-success" />
-                  Agent Performance Replay
+                  Environment viewport
                 </CardTitle>
-                <div className="flex items-center space-x-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {trainingState.demo.isDemoActive ? (
                     <Badge variant="secondary" className="text-xs bg-amber-100/20 text-amber-600 dark:text-amber-400">
                       Demo Episode {
@@ -1429,7 +1412,7 @@ const Dashboard = () => {
                     </Badge>
                   )}
                   {/* Save & Upload model moved next to episode info */}
-                  <div className="flex items-center space-x-2 ml-3">
+                  <div className="flex items-center gap-2 lg:ml-2">
                     <Button
                       variant="outline"
                       size="sm"
@@ -1519,7 +1502,7 @@ const Dashboard = () => {
               )}
 
               {/* Compact Control Bar */}
-              <div className="flex flex-wrap items-center justify-center gap-3 p-4 bg-muted/30 rounded-lg">
+              <TrainingControlBar>
                 {/* Primary Controls */}
                 <div className="flex items-center space-x-2">
                   <Button
@@ -1837,50 +1820,50 @@ const Dashboard = () => {
                   <Lightbulb className="h-3 w-3 mr-1" />
                   Analyze Model
                 </Button>
-              </div>
+              </TrainingControlBar>
             </CardContent>
           </Card>
 
           {/* Expanded Performance Dashboard */}
-          <Card className="glass">
+          <Card>
             <CardHeader>
               <CardTitle className="flex items-center">
                 <BarChart3 className="h-5 w-5 mr-2 text-success" />
-                Performance Dashboard
+                Run telemetry
               </CardTitle>
             </CardHeader>
             <CardContent>
               <Tabs value={performanceTab} onValueChange={setPerformanceTab} className="w-full">
-                <TabsList className="mb-6">
+                <TabsList className="mb-5 h-9 bg-muted/70">
                   <TabsTrigger value="metrics">Real-time Metrics</TabsTrigger>
                   <TabsTrigger value="charts">Performance Charts</TabsTrigger>
                   <TabsTrigger value="achievements">Achievements</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="metrics">
-                  <div className="grid md:grid-cols-3 gap-6">
-                    <div className="text-center">
-                      <div className="p-4 bg-success/10 rounded-lg mb-2">
-                        <TrendingUp className="h-8 w-8 text-success mx-auto" />
+                  <div className="grid gap-3 md:grid-cols-3">
+                    <div className="rounded-lg border bg-muted/20 p-4">
+                      <div className="mb-4 grid size-8 place-items-center rounded-md bg-success/10">
+                        <TrendingUp className="size-4 text-success" />
                       </div>
-                      <h3 className="font-semibold text-lg">{formatReward(trainingState.metrics.reward)}</h3>
-                      <p className="text-sm text-muted-foreground">Current Reward</p>
+                      <h3 className="font-mono text-xl font-semibold tabular-nums">{formatReward(trainingState.metrics.reward)}</h3>
+                      <p className="mt-1 text-xs text-muted-foreground">Current reward</p>
                     </div>
 
-                    <div className="text-center">
-                      <div className="p-4 bg-info/10 rounded-lg mb-2">
-                        <Activity className="h-8 w-8 text-info mx-auto" />
+                    <div className="rounded-lg border bg-muted/20 p-4">
+                      <div className="mb-4 grid size-8 place-items-center rounded-md bg-info/10">
+                        <Activity className="size-4 text-info" />
                       </div>
-                      <h3 className="font-semibold text-lg">{trainingState.metrics.episode}</h3>
-                      <p className="text-sm text-muted-foreground">Episodes</p>
+                      <h3 className="font-mono text-xl font-semibold tabular-nums">{trainingState.metrics.episode}</h3>
+                      <p className="mt-1 text-xs text-muted-foreground">Episodes complete</p>
                     </div>
 
-                    <div className="text-center">
-                      <div className="p-4 bg-warning/10 rounded-lg mb-2">
-                        <Clock className="h-8 w-8 text-warning mx-auto" />
+                    <div className="rounded-lg border bg-muted/20 p-4">
+                      <div className="mb-4 grid size-8 place-items-center rounded-md bg-warning/10">
+                        <Clock className="size-4 text-warning" />
                       </div>
-                      <h3 className="font-semibold text-lg">{formatTime(trainingState.metrics.trainingTime)}</h3>
-                      <p className="text-sm text-muted-foreground">Training Time</p>
+                      <h3 className="font-mono text-xl font-semibold tabular-nums">{formatTime(trainingState.metrics.trainingTime)}</h3>
+                      <p className="mt-1 text-xs text-muted-foreground">Elapsed training time</p>
                     </div>
                   </div>
 
@@ -1971,7 +1954,7 @@ const Dashboard = () => {
               </div>
             </CardContent>
           </Card>
-        </div>
+        </TrainingWorkspace>
       </div>
 
       {/* Create Job Modal (prefill available values when opened) */}

@@ -12,4 +12,6 @@ export * from "./StatusBadge";
 export * from "./StudioShell";
 export * from "./ThemeProvider";
 export * from "./ThemeToggle";
+export * from "./TrainingControlBar";
+export * from "./TrainingWorkspace";
 export * from "./ValidationSummary";
