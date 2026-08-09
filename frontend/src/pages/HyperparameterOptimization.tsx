@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, HelpCircle, Play, Pause, Square, Download, Copy, Trophy, TrendingUp, Clock, Zap } from 'lucide-react';
+import { HelpCircle, Play, Pause, Square, Download, Copy, Trophy, TrendingUp, Clock, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -15,6 +15,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
 import { useToast } from '@/hooks/use-toast';
 import { HPOStatus, HPOConfig, Trial, HPOParameter, ParameterImportance } from '@/types/hpo';
+import { PageHeader, StatusBadge } from '@/components/studio';
 
 const ENVIRONMENTS = [
   'CartPole-v1', 'MountainCar-v0', 'Acrobot-v1', 'LunarLander-v2', 
@@ -159,8 +160,14 @@ export default function HyperparameterOptimization() {
 
   if (hpoStatus === 'running' || hpoStatus === 'paused') {
     return (
-      <div className="min-h-screen bg-background p-6">
-        <div className="max-w-7xl mx-auto space-y-6">
+      <div className="studio-page">
+        <div className="space-y-6">
+          <PageHeader
+            eyebrow="Run / Search"
+            title="Hyperparameter search"
+            description="Explore the parameter space while keeping budget, progress, and the best trial visible."
+            meta={<><StatusBadge status={hpoStatus === 'running' ? 'running' : 'paused'} /><Badge variant="outline" className="font-mono">{currentProgress.completed}/{currentProgress.total} trials</Badge></>}
+          />
           {/* Status Header */}
           <Card>
             <CardHeader>
@@ -346,8 +353,14 @@ export default function HyperparameterOptimization() {
 
   if (hpoStatus === 'completed') {
     return (
-      <div className="min-h-screen bg-background p-6">
-        <div className="max-w-7xl mx-auto space-y-6">
+      <div className="studio-page">
+        <div className="space-y-6">
+          <PageHeader
+            eyebrow="Analyze / Search result"
+            title="Optimization complete"
+            description="Review the best configuration, compare trials, and carry the selected parameters into training."
+            meta={<StatusBadge status="completed" label={`${config.budget_value} trials complete`} />}
+          />
           {/* Completion Header */}
           <Card>
             <CardHeader>
@@ -475,26 +488,15 @@ export default function HyperparameterOptimization() {
 
   // Configuration View (idle state)
   return (
-    <div className="min-h-screen bg-background p-6">
-      <div className="max-w-5xl mx-auto space-y-6">
-        {/* Header */}
-        <div>
-          <Link to="/dashboard" className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground mb-4">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to Dashboard
-          </Link>
-          <div className="flex items-start justify-between">
-            <div>
-              <h1 className="text-4xl font-bold">Hyperparameter Optimization</h1>
-              <p className="text-muted-foreground mt-2">
-                Automatically find the best hyperparameters for your RL training
-              </p>
-            </div>
-            <Button variant="ghost" size="icon">
-              <HelpCircle className="h-5 w-5" />
-            </Button>
-          </div>
-        </div>
+    <div className="studio-page">
+      <div className="mx-auto max-w-6xl space-y-6">
+        <PageHeader
+          eyebrow="Run / Search"
+          title="Hyperparameter search"
+          description="Define the objective, parameter space, compute budget, and execution strategy before launching trials."
+          meta={<><StatusBadge status="draft" /><Badge variant="outline" className="font-mono">{config.parameters.length} parameters</Badge><Badge variant="outline" className="font-mono">{config.budget_value} trials</Badge></>}
+          actions={<Button variant="outline" size="icon" aria-label="Hyperparameter search help"><HelpCircle /></Button>}
+        />
 
         {/* Section 1: Base Configuration */}
         <Card>
@@ -801,7 +803,7 @@ export default function HyperparameterOptimization() {
         </Collapsible>
 
         {/* Section 5: Summary & Launch */}
-        <Card className="bg-gradient-to-r from-primary/10 to-primary/5 border-primary">
+        <Card className="border-primary/25 bg-primary/[0.035]">
           <CardContent className="pt-6">
             <div className="space-y-4">
               <h3 className="text-lg font-semibold flex items-center gap-2">

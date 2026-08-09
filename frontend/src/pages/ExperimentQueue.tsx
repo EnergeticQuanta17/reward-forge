@@ -24,8 +24,8 @@ import {
   Search,
   Filter,
   Activity,
-  ArrowLeft,
 } from 'lucide-react';
+import { PageHeader, StatusBadge } from '@/components/studio';
 
 const ExperimentQueue = () => {
   const navigate = useNavigate();
@@ -468,38 +468,24 @@ const ExperimentQueue = () => {
   const completedJobs = filteredJobs.filter(j => j.status === 'completed' || j.status === 'failed');
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-start gap-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="mt-1"
-              onClick={() => navigate('/dashboard')}
-            >
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Dashboard
-            </Button>
-            <div>
-            <h1 className="text-4xl font-bold flex items-center gap-3 text-gradient">
-              <span className="text-green-500">🧪</span>
-              Experiment Queue Manager
-            </h1>
-            <p className="text-muted-foreground mt-2">
-              Manage and monitor your training experiments
-            </p>
-            </div>
-          </div>
-          <Button onClick={() => setIsCreateModalOpen(true)} size="lg">
-            <Plus className="w-5 h-5 mr-2" />
-            New Job
-          </Button>
-        </div>
+    <div className="studio-page">
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow="Run / Scheduler"
+          title="Experiment queue"
+          description="Schedule, reorder, and monitor training runs without losing compute or run context."
+          meta={
+            <>
+              <StatusBadge status={connectionState.isConnected ? "ready" : "offline"} label={connectionState.isConnected ? "Scheduler online" : "Backend offline"} />
+              <StatusBadge status="queued" label={`${queueStats.queuedCount} queued`} />
+              <StatusBadge status={queueStats.runningCount ? "running" : "draft"} label={`${queueStats.runningCount} running`} />
+            </>
+          }
+          actions={<Button onClick={() => setIsCreateModalOpen(true)}><Plus /> New experiment</Button>}
+        />
 
         {/* Action Bar */}
-        <Card>
+        <Card className="overflow-hidden">
           <CardContent className="p-4">
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex gap-2">

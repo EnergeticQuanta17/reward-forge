@@ -7,8 +7,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/hooks/use-toast';
 import PerformanceCharts from '@/components/PerformanceCharts';
 import {
-  Clock, ArrowLeft, FlaskConical, Cpu, CheckCircle, XCircle, Pause, Play, AlertCircle
+  Clock, ArrowLeft, FlaskConical, Cpu, CheckCircle, XCircle, Pause, Play, AlertCircle, Plus
 } from 'lucide-react';
+import { EmptyState, PageHeader } from '@/components/studio';
 
 interface SessionSummary {
   session_id: string;
@@ -86,60 +87,57 @@ const PastExperimentsList: React.FC = () => {
   useEffect(() => { fetchSessions(); }, [fetchSessions]);
 
   if (loading) return (
-    <div className="p-8 max-w-5xl mx-auto space-y-4 min-h-screen bg-white">
+    <div className="studio-page space-y-4">
       <Skeleton className="h-8 w-48" />
       {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-16 w-full" />)}
     </div>
   );
 
   return (
-    <div className="p-8 max-w-5xl mx-auto space-y-6 min-h-screen bg-white text-gray-900">
-      <div className="flex items-center gap-4">
-        <Button variant="ghost" size="sm" onClick={() => navigate('/dashboard')}>
-          <ArrowLeft className="h-4 w-4 mr-2" /> Dashboard
-        </Button>
-        <h1 className="text-2xl font-bold text-gray-900">Past Experiments</h1>
-      </div>
+    <div className="studio-page space-y-6">
+      <PageHeader
+        eyebrow="Analyze / Library"
+        title="Past experiments"
+        description="Review outcomes, recover provenance, and reopen previous reinforcement-learning sessions."
+        meta={<Badge variant="outline" className="font-mono">{sessions.length} recorded sessions</Badge>}
+        actions={<Button onClick={() => navigate('/dashboard')}><Plus /> New experiment</Button>}
+      />
 
       {sessions.length === 0 ? (
-        <Card className="border-gray-200 bg-gray-50">
-          <CardContent className="py-12 text-center text-gray-500">
-            No experiments yet. Start training an agent to see results here.
-          </CardContent>
-        </Card>
+        <EmptyState icon={FlaskConical} title="No experiments yet" description="Train an agent or submit a queued run to build a reproducible experiment history." action={<Button onClick={() => navigate('/dashboard')}>Open Training Studio</Button>} />
       ) : (
         <div className="space-y-3">
           {sessions.map(s => (
             <Card
               key={s.session_id}
-              className="border-gray-200 bg-white hover:border-gray-400 hover:shadow-sm cursor-pointer transition-all"
+              className="cursor-pointer hover:border-primary/25 hover:shadow-md"
               onClick={() => navigate(`/past-experiments/${s.session_id}`)}
             >
               <CardContent className="py-4 flex items-center justify-between">
                 <div className="flex items-center gap-6">
                   <div>
                     <div className="flex items-center gap-2">
-                      <FlaskConical className="h-4 w-4 text-gray-400" />
-                      <span className="font-medium text-gray-900">{s.environment_id}</span>
+                      <FlaskConical className="h-4 w-4 text-primary" />
+                      <span className="font-medium text-foreground">{s.environment_id}</span>
                     </div>
-                    <div className="flex items-center gap-1 text-sm text-gray-500 mt-1">
+                    <div className="mt-1 flex items-center gap-1 font-mono text-xs text-muted-foreground">
                       <Cpu className="h-3 w-3" />
                       {s.algorithm_name}
                     </div>
                   </div>
-                  <div className="text-sm text-gray-400">
+                  <div className="font-mono text-xs text-muted-foreground">
                     {s.created_at ? new Date(s.created_at).toLocaleDateString() : '—'}
                   </div>
                   {statusBadge(s.state || s.status || 'unknown')}
                 </div>
                 <div className="text-right text-sm space-y-1">
                   {s.final_reward != null && (
-                    <div className="text-green-600">Reward: {s.final_reward?.toFixed(2)}</div>
+                    <div className="font-mono text-success">Reward: {s.final_reward?.toFixed(2)}</div>
                   )}
                   {s.final_success_rate != null && (
-                    <div className="text-blue-600">Success: {(s.final_success_rate * 100).toFixed(0)}%</div>
+                    <div className="font-mono text-info">Success: {(s.final_success_rate * 100).toFixed(0)}%</div>
                   )}
-                  <div className="text-gray-400">{formatDuration(s.duration_seconds)}</div>
+                  <div className="font-mono text-muted-foreground">{formatDuration(s.duration_seconds)}</div>
                 </div>
               </CardContent>
             </Card>
@@ -170,18 +168,15 @@ const PastExperimentDetail: React.FC = () => {
   }, [sessionId, toast]);
 
   if (loading) return (
-    <div className="p-8 max-w-6xl mx-auto space-y-4 min-h-screen bg-white">
+    <div className="studio-page space-y-4">
       <Skeleton className="h-8 w-48" />
       <Skeleton className="h-64 w-full" />
     </div>
   );
 
   if (!session) return (
-    <div className="p-8 max-w-6xl mx-auto min-h-screen bg-white">
-      <Button variant="ghost" onClick={() => navigate('/past-experiments')}>
-        <ArrowLeft className="h-4 w-4 mr-2" /> Back
-      </Button>
-      <p className="text-gray-500 mt-4">Session not found.</p>
+    <div className="studio-page">
+      <EmptyState icon={AlertCircle} title="Experiment not found" description="This session may have been removed or is no longer available from the backend." action={<Button onClick={() => navigate('/past-experiments')}><ArrowLeft /> Back to experiments</Button>} />
     </div>
   );
 
@@ -192,79 +187,80 @@ const PastExperimentDetail: React.FC = () => {
   const hasMetrics = snapshot && (snapshot.episode_rewards?.length || snapshot.losses?.length);
 
   return (
-    <div className="p-8 max-w-6xl mx-auto space-y-6 min-h-screen bg-white text-gray-900">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="sm" onClick={() => navigate('/past-experiments')}>
-            <ArrowLeft className="h-4 w-4 mr-2" /> Back
-          </Button>
-          <h1 className="text-2xl font-bold text-gray-900">Experiment Detail</h1>
-        </div>
-        {isInMemory && (
+    <div className="studio-page space-y-6">
+      <PageHeader
+        eyebrow="Analyze / Experiment"
+        title={`${session.environment_id} · ${session.algorithm_name}`}
+        description="Read-only provenance, outcome metrics, and replay tools for this training session."
+        meta={<>{statusBadge(status)}<span className="font-mono text-[0.68rem] text-muted-foreground">{session.session_id}</span></>}
+        actions={<>
+          <Button variant="outline" onClick={() => navigate('/past-experiments')}><ArrowLeft /> All experiments</Button>
+          {isInMemory && (
           <Button variant="outline" onClick={() => navigate(`/explainable-rl?session_id=${session.session_id}&readonly=1`)}>
             Open Explainability (read-only)
           </Button>
-        )}
-      </div>
+          )}
+        </>}
+      />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="border-gray-200 bg-gray-50">
-          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Environment</CardDescription></CardHeader>
-          <CardContent><div className="text-lg font-semibold text-gray-900">{session.environment_id}</div></CardContent>
+        <Card className="bg-muted/20">
+          <CardHeader className="pb-2"><CardDescription>Environment</CardDescription></CardHeader>
+          <CardContent><div className="font-mono text-lg font-semibold">{session.environment_id}</div></CardContent>
         </Card>
-        <Card className="border-gray-200 bg-gray-50">
-          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Algorithm</CardDescription></CardHeader>
-          <CardContent><div className="text-lg font-semibold text-gray-900">{session.algorithm_name}</div></CardContent>
+        <Card className="bg-muted/20">
+          <CardHeader className="pb-2"><CardDescription>Algorithm</CardDescription></CardHeader>
+          <CardContent><div className="font-mono text-lg font-semibold">{session.algorithm_name}</div></CardContent>
         </Card>
-        <Card className="border-gray-200 bg-gray-50">
-          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Status</CardDescription></CardHeader>
+        <Card className="bg-muted/20">
+          <CardHeader className="pb-2"><CardDescription>Status</CardDescription></CardHeader>
           <CardContent>{statusBadge(status)}</CardContent>
         </Card>
-        <Card className="border-gray-200 bg-gray-50">
-          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Duration</CardDescription></CardHeader>
-          <CardContent><div className="text-lg font-semibold text-gray-900">{formatDuration(session.duration_seconds)}</div></CardContent>
+        <Card className="bg-muted/20">
+          <CardHeader className="pb-2"><CardDescription>Duration</CardDescription></CardHeader>
+          <CardContent><div className="font-mono text-lg font-semibold">{formatDuration(session.duration_seconds)}</div></CardContent>
         </Card>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="border-gray-200 bg-gray-50">
-          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Final Reward</CardDescription></CardHeader>
+        <Card className="bg-muted/20">
+          <CardHeader className="pb-2"><CardDescription>Final reward</CardDescription></CardHeader>
           <CardContent>
-            <div className="text-lg font-semibold text-green-600">
+            <div className="font-mono text-lg font-semibold text-success">
               {session.final_reward != null ? session.final_reward.toFixed(2) : '—'}
             </div>
           </CardContent>
         </Card>
-        <Card className="border-gray-200 bg-gray-50">
-          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Success Rate</CardDescription></CardHeader>
+        <Card className="bg-muted/20">
+          <CardHeader className="pb-2"><CardDescription>Success rate</CardDescription></CardHeader>
           <CardContent>
-            <div className="text-lg font-semibold text-blue-600">
+            <div className="font-mono text-lg font-semibold text-info">
               {session.final_success_rate != null ? `${(session.final_success_rate * 100).toFixed(0)}%` : '—'}
             </div>
           </CardContent>
         </Card>
-        <Card className="border-gray-200 bg-gray-50">
-          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Episodes</CardDescription></CardHeader>
-          <CardContent><div className="text-lg font-semibold text-gray-900">{session.episodes_completed ?? '—'}</div></CardContent>
+        <Card className="bg-muted/20">
+          <CardHeader className="pb-2"><CardDescription>Episodes</CardDescription></CardHeader>
+          <CardContent><div className="font-mono text-lg font-semibold">{session.episodes_completed ?? '—'}</div></CardContent>
         </Card>
-        <Card className="border-gray-200 bg-gray-50">
-          <CardHeader className="pb-2"><CardDescription className="text-gray-500">Created</CardDescription></CardHeader>
-          <CardContent><div className="text-sm text-gray-700">{session.created_at ? new Date(session.created_at).toLocaleString() : '—'}</div></CardContent>
+        <Card className="bg-muted/20">
+          <CardHeader className="pb-2"><CardDescription>Created</CardDescription></CardHeader>
+          <CardContent><div className="font-mono text-xs">{session.created_at ? new Date(session.created_at).toLocaleString() : '—'}</div></CardContent>
         </Card>
       </div>
 
       {session.error_message && (
-        <Card className="border-red-200 bg-red-50">
-          <CardHeader className="pb-2"><CardDescription className="text-red-500">Error</CardDescription></CardHeader>
-          <CardContent><p className="text-red-700 text-sm">{session.error_message}</p></CardContent>
+        <Card className="border-destructive/20 bg-destructive/5">
+          <CardHeader className="pb-2"><CardDescription className="text-destructive">Error</CardDescription></CardHeader>
+          <CardContent><p className="text-sm text-destructive">{session.error_message}</p></CardContent>
         </Card>
       )}
 
       {hasMetrics ? (
-        <Card className="border-gray-200 bg-white">
+        <Card>
           <CardHeader>
-            <CardTitle className="text-gray-900">Performance Charts (read-only)</CardTitle>
-            <CardDescription className="text-gray-500">Historical metrics from this training run.</CardDescription>
+            <CardTitle>Performance charts</CardTitle>
+            <CardDescription>Historical metrics from this training run. Read-only.</CardDescription>
           </CardHeader>
           <CardContent>
             <PerformanceCharts
@@ -279,8 +275,8 @@ const PastExperimentDetail: React.FC = () => {
           </CardContent>
         </Card>
       ) : (
-        <Card className="border-gray-200 bg-gray-50">
-          <CardContent className="py-8 text-center text-gray-500">
+        <Card className="bg-muted/20">
+          <CardContent className="py-8 text-center text-muted-foreground">
             No metrics available for this session.
           </CardContent>
         </Card>

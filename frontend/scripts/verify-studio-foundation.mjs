@@ -10,7 +10,7 @@ async function source(relativePath) {
 }
 
 async function verify() {
-  const [css, main, app, navigation, shell, themeProvider, landing, environments, algorithms, rewards, customization, customAlgorithm, dashboard] = await Promise.all([
+  const [css, main, app, navigation, shell, themeProvider, landing, environments, algorithms, rewards, customization, customAlgorithm, dashboard, queue, hpo, history] = await Promise.all([
     source("src/index.css"),
     source("src/main.tsx"),
     source("src/App.tsx"),
@@ -24,6 +24,9 @@ async function verify() {
     source("src/pages/EnvironmentCustomization.tsx"),
     source("src/pages/CustomAlgorithmUpload.tsx"),
     source("src/pages/Dashboard.tsx"),
+    source("src/pages/ExperimentQueue.tsx"),
+    source("src/pages/HyperparameterOptimization.tsx"),
+    source("src/pages/PastExperiments.tsx"),
   ]);
 
   assert.match(css, /--studio-sidebar:/, "studio sidebar token is required");
@@ -64,6 +67,9 @@ async function verify() {
   assert.match(dashboard, /PageHeader/, "training dashboard must use the shared page header");
   assert.match(dashboard, /TrainingControlBar/, "training controls must use the shared control surface");
   assert.match(dashboard, /TrainingWorkspace/, "training dashboard must use the shared workspace layout");
+  assert.match(queue, /PageHeader/, "experiment queue must use the shared page header");
+  assert.match(hpo, /PageHeader/, "hyperparameter search must use the shared page header");
+  assert.match(history, /PageHeader/, "experiment history must use the shared page header");
 }
 
 verify()
