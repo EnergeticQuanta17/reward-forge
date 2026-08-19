@@ -147,9 +147,11 @@ def create_training_stopped(session_id: str, reason: str, episodes_completed: in
         "can_resume": can_resume
     })
 
-def create_demo_frame(session_id: str, frame_data: str, episode: int, 
+def create_demo_frame(session_id: str, frame_data: str, episode: int,
                      step: int, reward: float, total_reward: float,
-                     done: bool = False, extra_data: Dict[str, Any] = None) -> str:
+                     done: bool = False, extra_data: Dict[str, Any] = None,
+                     run_id: str = None, run_index: int = None,
+                     total_runs: int = None) -> str:
     """Create demo frame message for streaming trained agent."""
     data = {
         "session_id": session_id,
@@ -160,11 +162,25 @@ def create_demo_frame(session_id: str, frame_data: str, episode: int,
         "total_reward": total_reward,
         "done": done
     }
-    
+
+    if run_id is not None:
+        data["run_id"] = run_id
+    if run_index is not None:
+        data["run_index"] = run_index
+    if total_runs is not None:
+        data["total_runs"] = total_runs
+
     # Add extra data if provided
     if extra_data:
         data.update(extra_data)
-    
+
+    # A demo run is a fresh environment rollout.  Its terminal length is not
+    # known while it is running, and must never be populated from metadata for
+    # the historical training episode chosen as context.
+    data.pop("total_steps", None)
+    if done:
+        data["total_steps"] = step
+
     # Log demo frame creation with frame data info
     if frame_data is not None:
         frame_size = len(frame_data)
@@ -174,26 +190,31 @@ def create_demo_frame(session_id: str, frame_data: str, episode: int,
         
     return create_websocket_message("demo_frame", data)
 
-def create_demo_started(session_id: str, episodes: int = 10, 
-                       selected_episode: Union[str, int] = 'latest',
-                       selected_episode_reward: float = None,
-                       total_steps: int = None) -> str:
-    """Create demo started message with episode selection info."""
+def create_demo_started(session_id: str, run_id: str, run_index: int,
+                       total_runs: int, selected_episode: Union[str, int] = 'latest',
+                       source_training_episode: int = None,
+                       source_training_episode_reward: float = None) -> str:
+    """Create the single start event for one fresh demo rollout.
+
+    ``source_training_episode`` is provenance only.  It deliberately has no
+    step length because the rollout being streamed has its own live length.
+    """
     data = {
         "session_id": session_id,
-        "episodes": episodes,
-        "total_episodes": episodes,
+        "run_id": run_id,
+        "run_index": run_index,
+        "total_runs": total_runs,
         "selected_episode": selected_episode
     }
-    
-    if selected_episode_reward is not None:
-        data["selected_episode_reward"] = selected_episode_reward
-    if total_steps is not None:
-        data["total_steps"] = total_steps
-    
-    return create_websocket_message("demo_start_success", data)
 
-def create_demo_completed(session_id: str, total_episodes: int, 
+    if source_training_episode is not None:
+        data["source_training_episode"] = source_training_episode
+    if source_training_episode_reward is not None:
+        data["source_training_episode_reward"] = source_training_episode_reward
+
+    return create_websocket_message("demo_started", data)
+
+def create_demo_completed(session_id: str, run_id: str, total_episodes: int,
                          average_reward: float, best_reward: float,
                          episode_rewards: List[float] = None,
                          selected_episode: Union[str, int] = None,
@@ -203,6 +224,7 @@ def create_demo_completed(session_id: str, total_episodes: int,
     """Create demo completed message with enhanced statistics."""
     data = {
         "session_id": session_id,
+        "run_id": run_id,
         "total_episodes": total_episodes,
         "average_reward": average_reward,
         "best_reward": best_reward,

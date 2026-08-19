@@ -109,6 +109,9 @@ const Dashboard = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasInitializedRef = useRef(false);
   const totalStepsRef = useRef(0);
+  // This is updated synchronously while handling demo_started so a first
+  // frame sent in the same WebSocket turn is never mistaken for a stale run.
+  const activeDemoRunIdRef = useRef<string | null>(null);
 
   // Helper function to handle demo frames
   const handleDemoFrame = useCallback((data: any) => {
@@ -317,18 +320,26 @@ const Dashboard = () => {
 
 
       case 'demo_frame':
+        // A cancelled replay can finish after the next replay begins.  Its
+        // frame must not replace the active run's counters or canvas.
+        if (message.data.run_id && message.data.run_id !== activeDemoRunIdRef.current) {
+          break;
+        }
+
         const frameStep = message.data.step || 0;
 
-        // If the frame reports done, lock the total steps to the final step count
-        if (message.data.done) {
-          totalStepsRef.current = frameStep;
+        // The backend only reports a total on the terminal frame of this
+        // fresh rollout.  Historical training metadata is provenance, not a
+        // valid denominator for the live playback timeline.
+        if (typeof message.data.total_steps === 'number' && message.data.total_steps > 0) {
+          totalStepsRef.current = message.data.total_steps;
         }
 
         // Update demo progress
         updateDemoProgress(
           frameStep,
           totalStepsRef.current,
-          message.data.episode || 1
+          message.data.run_index || 1
         );
 
         // Update current reward information from the demo frame
@@ -342,6 +353,7 @@ const Dashboard = () => {
 
         // Set timeout to reset demo state if no frames for 5 seconds
         demoTimeoutRef.current = setTimeout(() => {
+          activeDemoRunIdRef.current = null;
           stopDemo();
         }, 5000); // 5 seconds timeout
 
@@ -352,11 +364,14 @@ const Dashboard = () => {
       case 'demo_started':
       case 'demo_start_success':
         canvasInitializedRef.current = false;
-        totalStepsRef.current = message.data.total_steps || 0;
+        totalStepsRef.current = 0;
+        activeDemoRunIdRef.current = message.data.run_id || null;
         startDemo(
           message.data.selected_episode || 'latest',
-          message.data.total_episodes || message.data.episodes || 0,
-          totalStepsRef.current
+          message.data.total_runs || message.data.total_episodes || message.data.episodes || 0,
+          0,
+          message.data.run_id,
+          message.data.source_training_episode,
         );
         setHasCompletedPlayback(false);
         toast({
@@ -367,7 +382,13 @@ const Dashboard = () => {
         break;
 
       case 'demo_completed':
-        stopDemo();
+        // Do not let a late completion from a cancelled demo stop the newer
+        // active run.
+        if (message.data.run_id && message.data.run_id !== activeDemoRunIdRef.current) {
+          break;
+        }
+        stopDemo(message.data.run_id);
+        activeDemoRunIdRef.current = null;
         setHasCompletedPlayback(true);
 
         // Keep reward display showing final values
@@ -431,6 +452,7 @@ const Dashboard = () => {
         break;
 
       case 'demo_stopped':
+        activeDemoRunIdRef.current = null;
         stopDemo();
         setHasCompletedPlayback(false);
 
@@ -732,7 +754,7 @@ const Dashboard = () => {
     return () => {
       offMessage(handleWebSocketMessage);
     };
-  }, [onMessage, offMessage]);
+  }, [onMessage, offMessage, handleWebSocketMessage]);
 
   // Helper function to check backend connectivity and show error if not connected
   const checkBackendConnection = useCallback(() => {
@@ -771,6 +793,7 @@ const Dashboard = () => {
         clearTimeout(demoTimeoutRef.current);
       }
       // Ensure demo is stopped when leaving the dashboard
+      activeDemoRunIdRef.current = null;
       stopDemo();
     };
   }, [stopDemo]);
@@ -782,6 +805,7 @@ const Dashboard = () => {
     }
 
     // Reset demo state when starting training
+    activeDemoRunIdRef.current = null;
     stopDemo();
     resetMetrics(); // Reset metrics to start fresh count (0/100)
     setCurrentStepReward(0);
@@ -1392,11 +1416,16 @@ const Dashboard = () => {
                 <div className="flex flex-wrap items-center gap-2">
                   {trainingState.demo.isDemoActive ? (
                     <Badge variant="secondary" className="text-xs bg-amber-100/20 text-amber-600 dark:text-amber-400">
-                      Demo Episode {
-                        trainingState.demo.currentEpisode || trainingState.demo.selectedEpisode
+                      Demo run {
+                        trainingState.demo.currentEpisode || 1
                       }/{
                         trainingState.demo.totalEpisodes || '?'
                       }
+                      {trainingState.demo.sourceTrainingEpisode !== undefined && (
+                        <span className="ml-1 normal-case">
+                          · source episode {trainingState.demo.sourceTrainingEpisode}
+                        </span>
+                      )}
                     </Badge>
                   ) : (
                     <Badge variant="outline" className="text-xs">
@@ -1685,6 +1714,7 @@ const Dashboard = () => {
                                 data: { session_id: trainingState.sessionId }
                               };
                               sendMessage(message);
+                              activeDemoRunIdRef.current = null;
                               stopDemo();
                               setHasCompletedPlayback(false);
                             }

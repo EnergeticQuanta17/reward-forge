@@ -1137,6 +1137,7 @@ class RLManager:
             # Create demo control events
             demo_stop_event = threading.Event()
             demo_pause_event = threading.Event()
+            demo_run_id = uuid.uuid4().hex
 
             self.active_demos[session_id] = demo_stop_event
             self.demo_pause_events[session_id] = demo_pause_event
@@ -1170,7 +1171,8 @@ class RLManager:
                 episode_selection,
                 demo_stop_event,      # Pass stop event
                 demo_pause_event,     # Pass pause event
-                self.demo_speed_settings  # Pass speed settings dict
+                self.demo_speed_settings,  # Pass speed settings dict
+                demo_run_id
             )
 
             # Add callback to clean up when demo completes naturally

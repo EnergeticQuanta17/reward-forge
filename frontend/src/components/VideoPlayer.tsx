@@ -313,7 +313,7 @@ const VideoPlayer = ({
               </span>
             </span>
             <span className="text-muted-foreground">
-              Episode {currentEpisode} • Step {totalSteps > 0 ? `${currentStep}/${totalSteps}` : currentStep}
+              Demo run {currentEpisode} • Step {totalSteps > 0 ? `${currentStep}/${totalSteps}` : currentStep}
             </span>
           </div>
           <div className="flex items-center space-x-4">

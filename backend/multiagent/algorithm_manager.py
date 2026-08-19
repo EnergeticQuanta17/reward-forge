@@ -13,6 +13,7 @@ Future: Full MAPPO with centralized critic and parameter sharing.
 """
 
 import logging
+import uuid
 import time
 import threading
 from typing import Any, Callable, Dict, List, Optional, Union
@@ -392,9 +393,12 @@ class MultiAgentAlgorithmManager:
         logger.info(f"Starting multi-agent demo for session {trainer.session_id}")
         env = environment_wrapper.unified_env
         frame_interval = 1.0 / fps
+        run_id = uuid.uuid4().hex
         
         try:
-            websocket_handler(create_demo_started(trainer.session_id, episodes, 'latest'))
+            websocket_handler(create_demo_started(
+                trainer.session_id, run_id, 1, episodes, 'latest'
+            ))
         except Exception as e:
             logger.error(f"Error sending demo start message: {e}")
 
@@ -424,7 +428,8 @@ class MultiAgentAlgorithmManager:
                     
                     frame_message = create_demo_frame(
                         trainer.session_id, frame_data, i + 1, step,
-                        global_reward, episode_reward, done, {}
+                        global_reward, episode_reward, done, {},
+                        run_id=run_id, run_index=i + 1, total_runs=episodes
                     )
                     websocket_handler(frame_message)
                     
@@ -433,6 +438,7 @@ class MultiAgentAlgorithmManager:
                 except Exception as e:
                     logger.warning(f"Could not send demo frame: {e}")
 
-        websocket_handler(create_demo_completed(trainer.session_id, episodes, episode_reward))
+        websocket_handler(create_demo_completed(
+            trainer.session_id, run_id, episodes, episode_reward, episode_reward
+        ))
         return {"status": "completed", "final_reward": episode_reward}
-

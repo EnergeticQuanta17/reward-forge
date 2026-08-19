@@ -38,7 +38,9 @@ export interface TrainingMetrics {
 export interface DemoState {
   isDemoActive: boolean;
   isPaused: boolean;
+  runId: string | null;
   selectedEpisode: number | 'best' | 'latest' | 'random' | 'demo';
+  sourceTrainingEpisode?: number;
   currentEpisode: number;
   currentStep: number;
   totalSteps: number;
@@ -72,10 +74,10 @@ interface TrainingContextType {
   selectEnvironment: (environment: string) => void;
   selectAlgorithm: (algorithm: string) => void;
   setSessionId: (sessionId: string | null) => void;
-  startDemo: (episodeSelection?: number | 'best' | 'latest' | 'random', totalEpisodes?: number, totalSteps?: number) => void;
+  startDemo: (episodeSelection?: number | 'best' | 'latest' | 'random', totalEpisodes?: number, totalSteps?: number, runId?: string, sourceTrainingEpisode?: number) => void;
   pauseDemo: () => void;
   resumeDemo: () => void;
-  stopDemo: () => void;
+  stopDemo: (runId?: string) => void;
   setDemoSpeed: (speed: number) => void;
   updateDemoProgress: (currentStep: number, totalSteps: number, currentEpisode: number) => void;
   setSelectedEpisode: (episode: number | 'best' | 'latest' | 'random' | 'demo') => void;
@@ -110,6 +112,7 @@ const initialMetrics: TrainingMetrics = {
 const initialDemoState: DemoState = {
   isDemoActive: false,
   isPaused: false,
+  runId: null,
   selectedEpisode: 'best',
   currentEpisode: 0,
   currentStep: 0,
@@ -264,14 +267,16 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
     }));
   }, []);
 
-  const startDemo = useCallback((episodeSelection: number | 'best' | 'latest' | 'random' = 'latest', totalEpisodes: number = 0, totalSteps: number = 0) => {
+  const startDemo = useCallback((episodeSelection: number | 'best' | 'latest' | 'random' = 'latest', totalEpisodes: number = 0, totalSteps: number = 0, runId?: string, sourceTrainingEpisode?: number) => {
     setState(prev => ({
       ...prev,
       demo: {
         ...prev.demo,
         isDemoActive: true,
         isPaused: false,
+        runId: runId ?? null,
         selectedEpisode: episodeSelection,
+        sourceTrainingEpisode,
         totalEpisodes,
         totalSteps,
         progress: 0,
@@ -301,18 +306,22 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
     }));
   }, []);
 
-  const stopDemo = useCallback(() => {
-    setState(prev => ({
-      ...prev,
-      demo: {
-        ...prev.demo,
-        isDemoActive: false,
-        isPaused: false,
-        progress: 0,
-        currentStep: 0,
-        isBuffering: false
-      }
-    }));
+  const stopDemo = useCallback((runId?: string) => {
+    setState(prev => {
+      if (runId && prev.demo.runId !== runId) return prev;
+
+      return {
+        ...prev,
+        demo: {
+          ...prev.demo,
+          isDemoActive: false,
+          isPaused: false,
+          progress: 0,
+          currentStep: 0,
+          isBuffering: false
+        }
+      };
+    });
   }, []);
 
   const setDemoSpeed = useCallback((speed: number) => {
@@ -331,9 +340,12 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
       demo: {
         ...prev.demo,
         currentStep,
-        totalSteps,
+        // A denominator is meaningful only for the rollout that produced
+        // this frame.  Refuse an invalid/stale total rather than rendering
+        // impossible counters such as 125/53.
+        totalSteps: totalSteps > 0 && currentStep <= totalSteps ? totalSteps : 0,
         currentEpisode,
-        progress: totalSteps > 0 ? (currentStep / totalSteps) * 100 : 0,
+        progress: totalSteps > 0 && currentStep <= totalSteps ? (currentStep / totalSteps) * 100 : 0,
         isBuffering: false
       }
     }));

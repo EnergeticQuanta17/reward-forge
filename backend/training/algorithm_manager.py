@@ -8,6 +8,7 @@ import json
 import zipfile
 import tempfile
 import glob
+import uuid
 from datetime import datetime
 from typing import Dict, Any, List, Optional, Callable, Union
 from dataclasses import dataclass
@@ -1518,9 +1519,12 @@ class AlgorithmManager:
                 fps: float = 20.0, episode_selection: Union[str, int] = 'latest',
                 stop_event: threading.Event = None,
                 pause_event: threading.Event = None,
-                speed_settings: Dict[str, float] = None) -> Dict[str, Any]:
+                speed_settings: Dict[str, float] = None,
+                run_id: str = None) -> Dict[str, Any]:
         """Run a demo of the trained agent with episode selection support."""
         import time
+
+        run_id = run_id or uuid.uuid4().hex
 
         if session_id not in self.active_models:
             raise ValueError(f"No model found for session {session_id}")
@@ -1583,11 +1587,13 @@ class AlgorithmManager:
             # Send demo started message with episode selection info
             try:
                 start_message = create_demo_started(
-                    session_id,
-                    episodes,
+                    session_id=session_id,
+                    run_id=run_id,
+                    run_index=1,
+                    total_runs=episodes,
                     selected_episode=episode_selection,
-                    selected_episode_reward=selected_episode_info.reward if selected_episode_info else None,
-                    total_steps=selected_episode_info.length if selected_episode_info else None
+                    source_training_episode=selected_episode_info.episode if selected_episode_info else None,
+                    source_training_episode_reward=selected_episode_info.reward if selected_episode_info else None,
                 )
                 websocket_handler(start_message)
             except Exception as e:
@@ -1799,7 +1805,10 @@ class AlgorithmManager:
                             reward=reward,
                             total_reward=episode_reward,
                             done=done,
-                            extra_data=step_info
+                            extra_data=step_info,
+                            run_id=run_id,
+                            run_index=demo_iteration + 1,
+                            total_runs=episodes,
                         )
 
                         websocket_handler(frame_message)
@@ -1874,6 +1883,7 @@ class AlgorithmManager:
 
                 completion_message = create_demo_completed(
                     session_id=session_id,
+                    run_id=run_id,
                     total_episodes=episodes,
                     average_reward=average_reward,
                     best_reward=best_reward,

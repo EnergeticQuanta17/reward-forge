@@ -131,14 +131,17 @@ export interface DemoStartedMessage extends BaseWebSocketMessage {
   type: 'demo_started' | 'demo_start_success';
   data: {
     session_id: string;
+    run_id?: string;
+    run_index?: number;
+    total_runs?: number;
     episodes?: number;
     total_episodes?: number;
-    total_steps?: number;
     fps?: number;
     environment?: string;
     model_path?: string;
     selected_episode?: number | 'best' | 'latest' | 'random';
-    selected_episode_reward?: number;
+    source_training_episode?: number;
+    source_training_episode_reward?: number;
   };
 }
 
@@ -156,6 +159,9 @@ export interface DemoFrameMessage extends BaseWebSocketMessage {
     frame_height?: number;
     done?: boolean;
     total_steps?: number;
+    run_id?: string;
+    run_index?: number;
+    total_runs?: number;
     action?: string;
     observation_shape?: string;
   };
@@ -165,6 +171,7 @@ export interface DemoCompletedMessage extends BaseWebSocketMessage {
   type: 'demo_completed';
   data: {
     session_id: string;
+    run_id?: string;
     total_episodes: number;
     average_reward: number;
     best_reward: number;

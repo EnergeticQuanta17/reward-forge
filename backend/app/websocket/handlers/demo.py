@@ -39,19 +39,11 @@ async def handle_run_demo(connection_id: str, data: Dict[str, Any]):
             episode_selection=episode_selection
         )
 
-        if success:
-            response = create_websocket_message("demo_start_success", {
-                "session_id": session_id,
-                "episodes": episodes,
-                "fps": fps,
-                "episode_selection": episode_selection
-            })
-        else:
+        if not success:
             response = create_websocket_message("error", {
                 "message": "Failed to start demo"
             })
-
-        await state.manager.send_message(connection_id, response)
+            await state.manager.send_message(connection_id, response)
 
     except Exception as e:
         error_response = create_websocket_message("error", {
