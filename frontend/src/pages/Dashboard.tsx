@@ -23,6 +23,14 @@ import {
   type AlgorithmId
 } from "@/utils/algorithmConfig";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Bot,
   Play,
   Pause,
@@ -48,7 +56,9 @@ import {
   Lightbulb,
   ListOrdered,
   Plus,
-  X
+  X,
+  MoreVertical,
+  Trash2
 } from "lucide-react";
 import CreateJobModal from '@/components/CreateJobModal';
 import { CreateJobRequest } from '@/types/job';
@@ -112,6 +122,10 @@ const Dashboard = () => {
   // This is updated synchronously while handling demo_started so a first
   // frame sent in the same WebSocket turn is never mistaken for a stale run.
   const activeDemoRunIdRef = useRef<string | null>(null);
+  const trainingStateRef = useRef(trainingState);
+  useEffect(() => {
+    trainingStateRef.current = trainingState;
+  }, [trainingState]);
 
   // Helper function to handle demo frames
   const handleDemoFrame = useCallback((data: any) => {
@@ -349,13 +363,16 @@ const Dashboard = () => {
         // Reset timeout on each frame
         if (demoTimeoutRef.current) {
           clearTimeout(demoTimeoutRef.current);
+          demoTimeoutRef.current = null;
         }
 
-        // Set timeout to reset demo state if no frames for 5 seconds
-        demoTimeoutRef.current = setTimeout(() => {
-          activeDemoRunIdRef.current = null;
-          stopDemo();
-        }, 5000); // 5 seconds timeout
+        // Set timeout to reset demo state if no frames for 5 seconds (only when not paused)
+        if (!trainingStateRef.current?.demo?.isPaused) {
+          demoTimeoutRef.current = setTimeout(() => {
+            activeDemoRunIdRef.current = null;
+            stopDemo();
+          }, 5000); // 5 seconds timeout
+        }
 
         handleDemoFrame(message.data);
 
@@ -382,6 +399,10 @@ const Dashboard = () => {
         break;
 
       case 'demo_completed':
+        if (demoTimeoutRef.current) {
+          clearTimeout(demoTimeoutRef.current);
+          demoTimeoutRef.current = null;
+        }
         // Do not let a late completion from a cancelled demo stop the newer
         // active run.
         if (message.data.run_id && message.data.run_id !== activeDemoRunIdRef.current) {
@@ -434,6 +455,10 @@ const Dashboard = () => {
         break;
 
       case 'demo_paused':
+        if (demoTimeoutRef.current) {
+          clearTimeout(demoTimeoutRef.current);
+          demoTimeoutRef.current = null;
+        }
         pauseDemo();
         toast({
           title: "Demo Paused",
@@ -452,6 +477,10 @@ const Dashboard = () => {
         break;
 
       case 'demo_stopped':
+        if (demoTimeoutRef.current) {
+          clearTimeout(demoTimeoutRef.current);
+          demoTimeoutRef.current = null;
+        }
         activeDemoRunIdRef.current = null;
         stopDemo();
         setHasCompletedPlayback(false);
@@ -508,6 +537,30 @@ const Dashboard = () => {
           toast({
             title: "Download Error",
             description: "Failed to download model package",
+            variant: "destructive"
+          });
+        }
+        break;
+
+      case 'model_package_loaded':
+        try {
+          // Set environment and algorithm from loaded model
+          if (message.data.environment) {
+            selectEnvironment(message.data.environment);
+          }
+          if (message.data.algorithm) {
+            selectAlgorithm(message.data.algorithm);
+          }
+
+          toast({
+            title: "Model Package Loaded",
+            description: `Successfully loaded ${message.data.model_name || 'model'} for ${message.data.environment || 'environment'}`,
+            variant: "default"
+          });
+        } catch (error) {
+          toast({
+            title: "Model Load Warning",
+            description: "Model loaded but some configuration could not be applied",
             variant: "destructive"
           });
         }
@@ -597,7 +650,6 @@ const Dashboard = () => {
           description: message.data.message || "An error occurred during training",
           variant: "destructive"
         });
-        stopTraining();
         break;
     }
   }, [stopDemo, startDemo, pauseDemo, resumeDemo, setDemoSpeed, updateDemoProgress, setSelectedEpisode, updateMetrics, setSessionId, stopTraining, toast, handleDemoFrame, showOutcomeOnCanvas]); // Empty dependency array for now - will optimize later
@@ -770,21 +822,7 @@ const Dashboard = () => {
     return true;
   }, [connectionState.isConnected, toast]);
 
-  // Simulate training progress when not connected to backend
-  useEffect(() => {
-    if (trainingState.isTraining && !trainingState.isPaused && !connectionState.isConnected) {
-      const interval = setInterval(() => {
-        updateMetrics({
-          episode: trainingState.metrics.episode + 1,
-          reward: trainingState.metrics.reward + Math.random() * 10 - 2,
-          successRate: Math.min(100, trainingState.metrics.successRate + Math.random() * 2),
-          trainingTime: trainingState.metrics.trainingTime + 1
-        });
-      }, 1000);
 
-      return () => clearInterval(interval);
-    }
-  }, [trainingState.isTraining, trainingState.isPaused, connectionState.isConnected, updateMetrics, trainingState.metrics]);
 
   // Cleanup timeout on unmount
   useEffect(() => {
@@ -1339,8 +1377,14 @@ const Dashboard = () => {
                     <Input
                       id="default-episodes"
                       type="number"
-                      value={numEpisodes}
-                      onChange={(e) => setNumEpisodes(parseInt(e.target.value) || 100)}
+                      value={numEpisodes || ''}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value);
+                        setNumEpisodes(isNaN(val) ? 0 : val);
+                      }}
+                      onBlur={() => {
+                        if (!numEpisodes || numEpisodes < 1) setNumEpisodes(100);
+                      }}
                       className="w-32"
                       min="1"
                       max="10000"
@@ -1407,15 +1451,24 @@ const Dashboard = () => {
         <TrainingWorkspace>
           {/* Training Visualization */}
           <Card className="overflow-hidden">
-            <CardHeader>
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <CardTitle className="flex items-center">
-                  <Target className="h-5 w-5 mr-2 text-success" />
-                  Environment viewport
-                </CardTitle>
+            <CardHeader className="pb-3.5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="grid size-8 place-items-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                    <Target className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <CardTitle className="text-base font-semibold">Environment Viewport</CardTitle>
+                    <p className="text-xs text-muted-foreground">
+                      Real-time observation & simulation renderer
+                    </p>
+                  </div>
+                </div>
+
                 <div className="flex flex-wrap items-center gap-2">
                   {trainingState.demo.isDemoActive ? (
-                    <Badge variant="secondary" className="text-xs bg-amber-100/20 text-amber-600 dark:text-amber-400">
+                    <Badge variant="secondary" className="gap-1.5 border-amber-500/20 bg-amber-500/10 text-xs text-amber-600 dark:text-amber-400">
+                      <span className="size-1.5 rounded-full bg-amber-400 animate-pulse" />
                       Demo run {
                         trainingState.demo.currentEpisode || 1
                       }/{
@@ -1441,33 +1494,10 @@ const Dashboard = () => {
                       }
                     </Badge>
                   )}
-                  {/* Save & Upload model moved next to episode info */}
-                  <div className="flex items-center gap-2 lg:ml-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleSaveModel}
-                      disabled={trainingState.metrics.episode === 0}
-                      className="h-8 text-xs"
-                    >
-                      <Download className="h-3 w-3 mr-1" />
-                      Save Model
-                    </Button>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleUploadModel}
-                      className="h-8 text-xs bg-success/10 border-success/20 hover:bg-success/20"
-                    >
-                      <Upload className="h-3 w-3 mr-1" />
-                      Upload Model
-                    </Button>
-                  </div>
                 </div>
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3.5">
               {/* Video Player with Timeline Controls */}
               <VideoPlayer
                 canvasRef={canvasRef}
@@ -1492,263 +1522,237 @@ const Dashboard = () => {
                 videoReplay={trainingState.videoReplay}
               />
 
-              {/* Demo/Training Status Strip */}
-              {(trainingState.demo.isDemoActive || trainingState.isTraining) && (
-                <div className="flex items-center justify-between p-3 bg-muted/30 rounded-lg mb-4">
-                  <div className="flex items-center space-x-4">
-                    {trainingState.demo.isDemoActive ? (
-                      <>
-                        <div className="flex items-center space-x-2">
-                          <Trophy className="h-4 w-4 text-warning" />
-                          <span className="text-sm font-medium">Demo Playing</span>
-                          <Badge variant="outline" className="text-xs">
-                            {typeof trainingState.demo.selectedEpisode === 'string'
-                              ? trainingState.demo.selectedEpisode.charAt(0).toUpperCase() + trainingState.demo.selectedEpisode.slice(1)
-                              : `Episode ${trainingState.demo.selectedEpisode}`
-                            }
-                          </Badge>
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          Speed: {trainingState.demo.speed}x | Step: {trainingState.demo.currentStep} | Reward: {currentStepReward.toFixed(2)} | Total: {currentTotalReward.toFixed(2)}
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="flex items-center space-x-2">
-                          <Bot className="h-4 w-4 text-primary" />
-                          <span className="text-sm font-medium">Training Active</span>
-                          <Badge variant="outline" className="text-xs">
-                            Episode {trainingState.metrics.episode}
-                          </Badge>
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          Reward: {formatReward(trainingState.metrics.reward)} | Time: {formatTime(trainingState.metrics.trainingTime)}
-                        </div>
-                      </>
-                    )}
-                  </div>
-
-                </div>
-              )}
-
-              {/* Compact Control Bar */}
+              {/* Modern Structured Control Deck */}
               <TrainingControlBar>
-                {/* Primary Controls */}
-                <div className="flex items-center space-x-2">
+                {/* Zone 1: Primary Execution Controls */}
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
-                    onClick={trainingState.isTraining ? (trainingState.isPaused ? handleResumeTraining : handlePauseTraining) : handleStartTraining}
-                    variant={trainingState.isTraining ? "default" : "default"}
-                    size="lg"
+                    onClick={
+                      trainingState.isTraining
+                        ? trainingState.isPaused
+                          ? handleResumeTraining
+                          : handlePauseTraining
+                        : handleStartTraining
+                    }
+                    size="default"
+                    className="gap-2 font-medium shadow-sm transition-all"
                     disabled={!trainingState.selectedEnvironment || !trainingState.selectedAlgorithm}
                   >
                     {trainingState.isTraining ? (
-                      trainingState.isPaused ? <Play className="h-5 w-5 mr-2" /> : <Pause className="h-5 w-5 mr-2" />
+                      trainingState.isPaused ? (
+                        <>
+                          <Play className="h-4 w-4 fill-current" />
+                          Resume
+                        </>
+                      ) : (
+                        <>
+                          <Pause className="h-4 w-4" />
+                          Pause
+                        </>
+                      )
                     ) : (
-                      <Play className="h-5 w-5 mr-2" />
+                      <>
+                        <Play className="h-4 w-4 fill-current" />
+                        Start Training
+                      </>
                     )}
-                    {trainingState.isTraining ? (trainingState.isPaused ? "Resume" : "Pause") : "Start Training"}
                   </Button>
 
                   <Button
                     variant="outline"
+                    size="default"
                     onClick={handleResetTraining}
+                    className="gap-1.5"
+                    title="Reset simulation and training metrics"
                   >
-                    <RotateCcw className="h-4 w-4 mr-2" />
+                    <RotateCcw className="h-4 w-4" />
                     Reset
                   </Button>
 
-                  {/* Submit as Job button */}
                   <Button
                     variant="outline"
+                    size="default"
                     onClick={() => setIsCreateJobOpen(true)}
                     disabled={!trainingState.selectedEnvironment || !trainingState.selectedAlgorithm}
+                    className="gap-1.5"
                   >
-                    <Plus className="h-4 w-4 mr-2" />
+                    <Plus className="h-4 w-4" />
                     Submit as Job
                   </Button>
                 </div>
 
-                <div className="h-6 w-px bg-border" />
+                {/* Zone 2: Run Config (Grouped Pill Box) */}
+                <div className="flex items-center gap-3 rounded-lg border border-border/80 bg-background/80 px-3 py-1.5 shadow-sm">
+                  {/* Episodes Input */}
+                  <div className="flex items-center gap-2">
+                    <Label htmlFor="episodes" className="whitespace-nowrap text-xs font-medium text-muted-foreground">
+                      Episodes:
+                    </Label>
+                    <Input
+                      id="episodes"
+                      type="number"
+                      value={numEpisodes || ''}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value);
+                        setNumEpisodes(isNaN(val) ? 0 : val);
+                      }}
+                      onBlur={() => {
+                        if (!numEpisodes || numEpisodes < 1) setNumEpisodes(100);
+                      }}
+                      className="h-7 w-16 border-muted bg-muted/30 text-center font-mono text-xs font-medium focus-visible:ring-1"
+                      min="1"
+                      max="10000"
+                    />
+                  </div>
 
-                {/* Episode Controls */}
-                <div className="flex items-center space-x-2">
-                  <Label htmlFor="episodes" className="text-xs font-medium text-success">Episodes:</Label>
-                  <Input
-                    id="episodes"
-                    type="number"
-                    value={numEpisodes}
-                    onChange={(e) => setNumEpisodes(parseInt(e.target.value) || 100)}
-                    className="w-20 h-8 text-xs"
-                    min="1"
-                    max="10000"
-                  />
+                  <div className="h-4 w-px bg-border" />
+
+                  {/* Success Target Input */}
+                  <div className="flex items-center gap-2">
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Label htmlFor="success-threshold-main" className="cursor-help whitespace-nowrap text-xs font-medium text-muted-foreground">
+                            Success:
+                          </Label>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          <p>Reward threshold to consider episode successful (e.g. 195 for CartPole)</p>
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                    <Input
+                      id="success-threshold-main"
+                      type="number"
+                      value={successThreshold}
+                      onChange={(e) => setSuccessThreshold(Number(e.target.value))}
+                      className="h-7 w-16 border-muted bg-muted/30 text-center font-mono text-xs font-medium focus-visible:ring-1"
+                      min="0"
+                      placeholder="0"
+                    />
+                  </div>
                 </div>
 
-                {/* Success Threshold Control */}
-                <div className="flex items-center space-x-2 ml-2">
-                  <Label htmlFor="success-threshold-main" className="text-xs font-medium text-warning">Success:</Label>
-                  <TooltipProvider>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Input
-                          id="success-threshold-main"
-                          type="number"
-                          value={successThreshold}
-                          onChange={(e) => setSuccessThreshold(Number(e.target.value))}
-                          className="w-20 h-8 text-xs"
-                          min="0"
-                          placeholder="0"
-                        />
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p>Reward threshold for success (e.g. 195 for CartPole)</p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                </div>
-
-                <div className="h-6 w-px bg-border" />
-
-                {/* Replay Controls */}
-                <div className="flex items-center space-x-2">
-                  <Label className="text-xs font-medium text-info">Replay:</Label>
-                  <Select
-                    value={trainingState.demo.selectedEpisode.toString()}
-                    onValueChange={(value) => {
-                      // Update demo state based on selection
-                      if (value === 'best' || value === 'latest' || value === 'random') {
-                        setSelectedEpisode(value);
-                      } else {
-                        // Numeric episode selection
-                        const episodeNumber = parseInt(value);
-                        if (!isNaN(episodeNumber)) {
-                          setSelectedEpisode(episodeNumber);
+                {/* Zone 3: Playback & Diagnostic Tools */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Replay Selector & Action Group */}
+                  <div className="flex items-center gap-1.5 rounded-lg border border-border/80 bg-background/80 p-1 shadow-sm">
+                    <Label className="pl-1 text-xs font-medium text-muted-foreground">Replay:</Label>
+                    <Select
+                      value={trainingState.demo.selectedEpisode.toString()}
+                      onValueChange={(value) => {
+                        if (value === 'best' || value === 'latest' || value === 'random') {
+                          setSelectedEpisode(value);
+                        } else {
+                          const episodeNumber = parseInt(value);
+                          if (!isNaN(episodeNumber)) {
+                            setSelectedEpisode(episodeNumber);
+                          }
                         }
-                      }
-                    }}
-                  >
-                    <SelectTrigger className="w-24 h-8 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="best">Best</SelectItem>
-                      <SelectItem value="latest">Latest</SelectItem>
-                      <SelectItem value="random">Random</SelectItem>
-                      <SelectItem value="demo">Demo</SelectItem>
-                      {trainingState.demo.availableEpisodes.map((episode) => (
-                        <SelectItem key={episode} value={episode.toString()}>
-                          {episode}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                      }}
+                    >
+                      <SelectTrigger className="h-7 w-24 border-0 bg-transparent text-xs font-medium focus:ring-0">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="best">Best</SelectItem>
+                        <SelectItem value="latest">Latest</SelectItem>
+                        <SelectItem value="random">Random</SelectItem>
+                        <SelectItem value="demo">Demo</SelectItem>
+                        {trainingState.demo.availableEpisodes.map((episode) => (
+                          <SelectItem key={episode} value={episode.toString()}>
+                            Episode {episode}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
 
-                  {/* Demo Control Buttons */}
-                  <div className="flex items-center space-x-1">
                     {(trainingState.demo.isDemoActive || hasCompletedPlayback) ? (
-                      <>
+                      <div className="flex items-center gap-1">
                         <Button
-                          variant="outline"
+                          variant="ghost"
                           size="sm"
                           onClick={() => {
-                            if (!checkBackendConnection()) {
-                              return;
-                            }
-
+                            if (!checkBackendConnection()) return;
                             if (trainingState.sessionId) {
-                              // If playback completed, restart the demo
                               if (hasCompletedPlayback && !trainingState.demo.isDemoActive) {
-                                const selectedEpisode = trainingState.demo.selectedEpisode;
-                                const message = {
+                                const selectedEp = trainingState.demo.selectedEpisode;
+                                sendMessage({
                                   type: 'run_demo',
                                   timestamp: new Date().toISOString(),
                                   data: {
                                     session_id: trainingState.sessionId,
                                     episodes: 1,
                                     fps: 10.0 * trainingState.demo.speed,
-                                    episode_selection: selectedEpisode
+                                    episode_selection: selectedEp
                                   }
-                                };
-                                sendMessage(message);
-                                console.log('[Dashboard] Restarting demo replay');
+                                });
                               } else if (trainingState.demo.isPaused) {
-                                // Resume demo
-                                const message = {
+                                sendMessage({
                                   type: 'resume_demo',
                                   timestamp: new Date().toISOString(),
                                   data: { session_id: trainingState.sessionId }
-                                };
-                                sendMessage(message);
+                                });
                                 resumeDemo();
                               } else {
-                                // Pause demo
-                                const message = {
+                                sendMessage({
                                   type: 'pause_demo',
                                   timestamp: new Date().toISOString(),
                                   data: { session_id: trainingState.sessionId }
-                                };
-                                sendMessage(message);
+                                });
                                 pauseDemo();
                               }
                             }
                           }}
-                          className="h-8 text-xs"
-                          aria-label={trainingState.demo.isPaused || hasCompletedPlayback ? "Resume replay" : "Pause replay"}
+                          className="h-7 px-2 text-xs"
                           title={trainingState.demo.isPaused || hasCompletedPlayback ? "Resume replay" : "Pause replay"}
                         >
                           {(trainingState.demo.isPaused || hasCompletedPlayback) ? (
-                            <Play className="h-3 w-3" />
+                            <Play className="h-3.5 w-3.5 fill-current" />
                           ) : (
-                            <Pause className="h-3 w-3" />
+                            <Pause className="h-3.5 w-3.5" />
                           )}
                         </Button>
 
                         <Button
-                          variant="outline"
+                          variant="ghost"
                           size="sm"
                           onClick={() => {
                             if (trainingState.sessionId) {
-                              const message = {
+                              sendMessage({
                                 type: 'stop_demo',
                                 timestamp: new Date().toISOString(),
                                 data: { session_id: trainingState.sessionId }
-                              };
-                              sendMessage(message);
+                              });
                               activeDemoRunIdRef.current = null;
                               stopDemo();
                               setHasCompletedPlayback(false);
                             }
                           }}
-                          className="h-8 text-xs"
-                          aria-label="Stop replay"
+                          className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
                           title="Stop replay"
                         >
-                          <Square className="h-3 w-3" />
+                          <Square className="h-3.5 w-3.5" />
                         </Button>
-                      </>
+                      </div>
                     ) : (
                       <Button
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
                         onClick={() => {
-                          if (!checkBackendConnection()) {
-                            return;
-                          }
-
+                          if (!checkBackendConnection()) return;
                           if (trainingState.sessionId) {
-                            const selectedEpisode = trainingState.demo.selectedEpisode;
-                            const message = {
+                            const selectedEp = trainingState.demo.selectedEpisode;
+                            sendMessage({
                               type: 'run_demo',
                               timestamp: new Date().toISOString(),
                               data: {
                                 session_id: trainingState.sessionId,
                                 episodes: 1,
                                 fps: 10.0 * trainingState.demo.speed,
-                                episode_selection: selectedEpisode
+                                episode_selection: selectedEp
                               }
-                            };
-                            sendMessage(message);
-                            console.log('[Dashboard] Requesting demo replay');
+                            });
                           } else {
                             toast({
                               title: "No Model Available",
@@ -1758,99 +1762,117 @@ const Dashboard = () => {
                           }
                         }}
                         disabled={!trainingState.sessionId}
-                        className="h-8 text-xs bg-warning/10 border-warning/20 hover:bg-warning/20"
+                        className="h-7 px-2.5 text-xs font-medium text-warning hover:bg-warning/10"
                       >
-                        <Trophy className="h-3 w-3 mr-1" />
+                        <Trophy className="mr-1 h-3.5 w-3.5" />
                         Replay
                       </Button>
                     )}
+
+                    {/* Speed dropdown if demo is active */}
+                    {trainingState.demo.isDemoActive && (
+                      <Select
+                        value={trainingState.demo.speed.toString()}
+                        onValueChange={(value) => {
+                          const speed = parseFloat(value);
+                          setDemoSpeed(speed);
+                          if (trainingState.sessionId) {
+                            sendMessage({
+                              type: 'change_demo_speed',
+                              timestamp: new Date().toISOString(),
+                              data: {
+                                session_id: trainingState.sessionId,
+                                speed: speed
+                              }
+                            });
+                          }
+                        }}
+                      >
+                        <SelectTrigger className="h-7 w-16 border-0 bg-transparent text-xs font-medium">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="0.5">0.5x</SelectItem>
+                          <SelectItem value="1">1x</SelectItem>
+                          <SelectItem value="2">2x</SelectItem>
+                          <SelectItem value="4">4x</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
                   </div>
+
+                  {/* Hidden File Input for Model Upload */}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".zip"
+                    onChange={handleFileUpload}
+                    style={{ display: 'none' }}
+                  />
+
+                  {/* Analyze Model Button */}
+                  <Button
+                    variant="outline"
+                    size="default"
+                    onClick={() => {
+                      if (trainingState.sessionId) {
+                        navigate(`/explainable-rl?session_id=${trainingState.sessionId}`);
+                      } else {
+                        toast({
+                          title: "No Model Available",
+                          description: "Please train or upload a model first to analyze it",
+                          variant: "destructive"
+                        });
+                      }
+                    }}
+                    disabled={!trainingState.sessionId}
+                    className="gap-1.5 border-violet-500/30 bg-violet-500/10 text-violet-600 hover:bg-violet-500/20 dark:text-violet-400"
+                  >
+                    <Lightbulb className="h-4 w-4" />
+                    Analyze Model
+                  </Button>
+
+                  {/* Secondary Actions Menu (Save, Upload, Clear Canvas) */}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" size="icon" className="h-9 w-9">
+                        <MoreVertical className="h-4 w-4" />
+                        <span className="sr-only">More options</span>
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-48">
+                      <DropdownMenuLabel>Model & Stage</DropdownMenuLabel>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onClick={handleSaveModel}
+                        disabled={trainingState.metrics.episode === 0}
+                        className="cursor-pointer gap-2"
+                      >
+                        <Download className="h-4 w-4" />
+                        Save Model (.zip)
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={handleUploadModel}
+                        className="cursor-pointer gap-2"
+                      >
+                        <Upload className="h-4 w-4" />
+                        Upload Model (.zip)
+                      </DropdownMenuItem>
+                      {hasCanvasContent && (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onClick={clearCanvas}
+                            className="cursor-pointer gap-2 text-destructive focus:text-destructive"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                            Clear Viewport
+                          </DropdownMenuItem>
+                        </>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
-
-                <div className="h-6 w-px bg-border" />
-
-                {/* Speed Control for Demo */}
-                {trainingState.demo.isDemoActive && (
-                  <div className="flex items-center space-x-2">
-                    <Label className="text-xs font-medium">Speed:</Label>
-                    <Select
-                      value={trainingState.demo.speed.toString()}
-                      onValueChange={(value) => {
-                        const speed = parseFloat(value);
-                        setDemoSpeed(speed);
-                        if (trainingState.sessionId) {
-                          const message = {
-                            type: 'change_demo_speed',
-                            timestamp: new Date().toISOString(),
-                            data: {
-                              session_id: trainingState.sessionId,
-                              speed: speed
-                            }
-                          };
-                          sendMessage(message);
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="w-16 h-8 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="0.5">0.5x</SelectItem>
-                        <SelectItem value="1">1x</SelectItem>
-                        <SelectItem value="2">2x</SelectItem>
-                        <SelectItem value="4">4x</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-
-                <div className="h-6 w-px bg-border" />
-
-                {/* Hidden File Input */}
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".zip"
-                  onChange={handleFileUpload}
-                  style={{ display: 'none' }}
-                />
-
-                {hasCanvasContent && (
-                  <>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={clearCanvas}
-                      className="h-8 text-xs bg-red-100/10 border-red-200/20 hover:bg-red-100/20"
-                    >
-                      <Square className="h-3 w-3 mr-1" />
-                      Clear Video
-                    </Button>
-                    <div className="h-6 w-px bg-border" />
-                  </>
-                )}
-
-                {/* Analyze Model Button */}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    if (trainingState.sessionId) {
-                      navigate(`/explainable-rl?session_id=${trainingState.sessionId}`);
-                    } else {
-                      toast({
-                        title: "No Model Available",
-                        description: "Please train or upload a model first to analyze it",
-                        variant: "destructive"
-                      });
-                    }
-                  }}
-                  disabled={!trainingState.sessionId}
-                  className="h-8 text-xs bg-violet-500/10 border-violet-500/20 hover:bg-violet-500/20"
-                >
-                  <Lightbulb className="h-3 w-3 mr-1" />
-                  Analyze Model
-                </Button>
               </TrainingControlBar>
             </CardContent>
           </Card>
@@ -1992,6 +2014,11 @@ const Dashboard = () => {
       <CreateJobModal
         open={isCreateJobOpen}
         onClose={() => setIsCreateJobOpen(false)}
+        initialValues={{
+          environment: trainingState.selectedEnvironment || 'CartPole-v1',
+          algorithm: (trainingState.selectedAlgorithm || 'PPO') as any,
+          episodes: numEpisodes || 100,
+        }}
         onSubmit={(job) => {
           // If user left name blank, fill a default name
           const prefName = job.name || `${job.environment}-${job.algorithm}-${new Date().toISOString().split('T')[0]}`;

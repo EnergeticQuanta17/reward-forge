@@ -3,7 +3,12 @@ import { cn } from "@/lib/utils";
 
 export function TrainingControlBar({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cn("flex flex-wrap items-center justify-center gap-3 rounded-lg border border-border/70 bg-muted/25 p-3 sm:justify-start", className)}>
+    <div
+      className={cn(
+        "flex flex-wrap items-center justify-between gap-3.5 rounded-xl border border-border/80 bg-card/60 p-3.5 shadow-sm backdrop-blur-sm transition-all",
+        className
+      )}
+    >
       {children}
     </div>
   );

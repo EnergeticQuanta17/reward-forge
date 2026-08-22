@@ -204,14 +204,62 @@ const VideoPlayer = ({
   return (
     <div
       ref={containerRef}
-      className={`relative bg-gradient-to-br from-primary/5 to-success/5 rounded-lg flex flex-col ${
-        isFullscreen ? 'w-screen h-screen' : 'w-full min-h-[300px]'
+      className={`group relative flex flex-col overflow-hidden rounded-xl border border-border/80 bg-zinc-950 text-zinc-100 shadow-xl transition-all duration-200 ${
+        isFullscreen ? 'h-screen w-screen' : 'min-h-[380px] w-full md:min-h-[440px]'
       }`}
       onMouseEnter={() => setIsHovering(true)}
       onMouseLeave={() => setIsHovering(false)}
     >
-      {/* Video Player Container */}
-      <div className="flex-1 flex items-center justify-center relative overflow-hidden">
+      {/* Background dot grid pattern */}
+      <div
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(#3f3f46_1px,transparent_1px)] opacity-20 [background-size:20px_20px]"
+        aria-hidden="true"
+      />
+
+      {/* Floating Top-Left HUD (Env & Algo & Live Status) */}
+      <div className="absolute left-3.5 top-3.5 z-20 flex items-center gap-2 pointer-events-auto">
+        <div className="flex items-center gap-2 rounded-lg border border-zinc-700/60 bg-zinc-900/90 px-3 py-1.5 text-xs font-mono shadow-lg backdrop-blur-md">
+          <span
+            className={`size-2 rounded-full ${
+              isTraining && !isDemoPaused
+                ? 'bg-emerald-400 animate-pulse'
+                : isDemoActive
+                ? 'bg-sky-400 animate-pulse'
+                : 'bg-zinc-500'
+            }`}
+          />
+          <span className="font-semibold text-zinc-200">{selectedEnvironment || 'Environment'}</span>
+          <span className="text-zinc-600">/</span>
+          <span className="text-zinc-400">{selectedAlgorithm || 'Agent'}</span>
+        </div>
+      </div>
+
+      {/* Floating Top-Right HUD (Simulation metrics) */}
+      <div className="absolute right-3.5 top-3.5 z-20 flex items-center gap-2 pointer-events-auto">
+        {isDemoActive ? (
+          <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-zinc-900/90 px-3 py-1.5 text-xs font-mono text-amber-300 shadow-lg backdrop-blur-md">
+            <span className="size-1.5 rounded-full bg-amber-400 animate-pulse" />
+            <span className="font-medium">Demo Run {currentEpisode}</span>
+            <span className="text-zinc-600">|</span>
+            <span className="text-zinc-300">Step {totalSteps > 0 ? `${currentStep}/${totalSteps}` : currentStep}</span>
+          </div>
+        ) : isTraining ? (
+          <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-zinc-900/90 px-3 py-1.5 text-xs font-mono text-emerald-300 shadow-lg backdrop-blur-md">
+            <Bot className="size-3.5 text-emerald-400 animate-pulse" />
+            <span className="font-medium">Live Ep {currentEpisode}</span>
+            <span className="text-zinc-600">|</span>
+            <span>Reward: {formatReward(currentReward)}</span>
+          </div>
+        ) : (
+          <div className="hidden sm:flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1 text-[11px] font-mono text-zinc-400 shadow-md backdrop-blur-md">
+            <span className="size-1.5 rounded-full bg-emerald-500/80" />
+            <span>Viewport Standby</span>
+          </div>
+        )}
+      </div>
+
+      {/* Main Canvas / Video Stage */}
+      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-2">
         {videoReplay && !Array.isArray(videoReplay) && videoReplay.video_path ? (
           <video
             key={videoReplay.video_path}
@@ -219,116 +267,119 @@ const VideoPlayer = ({
             src={backendAsset(`videos/${videoReplay.video_path.replace(/^\.\//, '')}`)}
             controls
             autoPlay
-            className="object-contain"
-            style={isFullscreen ? {
-              width: '100%',
-              height: '100%',
-              objectFit: 'contain'
-            } : {
-              maxWidth: '100%',
-              maxHeight: '60vh',
-              objectFit: 'contain'
-            }}
+            className="z-10 rounded-lg object-contain shadow-2xl"
+            style={
+              isFullscreen
+                ? { width: '100%', height: '100%', objectFit: 'contain' }
+                : { maxWidth: '100%', maxHeight: '58vh', objectFit: 'contain' }
+            }
           />
         ) : (
           <canvas
             ref={canvasRef}
-            className="object-contain"
-            style={isFullscreen ? {
-              width: '100%',
-              height: '100%',
-              objectFit: 'contain'
-            } : {
-              maxWidth: '100%',
-              maxHeight: '60vh',
-              objectFit: 'contain'
-            }}
+            className="z-10 rounded-lg object-contain shadow-2xl"
+            style={
+              isFullscreen
+                ? { width: '100%', height: '100%', objectFit: 'contain' }
+                : { maxWidth: '100%', maxHeight: '58vh', objectFit: 'contain' }
+            }
           />
         )}
 
-        {/* Default state - not training, not demo, no content */}
+        {/* Empty State Overlay */}
         {!isTraining && !isDemoActive && !hasContent && !videoReplay && (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="text-center">
-              <Gamepad2 className="h-16 w-16 text-muted-foreground mx-auto mb-4" />
-              <p className="text-lg font-semibold">Ready to Train</p>
-              <p className="text-sm text-muted-foreground">
-                {selectedEnvironment} • {selectedAlgorithm}
-              </p>
+          <div className="absolute inset-0 z-0 flex flex-col items-center justify-center p-6 select-none pointer-events-none">
+            <div className="relative mb-4 flex items-center justify-center">
+              <div className="absolute -inset-3 rounded-2xl bg-gradient-to-r from-primary/30 via-sky-500/20 to-emerald-500/30 opacity-70 blur-xl" />
+              <div className="relative flex size-16 items-center justify-center rounded-2xl border border-zinc-700/80 bg-zinc-900 shadow-2xl">
+                <Gamepad2 className="size-8 text-primary" />
+              </div>
+            </div>
+            <p className="text-base font-semibold tracking-tight text-zinc-100">Ready to Train</p>
+            <p className="mt-1 text-xs text-zinc-400">
+              {selectedEnvironment} • {selectedAlgorithm}
+            </p>
+            <div className="mt-4 flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/80 px-2.5 py-0.5 text-[11px] font-mono text-zinc-400">
+                <span className="size-1.5 rounded-full bg-emerald-400" />
+                Canvas Ready
+              </span>
+              <span className="inline-flex items-center rounded-full border border-zinc-800 bg-zinc-900/80 px-2.5 py-0.5 text-[11px] font-mono text-zinc-400">
+                60 FPS Engine
+              </span>
             </div>
           </div>
         )}
 
-        {/* Training state - training but not demo and no content */}
+        {/* Training Loading Overlay */}
         {isTraining && !isDemoActive && !hasContent && (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="text-center">
-              <Bot className="h-16 w-16 text-primary mx-auto mb-4 animate-pulse" />
-              <p className="text-lg font-semibold text-primary">Agent Training...</p>
-              <p className="text-sm text-muted-foreground">
-                Current Reward: {formatReward(currentReward)}
-              </p>
+          <div className="absolute inset-0 z-0 flex flex-col items-center justify-center p-6 select-none">
+            <div className="relative mb-4 flex items-center justify-center">
+              <div className="absolute -inset-3 rounded-2xl bg-primary/40 blur-xl animate-pulse" />
+              <div className="relative flex size-16 items-center justify-center rounded-2xl border border-primary/50 bg-zinc-900 shadow-2xl">
+                <Bot className="size-8 text-primary animate-pulse" />
+              </div>
             </div>
+            <p className="text-base font-semibold text-zinc-100">Agent Training in Progress</p>
+            <p className="mt-1 text-xs font-mono text-zinc-400">
+              Live Reward: <span className="font-semibold text-emerald-400">{formatReward(currentReward)}</span>
+            </p>
           </div>
         )}
 
-        
-        {/* Fullscreen Button - Always visible in bottom right */}
+        {/* Fullscreen Button */}
         <div
-          className={`absolute bottom-4 right-4 z-10 transition-opacity duration-200 ${
-            isHovering || isFullscreen ? 'opacity-100' : 'opacity-50'
+          className={`absolute bottom-3.5 right-3.5 z-20 transition-opacity duration-200 ${
+            isHovering || isFullscreen ? 'opacity-100' : 'opacity-60'
           }`}
         >
           <Button
-            variant="outline"
-            size="sm"
+            variant="ghost"
+            size="icon"
             onClick={toggleFullscreen}
-            className="bg-black/70 text-white border-white/20 hover:bg-black/90 hover:text-white"
+            className="size-8 rounded-lg border border-zinc-700/60 bg-zinc-900/90 text-zinc-300 shadow-lg backdrop-blur-md hover:bg-zinc-800 hover:text-white"
             aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
             title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
           >
-            {isFullscreen ? (
-              <Minimize className="h-4 w-4" />
-            ) : (
-              <Maximize className="h-4 w-4" />
-            )}
+            {isFullscreen ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
           </Button>
         </div>
       </div>
 
-      {/* Demo Info Bar - below canvas, non-occluding */}
+      {/* Integrated Demo / Playback Status & Scrubbing Strip */}
       {isDemoActive && (
-        <div className="px-4 py-2 bg-muted/30 border-t border-border flex items-center justify-between text-sm">
-          <div className="flex items-center space-x-4">
-            <span className="flex items-center gap-1">
-              {isBuffering ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : isDemoPaused ? (
-                <Pause className="h-3 w-3" />
-              ) : (
-                <Play className="h-3 w-3" />
-              )}
-              <span className="font-medium">
-                Demo {isDemoPaused ? 'Paused' : isBuffering ? 'Loading...' : 'Playing'}
+        <div className="border-t border-zinc-800 bg-zinc-900/95 px-4 py-2.5 text-xs text-zinc-300 backdrop-blur-md">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center space-x-3">
+              <span className="inline-flex items-center gap-1.5 font-medium text-zinc-200">
+                {isBuffering ? (
+                  <Loader2 className="size-3.5 animate-spin text-primary" />
+                ) : isDemoPaused ? (
+                  <Pause className="size-3.5 text-amber-400" />
+                ) : (
+                  <Play className="size-3.5 text-sky-400 fill-current" />
+                )}
+                <span>Demo {isDemoPaused ? 'Paused' : isBuffering ? 'Loading...' : 'Playing'}</span>
               </span>
-            </span>
-            <span className="text-muted-foreground">
-              Demo run {currentEpisode} • Step {totalSteps > 0 ? `${currentStep}/${totalSteps}` : currentStep}
-            </span>
-          </div>
-          <div className="flex items-center space-x-4">
-            <span>Step: <span className="font-mono text-green-400">{currentStepReward.toFixed(2)}</span></span>
-            <span>Total: <span className="font-mono text-blue-400">{currentTotalReward.toFixed(2)}</span></span>
+              <span className="font-mono text-zinc-400">
+                Demo run {currentEpisode} • Step {totalSteps > 0 ? `${currentStep}/${totalSteps}` : currentStep}
+              </span>
+            </div>
+            <div className="flex items-center space-x-4 font-mono text-xs">
+              <span>Step: <span className="font-semibold text-emerald-400">{currentStepReward.toFixed(2)}</span></span>
+              <span className="text-zinc-600">|</span>
+              <span>Total: <span className="font-semibold text-sky-400">{currentTotalReward.toFixed(2)}</span></span>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Timeline Controls - Show during demo OR after playback completed */}
+      {/* Timeline Controls (Show during demo OR after playback completed) */}
       {(isDemoActive || hasCompletedPlayback) && (
-        <div className="px-4 py-3 bg-muted/30 space-y-2">
+        <div className="border-t border-zinc-800/80 bg-zinc-950/90 px-4 py-3 space-y-2 backdrop-blur-md">
           {/* Timeline Slider */}
           <div className="flex items-center space-x-3">
-            <span className="text-xs text-muted-foreground min-w-[60px]">
+            <span className="min-w-[60px] font-mono text-xs text-zinc-400">
               {totalSteps > 0 ? `${currentStep}/${totalSteps}` : currentStep}
             </span>
             <Slider
@@ -336,32 +387,31 @@ const VideoPlayer = ({
               onValueChange={handleTimelineSeek}
               max={100}
               step={0.1}
-              className="flex-1"
+              className="flex-1 cursor-pointer"
               disabled={!canSeek}
             />
           </div>
 
-          {/* Playback controls */}
-          <div className="flex items-center justify-center space-x-2">
-            {/* Pause/Resume button */}
+          {/* Playback step controls */}
+          <div className="flex items-center justify-center space-x-2 pt-1">
             {onPauseResume && isDemoActive && (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={onPauseResume}
-                className="h-7 text-xs"
+                className="h-7 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white"
                 aria-label={isDemoPaused ? "Resume replay" : "Pause replay"}
                 title={isDemoPaused ? "Resume" : "Pause"}
               >
                 {isDemoPaused ? (
-                  <Play className="h-3 w-3" />
+                  <Play className="size-3.5 mr-1 fill-current" />
                 ) : (
-                  <Pause className="h-3 w-3" />
+                  <Pause className="size-3.5 mr-1" />
                 )}
+                {isDemoPaused ? "Resume" : "Pause"}
               </Button>
             )}
 
-            {/* Step-by-step controls */}
             {canSeek && (
               <>
                 <Button
@@ -369,10 +419,10 @@ const VideoPlayer = ({
                   size="sm"
                   onClick={() => onSeek && onSeek(Math.max(0, currentStep - 10))}
                   disabled={currentStep <= 0}
-                  className="h-7 text-xs"
+                  className="h-7 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white"
                   aria-label="Seek back 10 steps"
                 >
-                  <SkipBack className="h-3 w-3 mr-1" />
+                  <SkipBack className="size-3 mr-1" />
                   -10
                 </Button>
                 <Button
@@ -380,12 +430,12 @@ const VideoPlayer = ({
                   size="sm"
                   onClick={() => onSeek && onSeek(Math.max(0, currentStep - 1))}
                   disabled={currentStep <= 0}
-                  className="h-7 text-xs"
+                  className="h-7 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white"
                   aria-label="Seek back 1 step"
                 >
                   -1
                 </Button>
-                <Badge variant="outline" className="mx-2">
+                <Badge variant="outline" className="mx-2 border-zinc-700 bg-zinc-900 font-mono text-xs text-zinc-200">
                   Step {currentStep}
                 </Badge>
                 <Button
@@ -393,7 +443,7 @@ const VideoPlayer = ({
                   size="sm"
                   onClick={() => onSeek && onSeek(Math.min(totalSteps, currentStep + 1))}
                   disabled={currentStep >= totalSteps}
-                  className="h-7 text-xs"
+                  className="h-7 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white"
                   aria-label="Seek forward 1 step"
                 >
                   +1
@@ -403,11 +453,11 @@ const VideoPlayer = ({
                   size="sm"
                   onClick={() => onSeek && onSeek(Math.min(totalSteps, currentStep + 10))}
                   disabled={currentStep >= totalSteps}
-                  className="h-7 text-xs"
+                  className="h-7 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white"
                   aria-label="Seek forward 10 steps"
                 >
                   +10
-                  <SkipForward className="h-3 w-3 ml-1" />
+                  <SkipForward className="size-3 ml-1" />
                 </Button>
               </>
             )}
@@ -419,3 +469,4 @@ const VideoPlayer = ({
 };
 
 export default VideoPlayer;
+
