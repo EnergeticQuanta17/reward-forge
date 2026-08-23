@@ -375,6 +375,13 @@ class EnvironmentManager:
 
         self.environment_registry = self._build_environment_registry()
 
+        # Register custom plugin environments from disk
+        try:
+            from training.plugin_manager import plugin_manager
+            plugin_manager.load_all_persisted_plugins(self)
+        except Exception as e:
+            logger.warning(f"Could not load custom environment plugins: {e}")
+
     def _register_multi_agent_environments(self):
         """Register multi-agent environments (PettingZoo, etc.) in the global registry."""
         try:
@@ -502,12 +509,11 @@ class EnvironmentManager:
         """Get environment categories with their environments using dynamic configuration."""
         try:
             config_manager = get_config_manager()
-            return config_manager.get_environment_categories()
+            categories = config_manager.get_environment_categories()
         except Exception as e:
             logger.error(f"Failed to get dynamic environment categories: {e}")
             # Fallback to original implementation
             categories = {}
-            
             for env in self.environment_registry:
                 category_id = env["category_id"]
                 if category_id not in categories:
@@ -516,8 +522,20 @@ class EnvironmentManager:
                         "environments": []
                     }
                 categories[category_id]["environments"].append(env)
-            
-            return categories
+
+        # Merge in any dynamically registered custom plugin environments
+        custom_envs = [env for env in self.environment_registry if env.get("category_id") == "custom_plugins"]
+        if custom_envs:
+            if "custom_plugins" not in categories:
+                categories["custom_plugins"] = {
+                    "name": "Custom Plugins",
+                    "environments": []
+                }
+            for ce in custom_envs:
+                if not any(e.get("id") == ce.get("id") for e in categories["custom_plugins"]["environments"]):
+                    categories["custom_plugins"]["environments"].append(ce)
+
+        return categories
     
     def create_environment(self, session_id: str, env_id: str, **kwargs) -> EnvironmentWrapper:
         """

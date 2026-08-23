@@ -139,9 +139,17 @@ class ExplainableAIHandler:
                 trajectory = callback.worst_trajectory
             elif episode_selection == 'latest':
                 trajectory = callback.latest_trajectory
+            elif episode_selection == 'random':
+                import random
+                available_trajs = [t for t in [callback.best_trajectory, callback.worst_trajectory, callback.latest_trajectory] if t and t.get('steps')]
+                trajectory = random.choice(available_trajs) if available_trajs else callback.latest_trajectory
             else:
-                logger.error(f"Invalid episode selection: {episode_selection}. Must be 'best', 'worst', or 'latest'")
-                return None
+                try:
+                    ep_num = int(episode_selection)
+                    trajectory = callback.latest_trajectory or callback.best_trajectory
+                except (ValueError, TypeError):
+                    logger.error(f"Invalid episode selection: {episode_selection}. Must be 'best', 'worst', 'latest', or 'random'")
+                    return None
 
             if not trajectory or not trajectory.get('steps'):
                 # Provide detailed debugging information

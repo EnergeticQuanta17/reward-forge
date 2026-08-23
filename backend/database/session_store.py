@@ -60,6 +60,7 @@ class SessionStore:
                     """
                     CREATE TABLE IF NOT EXISTS sessions (
                         session_id        TEXT PRIMARY KEY,
+                        name              TEXT,
                         environment_id    TEXT,
                         algorithm_name    TEXT,
                         status            TEXT,
@@ -80,6 +81,10 @@ class SessionStore:
                     )
                     """
                 )
+                try:
+                    conn.execute("ALTER TABLE sessions ADD COLUMN name TEXT")
+                except sqlite3.OperationalError:
+                    pass
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_sessions_created_at ON sessions(created_at DESC)"
                 )
@@ -107,6 +112,7 @@ class SessionStore:
     def upsert(
         self,
         session_id: str,
+        name: Optional[str] = None,
         environment_id: Optional[str] = None,
         algorithm_name: Optional[str] = None,
         status: Optional[str] = None,
@@ -131,6 +137,7 @@ class SessionStore:
         """
         fields: Dict[str, Any] = {
             "session_id": session_id,
+            "name": name,
             "environment_id": environment_id,
             "algorithm_name": algorithm_name,
             "status": status,
@@ -173,6 +180,39 @@ class SessionStore:
                 conn.commit()
             except sqlite3.Error as e:
                 logger.error(f"SessionStore upsert failed for {session_id}: {e}")
+            finally:
+                conn.close()
+
+    def update_name(self, session_id: str, name: str) -> bool:
+        """Update session custom name."""
+        with self._lock:
+            conn = self._connect()
+            try:
+                cursor = conn.execute(
+                    "UPDATE sessions SET name = ?, updated_at = ? WHERE session_id = ?",
+                    (name, datetime.utcnow().isoformat(), session_id),
+                )
+                conn.commit()
+                return cursor.rowcount > 0
+            except sqlite3.Error as e:
+                logger.error(f"SessionStore update_name failed for {session_id}: {e}")
+                return False
+            finally:
+                conn.close()
+
+    def delete(self, session_id: str) -> bool:
+        """Delete a session by session_id."""
+        with self._lock:
+            conn = self._connect()
+            try:
+                cursor = conn.execute(
+                    "DELETE FROM sessions WHERE session_id = ?", (session_id,)
+                )
+                conn.commit()
+                return cursor.rowcount > 0
+            except sqlite3.Error as e:
+                logger.error(f"SessionStore delete failed for {session_id}: {e}")
+                return False
             finally:
                 conn.close()
 

@@ -167,6 +167,7 @@ class ComprehensiveTrainingMetrics:
         self.best_reward = float('-inf')
         self.best_episode = 0
         self.cumulative_reward = 0.0
+        self.end_time: Optional[float] = None
         
         # Aggregated statistics for different window sizes
         self.windowed_stats: Dict[int, Dict[str, MovingStatistics]] = {}
@@ -328,7 +329,7 @@ class ComprehensiveTrainingMetrics:
     def export_training_data(self, session_id: str, algorithm: str, environment: str,
                            hyperparameters: Dict[str, Any]) -> Dict[str, Any]:
         """Export comprehensive training data for analysis."""
-        elapsed_time = time.time() - self.start_time
+        elapsed_time = (self.end_time - self.start_time) if self.end_time else (time.time() - self.start_time)
         
         return {
             "metadata": {

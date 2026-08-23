@@ -166,6 +166,15 @@ const ExperimentQueue = () => {
         });
         break;
 
+      case 'all_jobs_cleared':
+        fetchJobs();
+        fetchQueueStats();
+        toast({
+          title: 'All Jobs Cleared',
+          description: `Removed ${message.data.count} job(s).`,
+        });
+        break;
+
       case 'error':
         toast({
           title: 'Error',
@@ -190,22 +199,15 @@ const ExperimentQueue = () => {
         body: JSON.stringify(jobData),
       });
 
-      if (response.ok) {
-        const newJob = await response.json();
-        setJobs(prevJobs => [...prevJobs, newJob]);
-        fetchQueueStats();
-        toast({
-          title: 'Job Created',
-          description: `${newJob.name} has been added to the queue.`,
-        });
-      } else {
-        throw new Error('Failed to create job');
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({ detail: 'Failed to create job' }));
+        throw new Error(err.detail || 'Failed to create job');
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error creating job:', error);
       toast({
         title: 'Error',
-        description: 'Failed to create job',
+        description: error.message || 'Failed to create job',
         variant: 'destructive',
       });
     }
@@ -366,60 +368,78 @@ const ExperimentQueue = () => {
         }
       };
     
-      const handleClearAllJobs = async () => {
-        try {
-          // No bulk "clear all" endpoint exists on the backend;
-          // delete each job individually via DELETE /api/jobs/{id}.
-          const deletePromises = jobs.map(job =>
-            fetch(`${API_BASE}/api/jobs/${job.id}`, { method: 'DELETE' })
-          );
-          await Promise.all(deletePromises);
+  const handleClearAllJobs = async () => {
+    try {
+      const response = await fetch(`${API_BASE}/api/jobs/clear-all`, { method: 'DELETE' });
+      if (response.ok) {
+        const data = await response.json();
+        fetchJobs();
+        fetchQueueStats();
+        toast({
+          title: 'All Jobs Cleared',
+          description: `Removed ${data.count || 0} job(s).`,
+        });
+      } else {
+        throw new Error('Failed to clear all jobs');
+      }
+    } catch (error) {
+      console.error('Error clearing all jobs:', error);
+      toast({
+        title: 'Error',
+        description: 'Failed to clear all jobs',
+        variant: 'destructive',
+      });
+    }
+  };
 
-          fetchJobs();
-          fetchQueueStats();
-          toast({
-            title: 'All Jobs Cleared',
-            description: `Removed ${jobs.length} job(s).`,
-          });
-        } catch (error) {
-          console.error('Error clearing all jobs:', error);
-          toast({
-            title: 'Error',
-            description: 'Failed to clear all jobs',
-            variant: 'destructive',
-          });
-        }
-      };
-    
-    
-      const handleMaxConcurrentChange = async (value: string) => {
-        const maxConcurrent = parseInt(value);
-        try {
-          // Use REST API — the backend has no WebSocket handler for this.
+  const handleStartAll = async () => {
+    const pausedJobs = jobs.filter(j => j.status === 'paused');
+    if (pausedJobs.length === 0) {
+      toast({ title: 'Info', description: 'No paused jobs to start' });
+      return;
+    }
+    await Promise.all(pausedJobs.map(j => handleResumeJob(j.id)));
+    toast({ title: 'Resumed Jobs', description: `Resumed ${pausedJobs.length} job(s).` });
+  };
+
+  const handlePauseAll = async () => {
+    const runningJobs = jobs.filter(j => j.status === 'running');
+    if (runningJobs.length === 0) {
+      toast({ title: 'Info', description: 'No running jobs to pause' });
+      return;
+    }
+    await Promise.all(runningJobs.map(j => handlePauseJob(j.id)));
+    toast({ title: 'Paused Jobs', description: `Paused ${runningJobs.length} job(s).` });
+  };
+
+  const handleMaxConcurrentChange = async (value: string) => {
+    const maxConcurrent = parseInt(value);
+    try {
+      // Use REST API — the backend has no WebSocket handler for this.
       const response = await fetch(`${API_BASE}/api/queue/max-concurrent`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ max_concurrent: maxConcurrent }),
-          });
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ max_concurrent: maxConcurrent }),
+      });
 
-          if (response.ok) {
-            setQueueStats(prev => ({ ...prev, maxConcurrent }));
-            toast({
-              title: 'Max Concurrent Updated',
-              description: `Maximum concurrent jobs set to ${maxConcurrent}`,
-            });
-          } else {
-            throw new Error('Failed to update max concurrent');
-          }
-        } catch (error) {
-          console.error('Error updating max concurrent:', error);
-          toast({
-            title: 'Error',
-            description: 'Failed to update max concurrent jobs',
-            variant: 'destructive',
-          });
-        }
-      };
+      if (response.ok) {
+        setQueueStats(prev => ({ ...prev, maxConcurrent }));
+        toast({
+          title: 'Max Concurrent Updated',
+          description: `Maximum concurrent jobs set to ${maxConcurrent}`,
+        });
+      } else {
+        throw new Error('Failed to update max concurrent');
+      }
+    } catch (error) {
+      console.error('Error updating max concurrent:', error);
+      toast({
+        title: 'Error',
+        description: 'Failed to update max concurrent jobs',
+        variant: 'destructive',
+      });
+    }
+  };
 
   const handleDragEnd = async (event: DragEndEvent) => {
     const { active, over } = event;
@@ -436,7 +456,7 @@ const ExperimentQueue = () => {
       // Send reorder request to backend
       try {
         const jobOrder = newJobs.map(job => job.id);
-      const response = await fetch(`${API_BASE}/api/jobs/reorder`, {
+        const response = await fetch(`${API_BASE}/api/jobs/reorder`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ job_order: jobOrder }),
@@ -490,19 +510,19 @@ const ExperimentQueue = () => {
           <CardContent className="p-4">
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex gap-2">
-                <Button variant="outline" size="sm">
+                <Button variant="outline" size="sm" onClick={handleStartAll}>
                   <Play className="w-4 h-4 mr-2" />
                   Start All
                 </Button>
-                                <Button variant="outline" size="sm">
-                                  <Pause className="w-4 h-4 mr-2" />
-                                  Pause All
-                                </Button>
-                                <Button variant="outline" size="sm" onClick={handleClearAllJobs}>
-                                  <Trash2 className="w-4 h-4 mr-2" />
-                                  Clear All
-                                </Button>
-                              </div>
+                <Button variant="outline" size="sm" onClick={handlePauseAll}>
+                  <Pause className="w-4 h-4 mr-2" />
+                  Pause All
+                </Button>
+                <Button variant="outline" size="sm" onClick={handleClearAllJobs}>
+                  <Trash2 className="w-4 h-4 mr-2" />
+                  Clear All
+                </Button>
+              </div>
 
               <div className="flex items-center gap-2">
                 <span className="text-sm text-muted-foreground">Max Concurrent:</span>

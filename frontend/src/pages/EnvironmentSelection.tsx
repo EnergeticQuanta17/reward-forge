@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTrainingState } from "@/context/TrainingContext";
 import { useToast } from "@/hooks/use-toast";
-import { EmptyState, ExperimentSummary, PageHeader, ResourcePickerShell, StatusBadge } from "@/components/studio";
+import { EmptyState, EnvironmentPluginModal, ExperimentSummary, PageHeader, ResourcePickerShell, StatusBadge } from "@/components/studio";
 import { 
   Gamepad2, 
   Target, 
@@ -19,7 +19,8 @@ import {
   Check,
   X,
   Brain,
-  ExternalLink
+  ExternalLink,
+  Sparkles
 } from "lucide-react";
 
 // Import the compatibility configuration
@@ -67,12 +68,7 @@ const EnvironmentSelection = () => {
   const { state: trainingState, selectEnvironment } = useTrainingState();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
-  const [configData, setConfigData] = useState<typeof compatibilityConfig | null>(null);
-
-  // Load configuration data
-  useEffect(() => {
-    setConfigData(compatibilityConfig);
-  }, []);
+  const [configData, setConfigData] = useState<typeof compatibilityConfig>(compatibilityConfig);
 
   if (!configData) {
     return (
@@ -163,9 +159,18 @@ const EnvironmentSelection = () => {
           description="Select the world, dynamics, and action space your agent will learn to master."
           meta={<StatusBadge status="draft" label={`Selected · ${trainingState.selectedEnvironment}`} />}
           actions={
-            <Button variant="outline" onClick={() => navigate("/environment-customization")}>
-              <Zap /> Customize environment
-            </Button>
+            <div className="flex items-center gap-2">
+              <EnvironmentPluginModal
+                trigger={
+                  <Button className="gap-2 font-semibold shadow-sm">
+                    <Sparkles className="size-4" /> Paste Environment
+                  </Button>
+                }
+              />
+              <Button variant="outline" onClick={() => navigate("/environment-customization")}>
+                <Zap className="size-4" /> Customize environment
+              </Button>
+            </div>
           }
         />
 

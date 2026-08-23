@@ -156,7 +156,7 @@ const getInitialState = (): TrainingState => {
         metrics: initialMetrics, // Always start with fresh metrics
         selectedEnvironment,
         selectedAlgorithm: parsedState.selectedAlgorithm || 'DQN',
-        demo: { ...initialDemoState, ...parsedState.demo, isDemoActive: false }
+        demo: { ...initialDemoState, ...parsedState.demo, isDemoActive: false, availableEpisodes: [], selectedEpisode: 'latest' }
       };
     }
   } catch (error) {
@@ -363,12 +363,29 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   const initializeFromHistory = useCallback((historicalData: any) => {
     const episodeData = historicalData.historicalMetrics?.episode_data || [];
-    const episodeRewards = episodeData.map((d: any) => d.reward);
-    const losses = episodeData.map((d: any) => d.final_loss);
-    const episodeLengths = episodeData.map((d: any) => d.length);
-    const epsilonValues = episodeData.map((d: any) => d.epsilon);
-    const cumulativeRewards = episodeData.map((d: any) => d.cumulativeReward);
-    const movingAverages = episodeData.map((d: any) => d.movingAverage);
+    const episodeRewards = episodeData.map((d: any) => d.reward ?? 0);
+    const losses = episodeData.map((d: any) => d.final_loss ?? 0);
+    const episodeLengths = episodeData.map((d: any) => d.length ?? 0);
+    const epsilonValues = episodeData.map((d: any) => d.epsilon ?? 0);
+
+    let runningSum = 0;
+    const cumulativeRewards = episodeData.map((d: any) => {
+      if (d.cumulativeReward !== undefined && d.cumulativeReward !== null) {
+        return d.cumulativeReward;
+      }
+      runningSum += (d.reward ?? 0);
+      return runningSum;
+    });
+
+    const windowSize = 100;
+    const movingAverages = episodeData.map((d: any, idx: number) => {
+      if (d.movingAverage !== undefined && d.movingAverage !== null) {
+        return d.movingAverage;
+      }
+      const startIdx = Math.max(0, idx - windowSize + 1);
+      const windowRewards = episodeRewards.slice(startIdx, idx + 1);
+      return windowRewards.reduce((a: number, b: number) => a + b, 0) / windowRewards.length;
+    });
 
     setState(prev => ({
       ...prev,

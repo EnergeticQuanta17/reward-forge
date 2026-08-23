@@ -40,10 +40,19 @@ async def handle_start_watching_job(connection_id: str, data: Dict[str, Any]):
         if not job_id:
             raise ValueError("Missing job_id")
 
+        job = state.job_queue_manager.get_job(job_id)
+        if not job:
+            raise ValueError(f"Job {job_id} not found")
+
         state.job_queue_manager.start_watching_job(job_id, connection_id)
 
-        job = state.job_queue_manager.get_job(job_id)
-        if job and job.sessionId:
+        # Send explicit ack
+        await state.manager.send_message(connection_id, create_websocket_message('job_watch_started', {
+            'job_id': job_id,
+            'watching': True
+        }))
+
+        if job.sessionId:
             try:
                 state.rl_manager.get_session_status(job.sessionId)
                 await state.manager.send_message(connection_id, create_websocket_message('training_update', {
@@ -75,8 +84,23 @@ async def handle_stop_watching_job(connection_id: str, data: Dict[str, Any]):
         if not job_id:
             raise ValueError("Missing job_id")
 
+        job = state.job_queue_manager.get_job(job_id)
+        if not job:
+            raise ValueError(f"Job {job_id} not found")
+
         state.job_queue_manager.stop_watching_job(job_id, connection_id)
+
+        # Send explicit ack
+        await state.manager.send_message(connection_id, create_websocket_message('job_watch_stopped', {
+            'job_id': job_id,
+            'watching': False
+        }))
+
         logger.info(f"Connection {connection_id} stopped watching job {job_id}")
 
     except Exception as e:
         logger.error(f"Error stopping watch for job: {e}")
+        error_response = create_websocket_message("error", {
+            "message": f"Failed to stop watching job: {str(e)}"
+        })
+        await state.manager.send_message(connection_id, error_response)

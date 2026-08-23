@@ -1070,6 +1070,7 @@ class AlgorithmManager:
             )
             
             self.session_training_data[session_id] = session_data
+            comprehensive_metrics.end_time = time.time()
             logger.info(f"Stored enhanced training data for session {session_id}: {len(episode_data_list)} episodes")
             
             # Return enhanced metrics

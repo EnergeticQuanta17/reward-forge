@@ -62,7 +62,8 @@ import {
 } from "lucide-react";
 import CreateJobModal from '@/components/CreateJobModal';
 import { CreateJobRequest } from '@/types/job';
-import { PageHeader, StatusBadge, TrainingControlBar, TrainingWorkspace } from "@/components/studio";
+import { PageHeader, StatusBadge, TrainingControlBar, TrainingWorkspace, EnvironmentPluginModal } from "@/components/studio";
+import { Sparkles } from "lucide-react";
 import { API_BASE } from "@/lib/backend";
 
 const Dashboard = () => {
@@ -1426,24 +1427,15 @@ const Dashboard = () => {
               </Tooltip>
             </TooltipProvider>
 
-            {/* Clear Reward Policy Button */}
-            {selectedRewardPolicyId && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setSelectedRewardPolicyId(null);
-                  localStorage.removeItem('selected_reward_policy_id');
-                  toast({
-                    title: "Reward Policy Cleared",
-                    description: "Using default environment rewards",
-                  });
-                }}
-                className="flex items-center space-x-1"
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            )}
+            {/* Environment Plugin Paste Modal */}
+            <EnvironmentPluginModal
+              trigger={
+                <Button variant="outline" size="sm" className="flex items-center space-x-1.5 shadow-sm">
+                  <Sparkles className="h-4 w-4" />
+                  <span>Paste Env</span>
+                </Button>
+              }
+            />
           </div>
         </div>
 

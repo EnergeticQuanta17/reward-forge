@@ -283,7 +283,14 @@ class JobQueueManager:
             return False
 
         # Pause the RLManager session
-        success = self.rl_manager.pause_training(job.sessionId)
+        try:
+            success = self.rl_manager.pause_training(job.sessionId)
+        except ValueError as e:
+            logger.error(f"Cannot pause job {job_id}: {e}")
+            job.status = JobStatus.FAILED
+            job.error = f"Session not found: {e}"
+            self._save_job_to_redis(job)
+            return False
 
         if success:
             job.status = JobStatus.PAUSED
@@ -312,7 +319,14 @@ class JobQueueManager:
             return False
 
         # Resume the RLManager session
-        success = self.rl_manager.resume_training(job.sessionId)
+        try:
+            success = self.rl_manager.resume_training(job.sessionId)
+        except ValueError as e:
+            logger.error(f"Cannot resume job {job_id}: {e}")
+            job.status = JobStatus.FAILED
+            job.error = f"Session not found: {e}"
+            self._save_job_to_redis(job)
+            return False
 
         if success:
             job.status = JobStatus.RUNNING
@@ -571,13 +585,13 @@ class JobQueueManager:
             logger.warning(f"Received update for unknown job {job_id}")
             return
 
-        # Update job progress
+        # Update job progress safely handling null values
         job.update_progress(
-            current_episode=update_data.get('episode', 0),
-            average_reward=update_data.get('average_reward', 0.0),
-            best_reward=update_data.get('best_reward', 0.0),
-            time_elapsed=int(update_data.get('elapsed_time_seconds', 0)),
-            estimated_time_remaining=int(update_data.get('estimated_time_remaining_seconds', 0))
+            current_episode=int(update_data.get('episode', 0) or 0),
+            average_reward=float(update_data.get('average_reward', 0.0) or 0.0),
+            best_reward=float(update_data.get('best_reward', 0.0) or 0.0),
+            time_elapsed=int(update_data.get('elapsed_time_seconds', 0) or 0),
+            estimated_time_remaining=int(update_data.get('estimated_time_remaining_seconds', 0) or 0)
         )
 
         # Throttle updates based on watch status
@@ -901,10 +915,14 @@ class JobQueueManager:
                 self.job_order.append(orphan_id)
             self._save_job_order_to_redis()
 
-            # Load max_concurrent setting
-            max_concurrent = self.redis.get('job_queue:max_concurrent')
-            if max_concurrent:
-                self.max_concurrent = int(max_concurrent)
+            # Reconcile zombie running/paused jobs whose worker/session is gone
+            for job in self.jobs.values():
+                if job.status in [JobStatus.RUNNING, JobStatus.PAUSED]:
+                    logger.warning(f"Job {job.id} was found in {job.status.value} state on startup; reconciling to FAILED.")
+                    job.status = JobStatus.FAILED
+                    job.error = "Interrupted by server restart"
+                    job.completedAt = datetime.utcnow().isoformat()
+                    self._save_job_to_redis(job)
 
             logger.info(f"Loaded {len(self.jobs)} jobs from Redis")
 

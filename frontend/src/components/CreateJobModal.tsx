@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,9 +14,10 @@ interface CreateJobModalProps {
   open: boolean;
   onClose: () => void;
   onSubmit: (job: CreateJobRequest) => void;
+  initialValues?: Partial<CreateJobRequest>;
 }
 
-const CreateJobModal = ({ open, onClose, onSubmit }: CreateJobModalProps) => {
+const CreateJobModal = ({ open, onClose, onSubmit, initialValues }: CreateJobModalProps) => {
   const [formData, setFormData] = useState<CreateJobRequest>({
     name: '',
     environment: 'CartPole-v1',
@@ -33,6 +34,19 @@ const CreateJobModal = ({ open, onClose, onSubmit }: CreateJobModalProps) => {
     autoArchive: false,
   });
 
+  useEffect(() => {
+    if (open && initialValues) {
+      setFormData(prev => ({
+        ...prev,
+        ...initialValues,
+        hyperparameters: {
+          ...prev.hyperparameters,
+          ...(initialValues.hyperparameters || {})
+        }
+      }));
+    }
+  }, [open, initialValues]);
+
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const environments = [
@@ -48,7 +62,11 @@ const CreateJobModal = ({ open, onClose, onSubmit }: CreateJobModalProps) => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSubmit(formData);
+    const submissionData = {
+      ...formData,
+      episodes: formData.episodes > 0 ? formData.episodes : 1000,
+    };
+    onSubmit(submissionData);
     onClose();
     // Reset form
     setFormData({
@@ -138,10 +156,18 @@ const CreateJobModal = ({ open, onClose, onSubmit }: CreateJobModalProps) => {
             <Input
               id="episodes"
               type="number"
-              min={100}
+              min={1}
               max={100000}
-              value={formData.episodes}
-              onChange={(e) => setFormData({ ...formData, episodes: parseInt(e.target.value) })}
+              value={formData.episodes || ''}
+              onChange={(e) => {
+                const val = parseInt(e.target.value);
+                setFormData({ ...formData, episodes: isNaN(val) ? 0 : val });
+              }}
+              onBlur={() => {
+                if (!formData.episodes || formData.episodes < 1) {
+                  setFormData({ ...formData, episodes: 1000 });
+                }
+              }}
               required
             />
           </div>

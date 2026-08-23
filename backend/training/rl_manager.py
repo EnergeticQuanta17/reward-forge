@@ -43,6 +43,7 @@ class TrainingSession:
     total_timesteps: int
     state: TrainingState
     created_at: datetime
+    name: Optional[str] = None
     max_episodes: Optional[int] = None
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
@@ -126,6 +127,35 @@ class RLManager:
                            reward_policy_id: str = None, success_threshold: float = None) -> str:
         """Create a new training session."""
         with self.session_lock:
+            # Validate environment exists
+            config_manager = get_config_manager()
+            env_config = config_manager.get_environment(environment_id)
+            if not env_config:
+                raise ValueError(f"Environment {environment_id} not found")
+
+            # Validate algorithm exists
+            algo_config = config_manager.get_algorithm(algorithm_name)
+            if not algo_config:
+                from training.algorithm_configs import ALGORITHM_CONFIGS
+                if algorithm_name not in ALGORITHM_CONFIGS:
+                    raise ValueError(f"Algorithm {algorithm_name} not found")
+
+            # Validate total_timesteps
+            if not isinstance(total_timesteps, int) or isinstance(total_timesteps, bool) or total_timesteps <= 0:
+                raise ValueError("total_timesteps must be a positive integer")
+
+            # Validate max_episodes
+            if max_episodes is not None:
+                if not isinstance(max_episodes, int) or isinstance(max_episodes, bool) or max_episodes <= 0:
+                    raise ValueError("max_episodes must be a positive integer")
+
+            # Validate success_threshold
+            if success_threshold is not None:
+                try:
+                    success_threshold = float(success_threshold)
+                except (ValueError, TypeError):
+                    raise ValueError("success_threshold must be a valid number")
+
             # Check concurrent session limit
             active_training_sessions = sum(
                 1 for session in self.active_sessions.values()
@@ -134,6 +164,11 @@ class RLManager:
 
             if active_training_sessions >= self.max_concurrent_sessions:
                 raise ValueError(f"Maximum concurrent sessions ({self.max_concurrent_sessions}) reached")
+
+            # Check if explicit session_id already exists to prevent silent overwrite
+            if session_id is not None:
+                if session_id in self.active_sessions:
+                    raise ValueError(f"Session {session_id} already exists")
 
             # Use provided session ID or generate one using frontend format
             if session_id is None:
@@ -374,6 +409,22 @@ class RLManager:
                 # Check if we already have a trained model (for continuing training)
                 existing_model = self.algorithm_manager.get_model(session_id)
                 if existing_model is not None:
+                    model_algo_name = getattr(existing_model, '__class__', None).__name__ if existing_model else None
+                    if model_algo_name != session.algorithm_name:
+                        logger.info(f"[_run_training] Existing model algo ({model_algo_name}) differs from session algo ({session.algorithm_name}); deleting old model")
+                        self.algorithm_manager.delete_model(session_id)
+                        existing_model = None
+                    elif hasattr(existing_model, 'env') and existing_model.env is not None:
+                        try:
+                            current_env_id = getattr(existing_model.env.envs[0].unwrapped.spec, 'id', None)
+                            if current_env_id and current_env_id != session.environment_id:
+                                logger.info(f"[_run_training] Existing model env ({current_env_id}) differs from session env ({session.environment_id}); deleting old model")
+                                self.algorithm_manager.delete_model(session_id)
+                                existing_model = None
+                        except Exception:
+                            pass
+
+                if existing_model is not None:
                     logger.info(f"[_run_training] Continuing training with existing model for session {session_id}")
                     model = existing_model
                 else:
@@ -409,6 +460,12 @@ class RLManager:
                     stop_event=self.training_stop_events.get(session_id),
                     success_threshold=session.success_threshold
                 )
+
+            # Check if training was stopped
+            stop_evt = self.training_stop_events.get(session_id)
+            if (stop_evt and stop_evt.is_set()) or session.state == TrainingState.STOPPED:
+                logger.info(f"Training for session {session_id} was stopped; skipping completion handling.")
+                return
 
             # Training completed successfully
             session.state = TrainingState.COMPLETED
@@ -446,6 +503,11 @@ class RLManager:
             logger.info(f"Training completed for session {session_id}")
             
         except Exception as e:
+            stop_evt = self.training_stop_events.get(session_id)
+            if (stop_evt and stop_evt.is_set()) or session.state == TrainingState.STOPPED:
+                logger.info(f"Training for session {session_id} stopped during execution: {e}")
+                return
+
             logger.error(f"Training failed for session {session_id}: {e}")
             session.state = TrainingState.FAILED
             session.error_message = str(e)
@@ -469,7 +531,9 @@ class RLManager:
         if session.state not in [TrainingState.TRAINING, TrainingState.INITIALIZING, TrainingState.PAUSED]:
             return False
         
-        # Set stop event to signal training loop to stop
+        # Clear pause event to unblock any paused loop and set stop event
+        if session_id in self.training_pause_events:
+            self.training_pause_events[session_id].clear()
         if session_id in self.training_stop_events:
             self.training_stop_events[session_id].set()
         
@@ -564,21 +628,27 @@ class RLManager:
         # Close environment
         self.environment_manager.close_environment(session_id)
         
-        # Remove model from memory (keep in algorithm manager for potential reuse)
-        # self.algorithm_manager.delete_model(session_id)
+        # Clean up model from algorithm manager
+        self.algorithm_manager.delete_model(session_id)
         
         # Unregister WebSocket handler
         self.unregister_websocket_handler(session_id)
     
-    def handle_chart_config_request(self, session_id: str, config_request: Dict[str, Any]) -> bool:
+    def handle_chart_config_request(self, session_id: str, chart_type_or_request: Union[str, Dict[str, Any]] = "rewards", config_params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Handle chart configuration request from frontend."""
         try:
             from utils.serialization import create_chart_config_response
-            
-            chart_type = config_request.get("chart_type", "rewards")
-            window_size = config_request.get("window_size", 100)
-            aggregation = config_request.get("aggregation", "moving_average")
-            update_frequency = config_request.get("update_frequency", "episode")
+
+            if isinstance(chart_type_or_request, dict):
+                chart_type = chart_type_or_request.get("chart_type", "rewards")
+                params = chart_type_or_request.get("config", {})
+            else:
+                chart_type = chart_type_or_request
+                params = config_params or {}
+
+            window_size = params.get("window_size", 100)
+            aggregation = params.get("aggregation", "moving_average")
+            update_frequency = params.get("update_frequency", "episode")
             
             # Create configuration response
             config_response = {
@@ -607,11 +677,11 @@ class RLManager:
                     asyncio.run_coroutine_threadsafe(handler(message), self._main_loop)
             
             logger.info(f"Processed chart config request for session {session_id}: {chart_type}")
-            return True
+            return config_response
             
         except Exception as e:
             logger.error(f"Failed to handle chart config request for session {session_id}: {e}")
-            return False
+            return {}
     
     def export_training_data(self, session_id: str, export_format: str = "json") -> Dict[str, Any]:
         """Export comprehensive training data for a session."""
@@ -720,16 +790,16 @@ class RLManager:
             "max_episodes": session.max_episodes,
             "current_timestep": session.current_timestep,
             "state": session.state.value,
+            "name": getattr(session, "name", None),
             "created_at": session.created_at.isoformat(),
             "started_at": session.started_at.isoformat() if session.started_at else None,
-            "completed_at": session.completed_at.isoformat() if session.completed_at else None,
             "completed_at": session.completed_at.isoformat() if session.completed_at else None,
             "error_message": session.error_message,
             "success_threshold": session.success_threshold
         }
         
         # Add progress percentage
-        if session.total_timesteps > 0:
+        if isinstance(session.total_timesteps, (int, float)) and session.total_timesteps > 0:
             status["progress_percent"] = min(100, (session.current_timestep / session.total_timesteps) * 100)
         else:
             status["progress_percent"] = 0
@@ -772,27 +842,55 @@ class RLManager:
             logger.warning(f"Failed to merge persisted sessions: {e}")
 
         return active_list
+
+    def rename_session(self, session_id: str, name: str) -> bool:
+        """Rename an active or persisted training session."""
+        success = False
+        if session_id in self.active_sessions:
+            self.active_sessions[session_id].name = name
+            success = True
+        try:
+            from app import state as app_state
+            if app_state.session_store:
+                db_success = app_state.session_store.update_name(session_id, name)
+                success = success or db_success
+        except Exception as e:
+            logger.warning(f"Failed to update session name in store: {e}")
+        return success
     
     def delete_session(self, session_id: str) -> bool:
-        """Delete a training session."""
-        if session_id not in self.active_sessions:
-            return False
+        """Delete a training session (active in-memory and persisted)."""
+        deleted = False
+        if session_id in self.active_sessions:
+            session = self.active_sessions[session_id]
+            # Stop training if still running or paused
+            if session.state in [TrainingState.TRAINING, TrainingState.INITIALIZING, TrainingState.PAUSED]:
+                try:
+                    self.stop_training(session_id)
+                except Exception as e:
+                    logger.warning(f"Error stopping session before delete: {e}")
+            
+            # Clean up and remove session
+            self._cleanup_session(session_id)
+            del self.active_sessions[session_id]
+            
+            # Remove session ID from Redis
+            try:
+                redis_manager.remove_session_id(session_id)
+            except Exception as e:
+                logger.warning(f"Failed to remove session {session_id} from redis: {e}")
+            deleted = True
+
+        try:
+            from app import state as app_state
+            if app_state.session_store:
+                db_deleted = app_state.session_store.delete(session_id)
+                deleted = deleted or db_deleted
+        except Exception as e:
+            logger.warning(f"Failed to delete session from store: {e}")
         
-        session = self.active_sessions[session_id]
-        
-        # Stop training if still running
-        if session.state in [TrainingState.TRAINING, TrainingState.INITIALIZING]:
-            self.stop_training(session_id)
-        
-        # Clean up and remove session
-        self._cleanup_session(session_id)
-        del self.active_sessions[session_id]
-        
-        # Remove session ID from Redis
-        redis_manager.remove_session_id(session_id)
-        
-        logger.info(f"Deleted session {session_id}")
-        return True
+        logger.info(f"Deleted session {session_id} (success={deleted})")
+        return deleted
 
     def get_session_summary(self, session_id: str) -> Optional[Dict[str, Any]]:
         """Return a session summary (active in-memory or persisted)."""
@@ -814,6 +912,7 @@ class RLManager:
         """Convert a SessionStore row to the public session-summary shape."""
         return {
             "session_id": row["session_id"],
+            "name": row.get("name"),
             "environment_id": row.get("environment_id", ""),
             "algorithm_name": row.get("algorithm_name", ""),
             "hyperparameters": row.get("hyperparameters") or {},
@@ -843,7 +942,7 @@ class RLManager:
         return self._summary_from_persisted_row(row) if row else None
 
     def evict_old_terminal_sessions(self, max_age_hours: float = None) -> int:
-        """Remove terminal sessions older than *max_age_hours* from active_sessions."""
+        """Remove terminal and stale IDLE sessions older than *max_age_hours* from active_sessions."""
         if max_age_hours is None:
             max_age_hours = SESSION_GC_MAX_AGE_HOURS
         now = datetime.utcnow()
@@ -858,6 +957,13 @@ class RLManager:
                         self._cleanup_session(sid)
                         del self.active_sessions[sid]
                         logger.info(f"Evicted terminal session {sid} (age: {age})")
+                        evicted += 1
+                elif session.state == TrainingState.IDLE and session.created_at:
+                    age = now - session.created_at
+                    if age.total_seconds() > max_age_hours * 3600:
+                        self._cleanup_session(sid)
+                        del self.active_sessions[sid]
+                        logger.info(f"Evicted stale IDLE session {sid} (age: {age})")
                         evicted += 1
         return evicted
 
@@ -957,9 +1063,14 @@ class RLManager:
                 # ``final_reward`` is the final completed episode, matching
                 # the value emitted by train_algorithm.
                 final_reward = rewards[-1]
-                final_success_rate = (
-                    sum(1 for reward in rewards if reward > 0) / len(rewards)
-                )
+                if session.success_threshold is not None:
+                    final_success_rate = sum(1 for reward in rewards if reward >= session.success_threshold) / len(rewards)
+                elif final_metrics and "success_rate" in final_metrics:
+                    final_success_rate = final_metrics["success_rate"]
+                else:
+                    final_success_rate = (
+                        sum(1 for reward in rewards if reward > 0) / len(rewards)
+                    )
 
             app_state.session_store.update_terminal(
                 session_id=session_id,

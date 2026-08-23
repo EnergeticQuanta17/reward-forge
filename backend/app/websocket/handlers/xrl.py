@@ -70,11 +70,16 @@ async def handle_explain_action(connection_id: str, data: Dict[str, Any]):
             session_id, observation, action
         )
 
-        response = create_websocket_message("explainable_action_explanation", {
-            "session_id": session_id,
-            "explanation": explanation,
-            "observation": state.explainable_ai_handler._format_observation(observation)
-        })
+        if not explanation:
+            response = create_websocket_message("error", {
+                "message": "Could not generate explanation for the given observation and action."
+            })
+        else:
+            response = create_websocket_message("explainable_action_explanation", {
+                "session_id": session_id,
+                "explanation": explanation,
+                "observation": state.explainable_ai_handler._format_observation(observation)
+            })
 
         await state.manager.send_message(connection_id, response)
 

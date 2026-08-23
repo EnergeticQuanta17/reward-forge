@@ -67,17 +67,33 @@ async def handle_create_session(connection_id: str, data: Dict[str, Any]):
             if field not in data:
                 raise ValueError(f"Missing required field: {field}")
 
+        # Validate total_timesteps is a positive integer
+        try:
+            total_timesteps = int(data["total_timesteps"])
+            if total_timesteps <= 0 or isinstance(data["total_timesteps"], bool):
+                raise ValueError("total_timesteps must be a positive integer")
+        except (ValueError, TypeError):
+            raise ValueError("total_timesteps must be a positive integer")
+
         frontend_session_id = data.get("session_id")
 
         # Respect an explicit episodes value (including 0) rather than the
         # falsy-`or` shortcut that silently swapped 0 for max_episodes.
         _ep = data.get("episodes")
         _max_ep = _ep if _ep is not None else data.get("max_episodes")
+        if _max_ep is not None:
+            try:
+                _max_ep = int(_max_ep)
+                if _max_ep <= 0 or isinstance(_ep if _ep is not None else data.get("max_episodes"), bool):
+                    raise ValueError("max_episodes must be a positive integer")
+            except (ValueError, TypeError):
+                raise ValueError("max_episodes must be a positive integer")
+
         session_id = await state.rl_manager.create_session(
             environment_id=data["environment_id"],
             algorithm_name=data["algorithm_name"],
             hyperparameters=data.get("hyperparameters") or {},
-            total_timesteps=data["total_timesteps"],
+            total_timesteps=total_timesteps,
             max_episodes=_max_ep,
             session_id=frontend_session_id
         )

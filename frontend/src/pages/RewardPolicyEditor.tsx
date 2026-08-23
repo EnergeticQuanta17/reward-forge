@@ -320,12 +320,10 @@ const RewardPolicyEditor = () => {
         break;
 
       case "error":
-        if (message.data?.message?.includes("reward") ||
-            message.data?.message?.includes("policy")) {
-          toast.error(data.message || "An error occurred");
-          setSaving(false);
-          setIsTesting(false);
-        }
+        toast.error(data.message || "An error occurred");
+        setLoading(false);
+        setSaving(false);
+        setIsTesting(false);
         break;
     }
   }, [environmentId, sendMessage]);

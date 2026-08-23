@@ -26,6 +26,20 @@ async def handle_run_demo(connection_id: str, data: Dict[str, Any]):
         if not session_id:
             raise ValueError("Missing session_id")
 
+        try:
+            episodes = int(episodes)
+            if episodes <= 0 or isinstance(data.get("episodes"), bool):
+                raise ValueError("episodes must be a positive integer")
+        except (ValueError, TypeError):
+            raise ValueError("episodes must be a positive integer")
+
+        try:
+            fps = float(fps)
+            if fps <= 0 or fps > 60:
+                raise ValueError("fps must be between 1 and 60")
+        except (ValueError, TypeError):
+            raise ValueError("fps must be between 1 and 60")
+
         handle_received_session_id(session_id)
 
         async def demo_websocket_handler(message: str):

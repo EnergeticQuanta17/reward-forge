@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react';
 import { Job } from '@/types/job';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
@@ -16,13 +17,30 @@ interface JobDetailsPanelProps {
 }
 
 const JobDetailsPanel = ({ job, open, onClose, onDelete, onClone }: JobDetailsPanelProps) => {
+  const [historyData, setHistoryData] = useState<{ episode: number; reward: number }[]>([]);
+
+  useEffect(() => {
+    if (job?.id && open) {
+      const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+      fetch(`${apiBase}/api/jobs/${job.id}/history`)
+        .then(res => res.ok ? res.json() : null)
+        .then(data => {
+          if (data?.historicalMetrics?.episode_data) {
+            setHistoryData(data.historicalMetrics.episode_data.map((d: any) => ({
+              episode: d.episode,
+              reward: d.reward,
+            })));
+          } else {
+            setHistoryData([]);
+          }
+        })
+        .catch(() => setHistoryData([]));
+    }
+  }, [job?.id, open]);
+
   if (!job) return null;
 
-  // Mock chart data - in real app, this would come from API
-  const chartData = Array.from({ length: Math.min(job.currentEpisode, 100) }, (_, i) => ({
-    episode: i + 1,
-    reward: Math.random() * 500 - 100 + (i * 2),
-  }));
+  const chartData = historyData.length > 0 ? historyData : [];
 
   const formatTime = (seconds: number) => {
     const hours = Math.floor(seconds / 3600);
@@ -41,6 +59,19 @@ const JobDetailsPanel = ({ job, open, onClose, onDelete, onClone }: JobDetailsPa
     };
     const { variant, label } = variants[job.status];
     return <Badge variant={variant}>{label}</Badge>;
+  };
+
+  const handleDownloadLogs = () => {
+    const logContent = job.logs && job.logs.length > 0
+      ? job.logs.join('\n')
+      : `Experiment: ${job.name}\nID: ${job.id}\nEnvironment: ${job.environment}\nAlgorithm: ${job.algorithm}\nStatus: ${job.status}\n\nNo log entries recorded.`;
+    const blob = new Blob([logContent], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${job.name.replace(/\s+/g, '_')}_logs.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -76,7 +107,7 @@ const JobDetailsPanel = ({ job, open, onClose, onDelete, onClone }: JobDetailsPa
                       {job.currentEpisode} / {job.episodes}
                     </div>
                     <p className="text-xs text-muted-foreground mt-1">
-                      {((job.currentEpisode / job.episodes) * 100).toFixed(1)}% complete
+                      {job.episodes > 0 ? ((job.currentEpisode / job.episodes) * 100).toFixed(1) : 0}% complete
                     </p>
                   </CardContent>
                 </Card>
@@ -141,26 +172,32 @@ const JobDetailsPanel = ({ job, open, onClose, onDelete, onClone }: JobDetailsPa
                   <CardTitle>Training Progress</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <ResponsiveContainer width="100%" height={250}>
-                    <LineChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" />
-                      <XAxis 
-                        dataKey="episode" 
-                        label={{ value: 'Episode', position: 'insideBottom', offset: -5 }}
-                      />
-                      <YAxis 
-                        label={{ value: 'Reward', angle: -90, position: 'insideLeft' }}
-                      />
-                      <Tooltip />
-                      <Line 
-                        type="monotone" 
-                        dataKey="reward" 
-                        stroke="hsl(var(--primary))" 
-                        strokeWidth={2}
-                        dot={false}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
+                  {chartData.length > 0 ? (
+                    <ResponsiveContainer width="100%" height={250}>
+                      <LineChart data={chartData}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis 
+                          dataKey="episode" 
+                          label={{ value: 'Episode', position: 'insideBottom', offset: -5 }}
+                        />
+                        <YAxis 
+                          label={{ value: 'Reward', angle: -90, position: 'insideLeft' }}
+                        />
+                        <Tooltip />
+                        <Line 
+                          type="monotone" 
+                          dataKey="reward" 
+                          stroke="hsl(var(--primary))" 
+                          strokeWidth={2}
+                          dot={false}
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <div className="h-48 flex items-center justify-center text-sm text-muted-foreground">
+                      No episode metrics recorded yet
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
@@ -179,12 +216,9 @@ const JobDetailsPanel = ({ job, open, onClose, onDelete, onClone }: JobDetailsPa
                           </div>
                         ))
                       ) : (
-                        <>
-                          <div className="text-muted-foreground">[{new Date().toISOString()}] Training started...</div>
-                          <div className="text-muted-foreground">[{new Date().toISOString()}] Initializing {job.algorithm} algorithm</div>
-                          <div className="text-muted-foreground">[{new Date().toISOString()}] Loading {job.environment} environment</div>
-                          <div className="text-success">[{new Date().toISOString()}] Episode {job.currentEpisode} completed</div>
-                        </>
+                        <div className="text-muted-foreground italic">
+                          No logs recorded for this experiment.
+                        </div>
                       )}
                     </div>
                   </ScrollArea>
@@ -215,13 +249,9 @@ const JobDetailsPanel = ({ job, open, onClose, onDelete, onClone }: JobDetailsPa
           {/* Footer Actions */}
           <div className="p-6 border-t bg-muted/30">
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" className="flex-1">
+              <Button variant="outline" size="sm" className="flex-1" onClick={handleDownloadLogs}>
                 <Download className="w-4 h-4 mr-2" />
                 Logs
-              </Button>
-              <Button variant="outline" size="sm" className="flex-1">
-                <Download className="w-4 h-4 mr-2" />
-                Model
               </Button>
               <Button 
                 variant="outline" 

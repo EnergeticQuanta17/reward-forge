@@ -11,7 +11,10 @@ backend_port="${BACKEND_PORT:-8000}"
 backend_pid=""
 
 cleanup() {
-  if [ -n "$backend_pid" ] && kill -0 "$backend_pid" 2>/dev/null; then kill "$backend_pid" 2>/dev/null || true; fi
+  if [ -n "$backend_pid" ]; then
+    pkill -P "$backend_pid" 2>/dev/null || true
+    kill -9 "$backend_pid" 2>/dev/null || true
+  fi
 }
 trap cleanup EXIT INT TERM
 
@@ -44,9 +47,18 @@ if ! "$backend_python" -c "import fastapi, redis, rq" >/dev/null 2>&1; then
   "$backend_python" -m pip install -r "$repo_root/backend/requirements.txt"
 fi
 
-echo "Starting the RL backend directly (skipping the missing test_setup.py check)..."
+for port in "$backend_port" "$frontend_port"; do
+  existing_pids="$(lsof -ti :"$port" 2>/dev/null || true)"
+  if [ -n "$existing_pids" ]; then
+    echo "Freeing port $port (terminating PID(s): $existing_pids)..."
+    kill -9 $existing_pids 2>/dev/null || true
+    sleep 0.5
+  fi
+done
+
+echo "Starting the RL backend..."
 (cd "$repo_root/backend" && WEBSOCKET_HOST=0.0.0.0 WEBSOCKET_PORT="$backend_port" \
-  ALLOWED_ORIGINS_EXTRA="http://${lan_ip}:${frontend_port}" "$backend_python" main.py) &
+  ALLOWED_ORIGINS_EXTRA="http://${lan_ip}:${frontend_port},http://${lan_ip}:8081" "$backend_python" main.py) &
 backend_pid=$!
 
 echo "RL Studio: http://localhost:${frontend_port}"

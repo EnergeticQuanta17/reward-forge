@@ -32,16 +32,22 @@ async def handle_save_reward_policy(connection_id: str, data: Dict[str, Any]):
         config_manager = get_config_manager()
         env_config = config_manager.get_environment(policy.environment_id)
 
-        if env_config:
-            policy_manager = get_reward_policy_manager()
-            validation = policy_manager.validate_policy(policy, env_config)
+        if not env_config:
+            response = create_websocket_message("error", {
+                "message": f"Environment '{policy.environment_id}' not found"
+            })
+            await state.manager.send_message(connection_id, response)
+            return
 
-            if not validation["valid"]:
-                response = create_websocket_message("reward_policy_validation_error", {
-                    "errors": validation["errors"]
-                })
-                await state.manager.send_message(connection_id, response)
-                return
+        policy_manager = get_reward_policy_manager()
+        validation = policy_manager.validate_policy(policy, env_config)
+
+        if not validation["valid"]:
+            response = create_websocket_message("reward_policy_validation_error", {
+                "errors": validation["errors"]
+            })
+            await state.manager.send_message(connection_id, response)
+            return
 
         policy_manager = get_reward_policy_manager()
         success = policy_manager.save_policy(policy)

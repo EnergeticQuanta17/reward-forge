@@ -17,12 +17,41 @@ router = APIRouter()
 async def create_job(request: dict):
     """Create a new training job and add to queue."""
     try:
+        if not isinstance(request, dict):
+            raise HTTPException(status_code=400, detail="Request body must be a JSON object")
+
+        required_fields = ["name", "environment", "algorithm", "episodes"]
+        for field in required_fields:
+            if field not in request or request[field] is None:
+                raise HTTPException(status_code=400, detail=f"Missing required field: {field}")
+
+        # Validate episodes
+        try:
+            episodes = int(request["episodes"])
+            if episodes <= 0 or isinstance(request["episodes"], bool):
+                raise HTTPException(status_code=400, detail="episodes must be a positive integer")
+            request["episodes"] = episodes
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=400, detail="episodes must be a valid integer")
+
+        # Validate priority if specified
+        if "priority" in request and request["priority"]:
+            from jobs.models import JobPriority
+            try:
+                JobPriority(request["priority"])
+            except ValueError:
+                raise HTTPException(status_code=400, detail=f"'{request['priority']}' is not a valid JobPriority")
+
         job_request = CreateJobRequest(**request)
         job = state.job_queue_manager.create_job(job_request)
 
         await broadcast_job_message(create_websocket_message('job_created', job.to_dict()))
 
         return JSONResponse(content=job.to_dict())
+    except HTTPException:
+        raise
+    except (TypeError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(f"Error creating job: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -32,13 +61,20 @@ async def create_job(request: dict):
 async def list_jobs(status: str = None):
     """List all jobs, optionally filtered by status."""
     try:
-        status_filter = JobStatus(status) if status else None
+        status_filter = None
+        if status:
+            try:
+                status_filter = JobStatus(status)
+            except ValueError:
+                raise HTTPException(status_code=400, detail=f"'{status}' is not a valid JobStatus")
         jobs = state.job_queue_manager.list_jobs(status_filter=status_filter)
 
         return JSONResponse(content={
             "jobs": [job.to_dict() for job in jobs],
             "total": len(jobs)
         })
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error listing jobs: {e}")
         raise HTTPException(status_code=500, detail=str(e))

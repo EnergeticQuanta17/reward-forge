@@ -18,8 +18,14 @@ export function StudioTopbar() {
       <SidebarTrigger className="size-8" />
       <Separator orientation="vertical" className="mx-1 h-4" />
       <div className="flex min-w-0 items-center gap-2">
-        <Home className="hidden size-3.5 text-muted-foreground sm:block" />
-        <span className="hidden text-xs text-muted-foreground sm:inline">Workspace</span>
+        <Link
+          to="/overview"
+          className="hidden items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground sm:flex"
+          title="Back to Workspace Overview"
+        >
+          <Home className="size-3.5" />
+          <span>Workspace</span>
+        </Link>
         <span className="hidden text-muted-foreground/50 sm:inline">/</span>
         <span className="truncate text-sm font-medium">{current?.label ?? "RL Studio"}</span>
       </div>

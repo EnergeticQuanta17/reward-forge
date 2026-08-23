@@ -256,8 +256,6 @@ const ExplainableRL: React.FC = () => {
             environment: status.environment_id || 'Unknown'
           });
           setHasError(false);
-          // Now fetch episode data
-          fetchEpisodeData();
         }
         break;
 
@@ -436,58 +434,12 @@ const ExplainableRL: React.FC = () => {
           requestStepFrame(currentStep);
         }
 
-        // Use real explanation from backend if available, otherwise generate mock
+        // Use real explanation from backend if available, otherwise set null
         if (currentStepData.explanation && Object.keys(currentStepData.explanation).length > 0) {
           // Backend provided explanation - use it directly
           setExplanationData(currentStepData.explanation);
         } else {
-          // Fallback: Generate mock explanation for UI testing
-          // Get observation values for reasoning
-          const obsValues = Object.values(currentStepData.observation);
-          const obsKeys = Object.keys(currentStepData.observation);
-          const obsStr = obsKeys.slice(0, 2).map((key, idx) =>
-            `${key}=${obsValues[idx]?.toFixed(2)}`
-          ).join(', ');
-
-          const mockExplanation: ExplanationData = {
-            algorithm: 'DQN',
-            chosen_action: currentStepData.action,
-            chosen_action_name: `Action ${currentStepData.action}`,
-            confidence_score: 0.7 + Math.random() * 0.3,
-            top_3_actions: [
-              {
-                rank: 1,
-                action: currentStepData.action,
-                action_name: `Action ${currentStepData.action}`,
-                q_value: 1.2 + Math.random() * 0.5,
-                confidence: 0.6 + Math.random() * 0.4,
-                percentage: 60 + Math.floor(Math.random() * 40)
-              },
-              {
-                rank: 2,
-                action: typeof currentStepData.action === 'number' ? (currentStepData.action + 1) % 3 : currentStepData.action,
-                action_name: `Action ${typeof currentStepData.action === 'number' ? (currentStepData.action + 1) % 3 : currentStepData.action}`,
-                q_value: 0.8 + Math.random() * 0.4,
-                confidence: 0.2 + Math.random() * 0.3,
-                percentage: 20 + Math.floor(Math.random() * 30)
-              },
-              {
-                rank: 3,
-                action: typeof currentStepData.action === 'number' ? (currentStepData.action + 2) % 3 : currentStepData.action,
-                action_name: `Action ${typeof currentStepData.action === 'number' ? (currentStepData.action + 2) % 3 : currentStepData.action}`,
-                q_value: 0.1 + Math.random() * 0.2,
-                confidence: 0.05 + Math.random() * 0.1,
-                percentage: 5 + Math.floor(Math.random() * 10)
-              }
-            ],
-            reasoning: `Chose 'Action ${currentStepData.action}' at step ${currentStep} based on current state (${obsStr}) to maximize future reward.`,
-            all_values: [0.8, 1.2, 0.1],
-            confidence_heatmap: Array(4).fill(null).map(() =>
-              Array(4).fill(null).map(() => Math.random())
-            )
-          };
-
-          setExplanationData(mockExplanation);
+          setExplanationData(null);
         }
       }
     } catch (error) {
@@ -499,6 +451,7 @@ const ExplainableRL: React.FC = () => {
   // Auto-play functionality
   useEffect(() => {
     if (isPlaying && episodeData && autoSync) {
+      const speedNum = Math.max(0.1, parseFloat(playbackSpeed) || 1);
       const interval = setInterval(() => {
         setCurrentStep(prev => {
           const maxStep = maxAvailableStep || episodeData.total_steps;
@@ -508,7 +461,7 @@ const ExplainableRL: React.FC = () => {
           }
           return prev + 1;
         });
-      }, 1000 / parseInt(playbackSpeed));
+      }, 1000 / speedNum);
 
       return () => clearInterval(interval);
     }
