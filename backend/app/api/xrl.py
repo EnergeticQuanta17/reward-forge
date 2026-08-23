@@ -1,7 +1,12 @@
 from fastapi import APIRouter, HTTPException, Query, Path
-
-from utils.xrl_mock import list_episodes as xrl_list_episodes, generate_episode as xrl_generate_episode
-from schemas.xrl import EpisodeData, EpisodeSummary, TimelineStep
+from schemas.xrl import EpisodeData, EpisodeSummary, TimelineStep, WhatIfRequest, WhatIfResponse
+from utils.xrl_mock import (
+    list_episodes as xrl_list_episodes,
+    generate_episode as xrl_generate_episode,
+    generate_timeline_step as xrl_generate_timeline_step,
+    evaluate_what_if_mock,
+)
+from app import state
 
 router = APIRouter()
 
@@ -24,7 +29,7 @@ async def xrl_get_episode(
     total_steps: int = Query(default=500, ge=1, le=5000),
     include_explanations: bool = True
 ):
-    """Get a full episode including timeline steps and optional explanations."""
+    """Get a full episode including timeline steps, feature attributions, and explanations."""
     try:
         return xrl_generate_episode(episode_id=episode_id, total_steps=total_steps, include_explanations=include_explanations)
     except Exception as e:
@@ -39,12 +44,32 @@ async def xrl_get_episode_step(
 ):
     """Get a single timeline step for an episode."""
     try:
-        from utils.xrl_mock import generate_timeline_step
-
         if step < 1:
             raise HTTPException(status_code=400, detail="step must be >= 1")
-        return generate_timeline_step(step, include_explanation)
+        return xrl_generate_timeline_step(step, include_explanation)
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/xrl/what-if", response_model=WhatIfResponse)
+async def xrl_evaluate_what_if(req: WhatIfRequest):
+    """
+    Counterfactual 'What-If' Evaluation Endpoint.
+    Perturbs observation features and inspects how the agent's policy/Q-network adapts.
+    """
+    try:
+        # Check if live session is available in state
+        if req.session_id and state.explainable_ai_handler and req.session_id in state.rl_manager.active_sessions:
+            result = state.explainable_ai_handler.evaluate_counterfactual(
+                session_id=req.session_id,
+                observation_input=req.observation,
+                original_action=req.original_action,
+            )
+            return WhatIfResponse(**result)
+
+        # Fallback to mock counterfactual evaluation engine
+        return evaluate_what_if_mock(req)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Counterfactual evaluation failed: {str(e)}")

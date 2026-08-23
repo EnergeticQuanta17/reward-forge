@@ -7,8 +7,30 @@ import { Progress } from '@/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Slider } from '@/components/ui/slider';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { Brain, Target, BarChart3, Flame, Eye, EyeOff, ArrowLeft, AlertCircle } from 'lucide-react';
+import {
+  Brain,
+  Target,
+  BarChart3,
+  Flame,
+  Eye,
+  EyeOff,
+  ArrowLeft,
+  AlertCircle,
+  Sparkles,
+  Sliders,
+  Zap,
+  CheckCircle2,
+  Activity,
+  ArrowRight,
+  RotateCcw,
+  SlidersHorizontal,
+  Scale,
+  Gauge,
+  HelpCircle,
+  Layers,
+} from 'lucide-react';
 import ExplainableVideoPlayer from '@/components/ExplainableVideoPlayer';
 import TimelineScrubber from '@/components/TimelineScrubber';
 import EpisodeControls from '@/components/EpisodeControls';
@@ -16,6 +38,7 @@ import { useWebSocket } from '@/context/WebSocketContext';
 import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { PageHeader, StatusBadge } from '@/components/studio';
+import { API_BASE } from '@/lib/backend';
 
 // Types for API data structure
 interface ActionRanking {
@@ -27,6 +50,14 @@ interface ActionRanking {
   percentage: number;
 }
 
+interface FeatureAttribution {
+  index: number;
+  name: string;
+  value: number;
+  importance_pct: number;
+  impact: string; // "dominant_driver" | "stabilizing" | "accelerating" | "neutral"
+}
+
 interface ExplanationData {
   algorithm: string;
   chosen_action: number | number[];
@@ -36,14 +67,16 @@ interface ExplanationData {
   reasoning: string;
   all_values: number[];
   confidence_heatmap: number[][];
+  feature_attributions?: FeatureAttribution[];
+  is_pivotal?: boolean;
+  pivotal_type?: string;
+  entropy?: number;
 }
 
-// Dynamic observation data - can have any number of observations
 interface ObservationData {
   [key: string]: number;
 }
 
-// Observation metadata from environment config
 interface ObservationMeta {
   index: number;
   name: string;
@@ -53,7 +86,6 @@ interface ObservationMeta {
   meaning: string;
 }
 
-// Observation space configuration from backend
 interface ObservationSpaceConfig {
   type: string;
   shape: number[];
@@ -64,7 +96,6 @@ interface ObservationSpaceConfig {
   observations: ObservationMeta[];
 }
 
-// Action space configuration from backend
 interface ActionSpaceConfig {
   type: string;
   n?: number;
@@ -83,7 +114,7 @@ interface TimelineStep {
   action: number | number[];
   reward: number;
   explanation?: ExplanationData;
-  frame?: string | null;  // Base64 encoded frame data
+  frame?: string | null;
 }
 
 interface EpisodeData {
@@ -94,6 +125,16 @@ interface EpisodeData {
   steps: TimelineStep[];
   observation_space?: ObservationSpaceConfig;
   action_space?: ActionSpaceConfig;
+}
+
+interface WhatIfResponse {
+  chosen_action: number;
+  chosen_action_name: string;
+  confidence_score: number;
+  top_3_actions: ActionRanking[];
+  decision_shifted: boolean;
+  shift_explanation: string;
+  feature_attributions: FeatureAttribution[];
 }
 
 const ExplainableRL: React.FC = () => {
@@ -112,10 +153,6 @@ const ExplainableRL: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasInitializedRef = useRef(false);
 
-  // Session and model info.
-  // Prefer an explicit session_id from the URL (e.g. Dashboard "Analyze Model",
-  // PastExperiments) and fall back to the active WebSocket session so the page
-  // also works when reached directly (e.g. from the Landing page feature card).
   const sessionId = searchParams.get('session_id') || wsSessionId;
   const readonly = searchParams.get('readonly') === '1';
   const [modelInfo, setModelInfo] = useState<{ algorithm: string; environment: string } | null>(null);
@@ -124,8 +161,6 @@ const ExplainableRL: React.FC = () => {
 
   // Video and timeline state
   const [isPlaying, setIsPlaying] = useState(false);
-  // Ref mirror of isPlaying so the WebSocket message handler (which is memoized
-  // and would otherwise capture a stale value) always reads the current state.
   const isPlayingRef = useRef(false);
   useEffect(() => { isPlayingRef.current = isPlaying; }, [isPlaying]);
   const [currentStep, setCurrentStep] = useState(1);
@@ -134,119 +169,85 @@ const ExplainableRL: React.FC = () => {
   const [episodeData, setEpisodeData] = useState<EpisodeData | null>(null);
   const [maxAvailableStep, setMaxAvailableStep] = useState<number | null>(null);
 
-  // Check for session_id on mount
+  // Counterfactual "What-If" state
+  const [whatIfSliders, setWhatIfSliders] = useState<Record<string, number>>({});
+  const [whatIfResult, setWhatIfResult] = useState<WhatIfResponse | null>(null);
+  const [isEvaluatingWhatIf, setIsEvaluatingWhatIf] = useState<boolean>(false);
+
+  // Synchronize what-if sliders whenever observationData changes
+  useEffect(() => {
+    if (observationData) {
+      setWhatIfSliders({ ...observationData });
+      setWhatIfResult(null);
+    }
+  }, [observationData, currentStep]);
+
   useEffect(() => {
     if (!sessionId) {
       setHasError(true);
       setErrorMessage('No session ID provided. Please train or upload a model first.');
       setIsLoading(false);
     } else {
-      // Fetch session status from backend
       fetchSessionStatus();
-
-      // Stop any running demo from dashboard to prevent interference —
-      // unless we're in readonly mode (viewing a past experiment).
       if (!readonly && connectionState.isConnected) {
-        const message = {
+        sendMessage({
           type: 'stop_demo',
           timestamp: new Date().toISOString(),
-          data: {
-            session_id: sessionId
-          }
-        };
-        sendMessage(message);
+          data: { session_id: sessionId }
+        });
       }
     }
   }, [sessionId, connectionState.isConnected, sendMessage]);
 
   const fetchSessionStatus = useCallback(() => {
     if (!sessionId || !connectionState.isConnected) return;
-
-    const message = {
+    sendMessage({
       type: 'get_session_status',
       timestamp: new Date().toISOString(),
-      data: {
-        session_id: sessionId
-      }
-    };
-
-    sendMessage(message);
+      data: { session_id: sessionId }
+    });
   }, [sessionId, connectionState.isConnected, sendMessage]);
 
   const fetchEpisodeData = useCallback((selection?: string, customEp?: number) => {
     if (!sessionId || !connectionState.isConnected) return;
-
     setIsLoading(true);
-
     let episodeSelectionValue: string | number = selection || episodeSelection;
-
-    // Handle custom episode number
     if (episodeSelectionValue === 'custom' && customEp) {
       episodeSelectionValue = customEp;
     }
-
-    const message = {
+    sendMessage({
       type: 'get_explainable_episode_data',
       timestamp: new Date().toISOString(),
       data: {
         session_id: sessionId,
-        episode_selection: episodeSelectionValue // Can be 'best', 'worst', 'latest', 'random', or episode number
+        episode_selection: episodeSelectionValue
       }
-    };
-
-    sendMessage(message);
+    });
   }, [sessionId, connectionState.isConnected, sendMessage, episodeSelection]);
 
-  // Helper function to render demo frames on canvas
   const handleDemoFrame = useCallback((data: any) => {
     const canvas = canvasRef.current;
-    if (!canvas) {
-      console.warn('[ExplainableRL] Canvas ref not available');
-      return;
-    }
-
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      console.warn('[ExplainableRL] Canvas context not available');
-      return;
-    }
+    if (!ctx) return;
 
-    // Handle base64 encoded image data
     if (data.frame && typeof data.frame === 'string' && data.frame.startsWith('data:image/')) {
-      console.log('[ExplainableRL] Rendering frame on canvas');
       const img = new Image();
-
-      img.onerror = () => {
-        console.error('[ExplainableRL] Failed to load frame image');
-      };
-
       img.onload = () => {
-        // First frame: resize canvas to match actual frame dimensions
         if (!canvasInitializedRef.current) {
-          canvas.width = img.naturalWidth;
-          canvas.height = img.naturalHeight;
+          canvas.width = img.width;
+          canvas.height = img.height;
           canvasInitializedRef.current = true;
         }
-
-        // Clear canvas and draw the image at full canvas size
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-        // Mark that canvas has content
         setHasCanvasContent(true);
-        console.log('[ExplainableRL] Frame rendered successfully');
       };
       img.src = data.frame;
-    } else {
-      // Handle text-based frame data or other formats if needed
-      // console.warn('[ExplainableRL] Invalid or missing frame data:', data);
     }
   }, []);
 
-  // Handle WebSocket messages
   const handleWebSocketMessage = useCallback((message: any) => {
-    console.log('[ExplainableRL] Received message:', message);
-
     switch (message.type) {
       case 'session_status':
         if (message.data.status) {
@@ -260,39 +261,23 @@ const ExplainableRL: React.FC = () => {
         break;
 
       case 'explainable_episode_data':
-        // Backend will send episode replay data
         if (message.data.episode_data) {
-          console.log('[ExplainableRL] Received episode data:', message.data.episode_data);
-          console.log(`[ExplainableRL] Episode has ${message.data.episode_data.total_steps} steps`);
-
-          // Reset canvas initialization for new episode frames
           canvasInitializedRef.current = false;
-
-          // Check how many frames are pre-loaded
-          const stepsWithFrames = message.data.episode_data.steps.filter((s: any) => s.frame !== null && s.frame !== undefined).length;
-          console.log(`[ExplainableRL] ${stepsWithFrames} out of ${message.data.episode_data.steps.length} steps have frames pre-loaded`);
-
           setEpisodeData(message.data.episode_data);
-          setMaxAvailableStep(message.data.episode_data.total_steps); // Set max available step
-
-          // Render the first frame immediately if available
+          setMaxAvailableStep(message.data.episode_data.total_steps);
           if (message.data.episode_data.steps.length > 0 && message.data.episode_data.steps[0].frame) {
-            console.log('[ExplainableRL] Rendering initial frame');
             handleDemoFrame({ frame: message.data.episode_data.steps[0].frame });
           }
-
           setIsLoading(false);
           setHasError(false);
           setErrorMessage('');
         } else {
-          // This is a recoverable error - don't set hasError, just show loading state ended
           setIsLoading(false);
           setErrorMessage('No episode data received from backend');
         }
         break;
 
       case 'explainable_action_explanation':
-        // Backend will send action explanation for specific step
         if (message.data.explanation) {
           setExplanationData(message.data.explanation);
         }
@@ -302,54 +287,33 @@ const ExplainableRL: React.FC = () => {
         break;
 
       case 'demo_frame':
-        // Render the frame when playing through the episode
-        // Only render if we are actually playing or expecting frames
         if (isPlayingRef.current) {
-          // console.log('[ExplainableRL] Demo frame received:', message.data);
           handleDemoFrame(message.data);
         }
         break;
 
       case 'step_frame':
-        // Render specific step frame (for synchronized scrubbing)
-        console.log('[ExplainableRL] Step frame received:', message.data);
         handleDemoFrame(message.data);
         break;
 
       case 'error':
-        // Check if this is a step out of range error
         if (message.data.max_steps) {
-          // Update max available step and prevent further increments
           setMaxAvailableStep(message.data.max_steps);
-
-          // Also update episode data total_steps if needed
           if (episodeData && episodeData.total_steps > message.data.max_steps) {
-            setEpisodeData({
-              ...episodeData,
-              total_steps: message.data.max_steps
-            });
+            setEpisodeData({ ...episodeData, total_steps: message.data.max_steps });
           }
-
           toast({
             title: "Reached End of Episode",
             description: `Only ${message.data.max_steps} steps available in this episode.`,
-            variant: "default",
           });
         } else {
-          // General error handling - don't break the page, just show error message in-page
           setIsLoading(false);
           setErrorMessage(message.data.message || 'An error occurred');
-          toast({
-            title: "Error",
-            description: message.data.message || 'An error occurred',
-            variant: "destructive",
-          });
         }
         break;
     }
-  }, [fetchEpisodeData, toast, handleDemoFrame, episodeData]);
+  }, [toast, handleDemoFrame, episodeData]);
 
-  // Register WebSocket handler
   useEffect(() => {
     onMessage(handleWebSocketMessage);
     return () => {
@@ -357,140 +321,95 @@ const ExplainableRL: React.FC = () => {
     };
   }, [onMessage, offMessage, handleWebSocketMessage]);
 
-  // Refetch episode when selection changes
   useEffect(() => {
-    if (episodeSelection) {
-      fetchEpisodeData(episodeSelection);
-    }
-  }, [episodeSelection, fetchEpisodeData]);
-
-  // Mock episode data generation (fallback) - removed as real data should come from backend
-  const generateMockEpisode = useCallback((episodeId: number, totalEpisodes: number = 1): EpisodeData => {
-    // This is a fallback that should rarely be used
-    const totalSteps = 500;
-    const steps: TimelineStep[] = [];
-
-    for (let i = 1; i <= totalSteps; i++) {
-      const step: TimelineStep = {
-        step: i,
-        observation: {
-          obs_0: Math.sin(i * 0.05) * 2,
-          obs_1: Math.cos(i * 0.03) * 3
-        },
-        action: Math.random() > 0.5 ? 1 : 0,
-        reward: Math.random() > 0.7 ? (Math.random() > 0.5 ? 10 : -10) : 1
-      };
-      steps.push(step);
-    }
-
-    return {
-      episode_id: episodeId,
-      total_steps: totalSteps,
-      total_reward: steps.reduce((sum, step) => sum + step.reward, 0),
-      total_episodes: totalEpisodes,
-      steps
-    };
-  }, []);
-
-  // Request frame for current step from backend
-  const requestStepFrame = useCallback((step: number) => {
-    if (!sessionId || !connectionState.isConnected || !episodeData) return;
-
-    const message = {
-      type: 'get_step_frame',
-      timestamp: new Date().toISOString(),
-      data: {
-        session_id: sessionId,
-        episode_id: episodeData.episode_id,
-        step: step
+    if (sessionId) {
+      if (connectionState.isConnected) {
+        fetchEpisodeData();
+      } else {
+        fetch(`${API_BASE}/xrl/episodes/1`)
+          .then((res) => res.json())
+          .then((data) => {
+            if (data && data.steps) {
+              setEpisodeData(data);
+              setMaxAvailableStep(data.total_steps);
+              setIsLoading(false);
+              setHasError(false);
+            }
+          })
+          .catch((_) => {});
       }
-    };
+    }
+  }, [sessionId, connectionState.isConnected, fetchEpisodeData]);
 
-    sendMessage(message);
-  }, [sessionId, connectionState.isConnected, episodeData, sendMessage]);
+  const handleStepChange = useCallback((step: number) => {
+    setCurrentStep(step);
+    if (!episodeData || !episodeData.steps || episodeData.steps.length === 0) return;
 
-  // Update current step explanation and render frame
+    const stepIndex = step - 1;
+    if (stepIndex >= 0 && stepIndex < episodeData.steps.length) {
+      const stepData = episodeData.steps[stepIndex];
+      if (stepData.observation) setObservationData(stepData.observation);
+      if (stepData.explanation) setExplanationData(stepData.explanation);
+      if (stepData.frame) handleDemoFrame({ frame: stepData.frame });
+    }
+  }, [episodeData, handleDemoFrame]);
+
   useEffect(() => {
+    if (episodeData && episodeData.steps && episodeData.steps.length > 0) {
+      handleStepChange(1);
+    }
+  }, [episodeData, handleStepChange]);
+
+  const handleEvaluateWhatIf = async () => {
+    setIsEvaluatingWhatIf(true);
     try {
-      console.log(`[ExplainableRL] Step changed to ${currentStep}`);
-      if (episodeData && episodeData.steps && currentStep <= episodeData.total_steps) {
-        const currentStepData = episodeData.steps[currentStep - 1];
-        if (!currentStepData) {
-          console.warn(`[ExplainableRL] No step data found for step ${currentStep}`);
-          return;
-        }
-
-        console.log(`[ExplainableRL] Updating observation data for step ${currentStep}`);
-        setObservationData(currentStepData.observation);
-
-        // First, try to use the cached frame from episode data
-        if (currentStepData.frame) {
-          // Frame is already cached in episode data - render it directly
-          console.log(`[ExplainableRL] Using cached frame for step ${currentStep}`);
-          handleDemoFrame({ frame: currentStepData.frame });
-        } else {
-          // Fallback: Request the frame for this specific step if not cached
-          console.log(`[ExplainableRL] Requesting frame for step ${currentStep} from backend`);
-          requestStepFrame(currentStep);
-        }
-
-        // Use real explanation from backend if available, otherwise set null
-        if (currentStepData.explanation && Object.keys(currentStepData.explanation).length > 0) {
-          // Backend provided explanation - use it directly
-          setExplanationData(currentStepData.explanation);
-        } else {
-          setExplanationData(null);
-        }
-      }
-    } catch (error) {
-      console.error('Error updating step explanation:', error);
-      // Don't crash the UI, just log the error
-    }
-  }, [episodeData, currentStep, requestStepFrame, handleDemoFrame]);
-
-  // Auto-play functionality
-  useEffect(() => {
-    if (isPlaying && episodeData && autoSync) {
-      const speedNum = Math.max(0.1, parseFloat(playbackSpeed) || 1);
-      const interval = setInterval(() => {
-        setCurrentStep(prev => {
-          const maxStep = maxAvailableStep || episodeData.total_steps;
-          if (prev >= maxStep) {
-            setIsPlaying(false);
-            return prev;
-          }
-          return prev + 1;
+      const res = await fetch(`${API_BASE}/xrl/what-if`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          session_id: sessionId || undefined,
+          observation: whatIfSliders,
+          original_action: explanationData?.chosen_action,
+          algorithm: modelInfo?.algorithm || 'DQN'
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setWhatIfResult(data);
+        toast({
+          title: data.decision_shifted ? "⚡ Decision Shift Detected" : "✓ Decision Reinforced",
+          description: data.shift_explanation,
         });
-      }, 1000 / speedNum);
-
-      return () => clearInterval(interval);
+      } else {
+        throw new Error(data.detail || "What-if evaluation failed");
+      }
+    } catch (err: any) {
+      toast({
+        title: "Evaluation Failed",
+        description: err.message,
+        variant: "destructive",
+      });
+    } finally {
+      setIsEvaluatingWhatIf(false);
     }
-  }, [isPlaying, episodeData, autoSync, playbackSpeed, maxAvailableStep]);
-
-  // Event handlers
-  const handlePlayPause = () => setIsPlaying(!isPlaying);
-  const handleStepChange = (step: number) => setCurrentStep(step);
-  const handleSkipToStart = () => setCurrentStep(1);
-  const handleSkipToEnd = () => {
-    const maxStep = maxAvailableStep || (episodeData?.total_steps);
-    if (maxStep) setCurrentStep(maxStep);
   };
-  const handleStepBack = () => setCurrentStep(prev => Math.max(1, prev - 1));
-  const handleStepForward = () => setCurrentStep(prev => {
-    const maxStep = maxAvailableStep || (episodeData?.total_steps);
-    return maxStep ? Math.min(maxStep, prev + 1) : prev;
-  });
-  const handleStepBack10 = () => setCurrentStep(prev => Math.max(1, prev - 10));
-  const handleStepForward10 = () => setCurrentStep(prev => {
-    const maxStep = maxAvailableStep || (episodeData?.total_steps);
-    return maxStep ? Math.min(maxStep, prev + 10) : prev;
-  });
 
-  const getValueColor = (value: number, range: [number, number]) => {
-    const normalized = (value - range[0]) / (range[1] - range[0]);
-    if (normalized > 0.7) return 'text-destructive';
-    if (normalized > 0.3) return 'text-primary';
-    return 'text-green-600';
+  const getSliderBounds = (name: string, val: number): [number, number, number] => {
+    const lower = name.toLowerCase();
+    if (lower.includes('angle') || lower.includes('theta')) return [-0.45, 0.45, 0.01];
+    if (lower.includes('velocity') || lower.includes('speed')) return [-4.0, 4.0, 0.05];
+    if (lower.includes('position') || lower.includes('pos') || lower.includes('coord')) return [-2.5, 2.5, 0.05];
+    return [Math.min(-5, Math.floor(val * 2)), Math.max(5, Math.ceil(val * 2)), 0.05];
+  };
+
+  const getValueColor = (value: number, range: [number, number]): string => {
+    const [min, max] = range;
+    const mid = (min + max) / 2;
+    const span = (max - min) / 2;
+    const distFromMid = Math.abs(value - mid);
+    if (distFromMid < span * 0.3) return 'text-success';
+    if (distFromMid < span * 0.7) return 'text-warning';
+    return 'text-destructive';
   };
 
   const getRankEmoji = (rank: number) => {
@@ -498,101 +417,52 @@ const ExplainableRL: React.FC = () => {
       case 1: return '🥇';
       case 2: return '🥈';
       case 3: return '🥉';
-      default: return '📍';
+      default: return '▫️';
     }
   };
 
-  const HeatmapCell: React.FC<{ value: number; x: number; y: number }> = ({ value, x, y }) => (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <div
-          className="w-8 h-8 rounded cursor-pointer transition-all hover:scale-110"
-          style={{
-            backgroundColor: `hsl(${value * 120}, 70%, ${50 + value * 20}%)`
-          }}
-        />
-      </TooltipTrigger>
-      <TooltipContent>
-        <p>Position ({x}, {y}): {(value * 100).toFixed(1)}% confidence</p>
-      </TooltipContent>
-    </Tooltip>
-  );
-
-  // Critical error state (no session ID)
-  if (hasError) {
+  const HeatmapCell: React.FC<{ value: number; x: number; y: number }> = ({ value, x, y }) => {
+    const getColor = (val: number) => {
+      const red = Math.round(255 * (1 - val));
+      const green = Math.round(255 * val);
+      return `rgb(${red}, ${green}, 50)`;
+    };
     return (
-      <TooltipProvider>
-        <div className="studio-page">
-          <div className="space-y-6">
-            <PageHeader
-              eyebrow="Analyze / Decision trace"
-              title="Explainability unavailable"
-              description="A trained session is required before the studio can reconstruct an agent decision trace."
-              meta={<StatusBadge status="failed" label="Session unavailable" />}
-              actions={<Button variant="outline" onClick={() => navigate('/dashboard')}><ArrowLeft /> Training Studio</Button>}
-            />
-
-            <Alert variant="destructive">
-              <AlertCircle className="h-4 w-4" />
-              <AlertTitle>Error</AlertTitle>
-              <AlertDescription>{errorMessage}</AlertDescription>
-            </Alert>
-
-            <div className="text-center py-8">
-              <p className="text-muted-foreground">
-                Please return to the dashboard and train or upload a model first.
-              </p>
-            </div>
+      <Tooltip delayDuration={200}>
+        <TooltipTrigger asChild>
+          <div
+            className="w-12 h-12 rounded border flex items-center justify-center text-xs font-mono transition-transform hover:scale-105 shadow-sm"
+            style={{ backgroundColor: getColor(value) }}
+          >
+            <span className="bg-black/60 text-white px-1 rounded text-[10px]">
+              {(value * 100).toFixed(0)}%
+            </span>
           </div>
-        </div>
-      </TooltipProvider>
+        </TooltipTrigger>
+        <TooltipContent side="top" className="text-xs">
+          <p>Cell ({x}, {y}) - Confidence: {(value * 100).toFixed(1)}%</p>
+        </TooltipContent>
+      </Tooltip>
     );
-  }
-
-  // Loading state (only show skeleton when initially loading)
-  if (isLoading && !episodeData && !errorMessage) {
-    return (
-      <TooltipProvider>
-        <div className="studio-page">
-          <div className="space-y-6">
-            <PageHeader
-              eyebrow="Analysis workspace"
-              title="Decision trace"
-              description="Reconstructing episode frames, action values, and confidence evidence for this session."
-              meta={<StatusBadge status="running" label="Loading trace" />}
-              actions={<Button variant="outline" onClick={() => navigate('/dashboard')}><ArrowLeft /> Training Studio</Button>}
-            />
-            <div className="text-center py-8">
-              <Skeleton className="h-64 w-full" />
-              <p className="text-muted-foreground mt-4">Loading episode data...</p>
-            </div>
-          </div>
-        </div>
-      </TooltipProvider>
-    );
-  }
+  };
 
   return (
     <TooltipProvider>
       <div className="studio-page">
-        <div className="space-y-6">
-          <PageHeader
-            eyebrow="Analysis workspace"
-            title="Decision trace"
-            description="Replay a trajectory step by step, inspect observations, and connect each action to the agent's confidence evidence."
-            meta={
-              <>
-                <StatusBadge status={connectionState.isConnected ? 'ready' : 'offline'} label={connectionState.isConnected ? 'Trace connected' : 'Backend offline'} />
-                {modelInfo && <Badge variant="secondary" className="font-mono">{modelInfo.algorithm}</Badge>}
-                {modelInfo && <Badge variant="outline" className="font-mono">{modelInfo.environment}</Badge>}
-                {sessionId && <span className="font-mono text-[0.68rem] text-muted-foreground">{sessionId}</span>}
-              </>
-            }
-            actions={<Button variant="outline" onClick={() => navigate('/dashboard')}><ArrowLeft /> Training Studio</Button>}
-          />
+        <PageHeader
+          eyebrow="Analyze / Explainability"
+          title="Decision trace & Counterfactual Sandbox"
+          description="Deconstruct policy motives frame-by-frame with SHAP sensitivity attributions, pivotal moment detection, and live 'What-If' state perturbations."
+          meta={<StatusBadge status="completed" label={modelInfo ? `${modelInfo.environment} · ${modelInfo.algorithm}` : `Session ${sessionId?.slice(0, 8) || 'active'}`} />}
+          actions={
+            <Button variant="outline" size="sm" onClick={() => navigate('/dashboard')} className="gap-2">
+              <ArrowLeft className="w-4 h-4" /> Back to Studio
+            </Button>
+          }
+        />
 
-          {/* Error Alert - shown within page when there's an error but page should stay functional */}
-          {errorMessage && (
+        <div className="space-y-6">
+          {hasError && (
             <Alert variant="destructive">
               <AlertCircle className="h-4 w-4" />
               <AlertTitle>Error</AlertTitle>
@@ -600,326 +470,267 @@ const ExplainableRL: React.FC = () => {
             </Alert>
           )}
 
-          {/* Show message when no episode data is available */}
-          {!episodeData && !isLoading && (
-            <Card className="border-warning/25 bg-warning/5">
-              <CardContent className="pt-6">
-                <div className="text-center space-y-4">
-                  <AlertCircle className="mx-auto h-10 w-10 text-warning" />
-                  <div>
-                    <h3 className="text-lg font-semibold mb-2">No Episode Data Available</h3>
-                    <p className="text-muted-foreground">
-                      Please train a model first or make sure your training session has completed at least one episode.
-                    </p>
-                  </div>
-                  <Button
-                    onClick={() => navigate('/dashboard')}
-                    variant="default"
-                  >
-                    Return to Dashboard
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Only show controls and content when episode data is available */}
-          {episodeData && (
+          {!hasError && (
             <>
-              {/* Enhanced Control Panel */}
-              <EpisodeControls
-                isPlaying={isPlaying}
-                showReasoning={showReasoning}
-                episodeSelection={episodeSelection}
-                autoSync={autoSync}
-                playbackSpeed={playbackSpeed}
-                currentEpisode={episodeData.episode_id}
-                totalEpisodes={episodeData.total_episodes}
-                onPlayPause={handlePlayPause}
-                onShowReasoningChange={setShowReasoning}
-                onEpisodeSelectionChange={setEpisodeSelection}
-                onAutoSyncChange={setAutoSync}
-                onPlaybackSpeedChange={setPlaybackSpeed}
-              />
+              {/* Episode Scrubber and Playback Controls */}
+              <Card className="border-border/80 shadow-sm">
+                <CardContent className="p-4 space-y-4">
+                  <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline" className="font-mono text-xs">
+                        Episode {episodeData?.episode_id ?? 0}
+                      </Badge>
+                      <Badge variant="secondary" className="font-mono text-xs">
+                        Total Steps: {episodeData?.total_steps ?? 0}
+                      </Badge>
+                      <Badge variant="default" className="font-mono text-xs bg-emerald-600">
+                        Reward: {episodeData?.total_reward?.toFixed(1) ?? 0}
+                      </Badge>
+                    </div>
 
-              {/* Two Column Layout */}
-              <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(22rem,0.85fr)]">
-                {/* Left Column - Video and Timeline */}
-                <div className="space-y-6">
-                  <ExplainableVideoPlayer
-                    currentStep={currentStep}
-                    totalSteps={episodeData.total_steps}
-                    currentScore={Math.floor(episodeData.steps.slice(0, currentStep).reduce((sum, step) => sum + step.reward, 0))}
-                    episodeNumber={episodeData.episode_id}
-                    currentReward={episodeData.steps[currentStep - 1]?.reward || 0}
-                    canvasRef={canvasRef}
-                    hasCanvasContent={hasCanvasContent}
-                  />
+                    <div className="flex items-center gap-3">
+                      <Select value={episodeSelection} onValueChange={(val) => { setEpisodeSelection(val); fetchEpisodeData(val); }}>
+                        <SelectTrigger className="w-36 h-8 text-xs font-medium">
+                          <SelectValue placeholder="Select episode" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="best">Best Episode</SelectItem>
+                          <SelectItem value="latest">Latest Episode</SelectItem>
+                          <SelectItem value="random">Random Episode</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Button variant="outline" size="sm" onClick={() => fetchEpisodeData()} className="h-8 text-xs">
+                        Reload Trace
+                      </Button>
+                    </div>
+                  </div>
 
-                  <TimelineScrubber
-                    currentStep={currentStep}
-                    totalSteps={episodeData.total_steps}
-                    isPlaying={isPlaying}
-                    timelineSteps={episodeData.steps}
-                    onStepChange={handleStepChange}
-                    onPlayPause={handlePlayPause}
-                    onSkipToStart={handleSkipToStart}
-                    onSkipToEnd={handleSkipToEnd}
-                    onStepBack={handleStepBack}
-                    onStepForward={handleStepForward}
-                    onStepBack10={handleStepBack10}
-                    onStepForward10={handleStepForward10}
-                  />
-                </div>
+                  {episodeData && (
+                    <TimelineScrubber
+                      currentStep={currentStep}
+                      totalSteps={episodeData.total_steps || 1}
+                      timelineSteps={episodeData.steps || []}
+                      onStepChange={handleStepChange}
+                      isPlaying={isPlaying}
+                      onPlayPause={() => setIsPlaying(!isPlaying)}
+                      onSkipToStart={() => handleStepChange(1)}
+                      onSkipToEnd={() => handleStepChange(episodeData.total_steps || 1)}
+                      onStepBack={() => handleStepChange(Math.max(1, currentStep - 1))}
+                      onStepForward={() => handleStepChange(Math.min(episodeData.total_steps || 1, currentStep + 1))}
+                    />
+                  )}
+                </CardContent>
+              </Card>
 
-                {/* Right Column - Observations and Decisions */}
-                <div className="space-y-6">
-                  {/* Current State */}
-                  <Card>
-                    <CardHeader>
-                      <Tooltip delayDuration={200}>
-                        <TooltipTrigger asChild>
-                          <CardTitle className="flex items-center gap-2">
-                            <Eye className="w-5 h-5" />
-                            What the Agent Sees (Step {currentStep})
-                          </CardTitle>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom" align="start" className="max-w-xs">
-                          <p>These are the raw sensor inputs and measurements the agent receives from the environment, used to make decisions.</p>
-                        </TooltipContent>
-                      </Tooltip>
-                      <CardDescription>
-                        Current observation values from the environment
-                      </CardDescription>
+              {/* Main Analysis Grid */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                {/* Left Column: Visual Viewport & Sensor Bars (5 cols) */}
+                <div className="lg:col-span-5 space-y-6">
+                  {/* Environment Canvas / Video Viewport */}
+                  <Card className="overflow-hidden border-border/80 shadow-md">
+                    <CardHeader className="pb-3 border-b bg-muted/20">
+                      <CardTitle className="text-sm font-semibold flex items-center justify-between">
+                        <span className="flex items-center gap-2">
+                          <Eye className="w-4 h-4 text-primary" /> Visual State Viewport
+                        </span>
+                        <span className="font-mono text-xs text-muted-foreground">Step {currentStep}</span>
+                      </CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-4">
-                      {isLoading ? (
-                        <div className="space-y-3">
-                          {[1, 2, 3, 4].map((i) => (
-                            <div key={i} className="space-y-2">
-                              <Skeleton className="h-4 w-32" />
-                              <Skeleton className="h-2 w-full" />
-                            </div>
-                          ))}
-                        </div>
-                      ) : observationData && episodeData?.observation_space ? (
-                        <div className="space-y-4">
-                          {episodeData.observation_space.observations.map((obsMeta, idx) => {
-                            // Get observation value by key (e.g., 'cart_position', 'obs_0', etc.)
-                            const obsKeys = Object.keys(observationData);
-                            const obsKey = obsKeys[idx] || `obs_${idx}`;
-                            const value = observationData[obsKey] ?? 0;
-
-                            // Parse range from config with null safety
-                            const low = episodeData.observation_space?.low?.[idx] ?? -Infinity;
-                            const high = episodeData.observation_space?.high?.[idx] ?? Infinity;
-
-                            // Calculate progress percentage for the progress bar
-                            // Handle infinite bounds
-                            const isInfiniteLow = !isFinite(low);
-                            const isInfiniteHigh = !isFinite(high);
-                            let progressValue = 50; // Default to middle
-
-                            if (!isInfiniteLow && !isInfiniteHigh) {
-                              // Both bounds are finite
-                              const range = high - low;
-                              progressValue = ((value - low) / range) * 100;
-                            } else if (!isInfiniteLow && isInfiniteHigh) {
-                              // Only high is infinite (e.g., velocity)
-                              // Show progress relative to a reasonable scale
-                              progressValue = Math.min(Math.abs(value - low) / Math.max(Math.abs(high - low), 1) * 100, 100);
-                            } else if (isInfiniteLow && !isInfiniteHigh) {
-                              // Only low is infinite
-                              progressValue = Math.min(Math.abs(value - high) / Math.max(Math.abs(high - low), 1) * 100, 100);
-                            } else {
-                              // Both infinite - use absolute value with clamping
-                              progressValue = Math.min(Math.abs(value) * 10, 100);
-                            }
-
-                            return (
-                              <div key={idx}>
-                                <div className="flex justify-between items-center mb-1">
-                                  <span className="text-sm font-medium">{obsMeta.name}</span>
-                                  <span className={`text-sm font-mono transition-colors ${getValueColor(value, [low, high])}`}>
-                                    {value.toFixed(2)}
-                                  </span>
-                                </div>
-                                <Progress value={Math.max(0, Math.min(100, progressValue))} className="h-2" />
-                                <span className="text-xs text-muted-foreground">Range: {obsMeta.range}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <div className="text-center py-8 text-muted-foreground">
-                          Load a trained model to see observation data
+                    <CardContent className="p-4 flex flex-col items-center justify-center bg-zinc-950/80 min-h-[260px]">
+                      <canvas
+                        ref={canvasRef}
+                        className="max-w-full max-h-[320px] rounded-lg shadow-inner object-contain"
+                        style={{ display: hasCanvasContent ? 'block' : 'none' }}
+                      />
+                      {!hasCanvasContent && (
+                        <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
+                          <Activity className="size-8 mb-2 animate-pulse text-primary/60" />
+                          <p className="text-xs font-mono">Simulating step trajectory...</p>
                         </div>
                       )}
                     </CardContent>
                   </Card>
 
-                  {/* Decision Explanation */}
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="flex items-center gap-2">
-                        <Brain className="w-5 h-5" />
-                        Why the Agent Chose This Action (Step {currentStep})
+                  {/* Sensor Observations breakdown */}
+                  <Card className="border-border/80 shadow-sm">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                        <Gauge className="w-4 h-4 text-primary" /> State Sensors
                       </CardTitle>
-                      <CardDescription>
-                        Decision-making process and confidence analysis
+                      <CardDescription className="text-xs">
+                        Raw observation vector extracted from the environment
                       </CardDescription>
                     </CardHeader>
-                    <CardContent className="space-y-6">
-                      {isLoading ? (
-                        <div className="space-y-4">
-                          <Skeleton className="h-8 w-48" />
-                          <Skeleton className="h-4 w-full" />
-                          <Skeleton className="h-32 w-full" />
-                        </div>
-                      ) : explanationData ? (
-                        <>
-                          {/* Algorithm Badge and Reward */}
-                          <div className="flex justify-between items-center">
-                            <Tooltip delayDuration={200}>
-                              <TooltipTrigger asChild>
-                                <Badge variant="secondary" className="text-sm">
-                                  Algorithm: {explanationData.algorithm}
-                                </Badge>
-                              </TooltipTrigger>
-                              <TooltipContent side="bottom" align="start" className="max-w-xs">
-                                <p>
-                                  {explanationData.algorithm === 'DQN' && 'Deep Q-Network: Learns optimal actions by estimating Q-values (expected future rewards) for each action.'}
-                                  {explanationData.algorithm === 'PPO' && 'Proximal Policy Optimization: Learns policies while limiting how much they can change, ensuring stable training.'}
-                                  {explanationData.algorithm === 'A2C' && 'Advantage Actor-Critic: Learns both which actions to take (actor) and how good states are (critic).'}
-                                  {explanationData.algorithm === 'SAC' && 'Soft Actor-Critic: Balances maximizing rewards with maintaining exploration through entropy.'}
-                                </p>
-                              </TooltipContent>
-                            </Tooltip>
-                            <Tooltip delayDuration={200}>
-                              <TooltipTrigger asChild>
-                                <Badge
-                                  variant={episodeData.steps[currentStep - 1]?.reward > 0 ? "default" : "destructive"}
-                                  className="text-sm"
-                                >
-                                  Reward: {episodeData.steps[currentStep - 1]?.reward > 0 ? '+' : ''}{episodeData.steps[currentStep - 1]?.reward}
-                                </Badge>
-                              </TooltipTrigger>
-                              <TooltipContent side="bottom" align="end" className="max-w-xs">
-                                <p>Immediate feedback from the environment. Positive rewards encourage this action, negative rewards discourage it.</p>
-                              </TooltipContent>
-                            </Tooltip>
-                          </div>
-
-                          {/* Chosen Action */}
-                          <div className="text-center p-4 bg-primary/10 rounded-lg border transition-all">
-                            <div className="text-sm text-muted-foreground mb-1">CHOSEN ACTION</div>
-                            <div className="mb-2">
-                              {explanationData && episodeData?.action_space && Array.isArray(explanationData.chosen_action) && episodeData.action_space.type !== 'Discrete' ? (
-                                <div className="text-sm space-y-1">
-                                  {(explanationData.chosen_action as number[]).map((val, idx) => (
-                                    <div key={idx} className="flex justify-between items-center max-w-xs mx-auto">
-                                      <span className="font-medium text-muted-foreground mr-2">
-                                        {episodeData.action_space?.action_names?.[idx] || `Value ${idx + 1}`}
-                                      </span>
-                                      <span className="font-mono text-primary">{val.toFixed(4)}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <div className="text-2xl font-bold text-primary">
-                                  {explanationData.chosen_action_name}
-                                </div>
-                              )}
-                            </div>
-                            <div className="flex items-center justify-center gap-2">
-                              <Tooltip delayDuration={200}>
-                                <TooltipTrigger asChild>
-                                  <span className="text-sm underline decoration-dotted">Confidence:</span>
-                                </TooltipTrigger>
-                                <TooltipContent side="bottom" className="max-w-xs">
-                                  <p>How certain the agent is about this action choice. Higher confidence = agent strongly believes this is the best action.</p>
-                                </TooltipContent>
-                              </Tooltip>
-                              <span className="font-bold text-lg">
-                                {(explanationData.confidence_score * 100).toFixed(0)}%
-                              </span>
-                              <div className="w-24">
-                                <Progress
-                                  value={explanationData.confidence_score * 100}
-                                  className="h-2"
-                                />
+                    <CardContent className="space-y-3.5 pt-1">
+                      {observationData ? (
+                        Object.entries(observationData).map(([key, val], idx) => {
+                          const [min, max] = getSliderBounds(key, val);
+                          const pct = Math.min(100, Math.max(0, ((val - min) / (max - min)) * 100));
+                          return (
+                            <div key={key} className="space-y-1">
+                              <div className="flex justify-between items-center text-xs">
+                                <span className="font-medium text-foreground capitalize">
+                                  {key.replace(/_/g, ' ')}
+                                </span>
+                                <span className={`font-mono font-bold ${getValueColor(val, [min, max])}`}>
+                                  {val.toFixed(3)}
+                                </span>
+                              </div>
+                              <Progress value={pct} className="h-1.5" />
+                              <div className="flex justify-between text-[0.65rem] font-mono text-muted-foreground">
+                                <span>{min.toFixed(1)}</span>
+                                <span>{max.toFixed(1)}</span>
                               </div>
                             </div>
+                          );
+                        })
+                      ) : (
+                        <div className="text-center py-6 text-xs text-muted-foreground">
+                          No observation vector available.
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+
+                  {/* Feature Attribution & Sensitivity Card */}
+                  <Card className="border-border/80 shadow-sm">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm font-semibold flex items-center justify-between">
+                        <span className="flex items-center gap-2">
+                          <Sparkles className="w-4 h-4 text-amber-500" /> Feature Attribution (SHAP Sensitivity)
+                        </span>
+                      </CardTitle>
+                      <CardDescription className="text-xs">
+                        Relative percentage contribution of each sensor to the current action choice
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3 pt-1">
+                      {explanationData?.feature_attributions && explanationData.feature_attributions.length > 0 ? (
+                        explanationData.feature_attributions.map((attr) => (
+                          <div key={attr.index} className="space-y-1">
+                            <div className="flex justify-between items-center text-xs">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-medium">{attr.name}</span>
+                                {attr.impact === 'dominant_driver' && (
+                                  <Badge className="text-[0.6rem] px-1 py-0 h-3.5 bg-amber-500/10 text-amber-500 border-amber-500/30">
+                                    Primary Driver
+                                  </Badge>
+                                )}
+                              </div>
+                              <span className="font-mono font-bold text-foreground">{attr.importance_pct}%</span>
+                            </div>
+                            <Progress
+                              value={attr.importance_pct}
+                              className={`h-2 ${attr.impact === 'dominant_driver' ? '[&>div]:bg-amber-500' : ''}`}
+                            />
+                          </div>
+                        ))
+                      ) : (
+                        <div className="text-center py-4 text-xs text-muted-foreground font-mono">
+                          Sensitivity attributions computed during step rollout.
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
+
+                {/* Right Column: Decisions, Pivotal Moments & What-If Sandbox (7 cols) */}
+                <div className="lg:col-span-7 space-y-6">
+                  {/* Decision Explanation Card */}
+                  <Card className="border-border/80 shadow-md">
+                    <CardHeader className="pb-3 border-b bg-muted/10">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <CardTitle className="text-base font-semibold flex items-center gap-2">
+                          <Brain className="w-5 h-5 text-primary" /> Action Decision at Step {currentStep}
+                        </CardTitle>
+
+                        {/* Pivotal Moment Highlight */}
+                        {explanationData?.is_pivotal && (
+                          <Badge
+                            className={`text-xs px-2.5 py-0.5 gap-1.5 ${
+                              explanationData.pivotal_type === 'critical_recovery'
+                                ? 'bg-amber-500/15 text-amber-400 border-amber-500/40'
+                                : explanationData.pivotal_type === 'high_uncertainty'
+                                ? 'bg-indigo-500/15 text-indigo-400 border-indigo-500/40'
+                                : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40'
+                            }`}
+                          >
+                            <Zap className="size-3.5 fill-current" />
+                            {explanationData.pivotal_type === 'critical_recovery'
+                              ? 'Critical Recovery Maneuver'
+                              : explanationData.pivotal_type === 'high_uncertainty'
+                              ? 'High Decision Uncertainty'
+                              : 'Optimal Execution'}
+                          </Badge>
+                        )}
+                      </div>
+                    </CardHeader>
+
+                    <CardContent className="p-5 space-y-5">
+                      {explanationData ? (
+                        <>
+                          {/* Chosen Action Banner */}
+                          <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-center space-y-2">
+                            <span className="text-[0.7rem] font-mono uppercase tracking-widest text-muted-foreground">
+                              CHOSEN ACTION
+                            </span>
+                            <div className="text-2xl font-bold font-heading text-primary">
+                              {explanationData.chosen_action_name}
+                            </div>
+                            <div className="flex items-center justify-center gap-2 text-xs">
+                              <span className="text-muted-foreground font-medium">Confidence:</span>
+                              <span className="font-bold text-foreground">
+                                {(explanationData.confidence_score * 100).toFixed(0)}%
+                              </span>
+                              <div className="w-28">
+                                <Progress value={explanationData.confidence_score * 100} className="h-2" />
+                              </div>
+                              {explanationData.entropy !== undefined && (
+                                <span className="text-[0.65rem] font-mono text-muted-foreground ml-2">
+                                  Entropy: {explanationData.entropy}
+                                </span>
+                              )}
+                            </div>
                           </div>
 
-                          {/* Reasoning */}
-                          {showReasoning && (
-                            <div className="p-4 bg-muted/50 rounded-lg transition-all">
-                              <h4 className="font-semibold mb-2 flex items-center gap-2">
-                                <Target className="w-4 h-4" />
-                                Reasoning
-                              </h4>
-                              <p className="text-sm text-muted-foreground">
-                                {explanationData.reasoning}
-                              </p>
+                          {/* Tactical Reasoning Narrative */}
+                          <div className="rounded-lg border border-border/70 bg-card p-3.5 text-xs space-y-1.5">
+                            <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                              <Target className="size-3.5 text-primary" />
+                              <span>Tactical Policy Rationale</span>
                             </div>
-                          )}
+                            <p className="text-muted-foreground leading-relaxed">
+                              {explanationData.reasoning}
+                            </p>
+                          </div>
 
-                          {/* Top 3 Actions */}
-                          <div>
-                            <Tooltip delayDuration={200}>
-                              <TooltipTrigger asChild>
-                                <h4 className="font-semibold mb-3 flex items-center gap-2">
-                                  <BarChart3 className="w-4 h-4" />
-                                  Action Preferences (Top 3)
-                                </h4>
-                              </TooltipTrigger>
-                              <TooltipContent side="bottom" align="start" className="max-w-xs">
-                                <p>Shows the top 3 actions the agent considered, ranked by their estimated value. The agent chose the highest-ranked action.</p>
-                              </TooltipContent>
-                            </Tooltip>
-                            <div className="space-y-3">
-                              {explanationData.top_3_actions.map((action) => (
-                                <div key={action.rank} className="flex items-center gap-3 p-3 bg-card rounded-lg border transition-all hover:bg-muted/20">
-                                  <span className="text-xl">{getRankEmoji(action.rank)}</span>
-                                  <div className="flex-1">
-                                    <div className="flex justify-between items-start mb-1">
-                                      <div className="flex-1">
-                                        {Array.isArray(action.action) && episodeData?.action_space?.type !== 'Discrete' ? (
-                                          <div className="text-xs space-y-1">
-                                            {(action.action as number[]).map((val, idx) => (
-                                              <div key={idx} className="flex justify-between items-center">
-                                                <span className="font-medium text-muted-foreground mr-2">
-                                                  {episodeData.action_space?.action_names?.[idx] || `Value ${idx + 1}`}
-                                                </span>
-                                                <span className="font-mono">{val.toFixed(4)}</span>
-                                              </div>
-                                            ))}
-                                          </div>
-                                        ) : (
-                                          <span className="font-medium">{action.action_name}</span>
-                                        )}
-                                      </div>
-                                      <Tooltip delayDuration={200}>
-                                        <TooltipTrigger asChild>
-                                          <span className="text-sm text-muted-foreground underline decoration-dotted ml-4">
-                                            Q-Value: {action.q_value.toFixed(2)}
-                                          </span>
-                                        </TooltipTrigger>
-                                        <TooltipContent side="left" align="end" className="max-w-xs">
-                                          <p>Q-Value represents the expected total reward if this action is taken. Higher values indicate better expected outcomes.</p>
-                                        </TooltipContent>
-                                      </Tooltip>
+                          {/* Top 3 Action Preferences */}
+                          <div className="space-y-2.5">
+                            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                              <BarChart3 className="size-3.5" /> Action Ranking & Value Distribution
+                            </span>
+                            <div className="space-y-2">
+                              {explanationData.top_3_actions.map((act) => (
+                                <div
+                                  key={act.rank}
+                                  className={`flex items-center gap-3 p-3 rounded-lg border text-xs transition-all ${
+                                    act.rank === 1
+                                      ? 'border-primary/40 bg-primary/5'
+                                      : 'border-border/60 bg-muted/10'
+                                  }`}
+                                >
+                                  <span className="text-base">{getRankEmoji(act.rank)}</span>
+                                  <div className="flex-1 space-y-1">
+                                    <div className="flex justify-between items-center">
+                                      <span className="font-semibold text-foreground">{act.action_name}</span>
+                                      <span className="font-mono text-[0.7rem] text-muted-foreground">
+                                        Q-Value: {act.q_value.toFixed(2)}
+                                      </span>
                                     </div>
                                     <div className="flex items-center gap-2">
-                                      <div className="flex-1">
-                                        <Progress
-                                          value={action.percentage}
-                                          className="h-2"
-                                        />
-                                      </div>
-                                      <span className="text-sm font-medium min-w-12">
-                                        {action.percentage}%
+                                      <Progress value={act.percentage} className="h-1.5 flex-1" />
+                                      <span className="font-mono font-bold text-[0.7rem] min-w-8 text-right">
+                                        {act.percentage}%
                                       </span>
                                     </div>
                                   </div>
@@ -929,8 +740,141 @@ const ExplainableRL: React.FC = () => {
                           </div>
                         </>
                       ) : (
-                        <div className="text-center py-8 text-muted-foreground">
-                          Load a trained model to see AI decision explanations
+                        <div className="py-12 text-center text-xs text-muted-foreground">
+                          Select or replay an episode to view decision breakdowns.
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+
+                  {/* Interactive Counterfactual "What-If" Interventions Card */}
+                  <Card className="border-border/90 shadow-lg border-t-2 border-t-primary">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <SlidersHorizontal className="w-5 h-5 text-primary" />
+                          <div>
+                            <CardTitle className="text-base font-semibold">
+                              Counterfactual "What-If" Sandbox
+                            </CardTitle>
+                            <CardDescription className="text-xs">
+                              Perturb state variables to test policy resilience and discover decision tipping points
+                            </CardDescription>
+                          </div>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            if (observationData) {
+                              setWhatIfSliders({ ...observationData });
+                              setWhatIfResult(null);
+                            }
+                          }}
+                          className="h-7 text-xs text-muted-foreground hover:text-foreground gap-1"
+                        >
+                          <RotateCcw className="size-3" /> Reset to State
+                        </Button>
+                      </div>
+                    </CardHeader>
+
+                    <CardContent className="p-5 space-y-5">
+                      {/* Sliders Grid */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {Object.entries(whatIfSliders).map(([key, val]) => {
+                          const [min, max, step] = getSliderBounds(key, val);
+                          const originalVal = observationData?.[key] ?? val;
+                          const isModified = Math.abs(val - originalVal) > 0.001;
+
+                          return (
+                            <div key={key} className="rounded-lg border border-border/70 bg-card p-3 space-y-2">
+                              <div className="flex justify-between items-center text-xs">
+                                <span className="font-medium capitalize">{key.replace(/_/g, ' ')}</span>
+                                <div className="flex items-center gap-1.5">
+                                  {isModified && (
+                                    <Badge variant="outline" className="text-[0.6rem] px-1 py-0 h-3.5 text-primary border-primary/40">
+                                      Modified
+                                    </Badge>
+                                  )}
+                                  <span className="font-mono font-bold text-foreground">
+                                    {val.toFixed(3)}
+                                  </span>
+                                </div>
+                              </div>
+                              <Slider
+                                min={min}
+                                max={max}
+                                step={step}
+                                value={[val]}
+                                onValueChange={([newVal]) => {
+                                  setWhatIfSliders((prev) => ({ ...prev, [key]: newVal }));
+                                  setWhatIfResult(null);
+                                }}
+                                className="py-1"
+                              />
+                              <div className="flex justify-between text-[0.62rem] font-mono text-muted-foreground">
+                                <span>Min: {min.toFixed(1)}</span>
+                                <span>Actual: {originalVal.toFixed(2)}</span>
+                                <span>Max: {max.toFixed(1)}</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Evaluate Button */}
+                      <Button
+                        onClick={handleEvaluateWhatIf}
+                        disabled={isEvaluatingWhatIf}
+                        className="w-full font-semibold gap-2 shadow-md"
+                      >
+                        <Zap className="size-4 fill-current" />
+                        {isEvaluatingWhatIf ? "Evaluating Policy Response..." : "Evaluate Counterfactual Policy Choice"}
+                      </Button>
+
+                      {/* Counterfactual Verdict Result */}
+                      {whatIfResult && (
+                        <div
+                          className={`rounded-xl border p-4 text-xs space-y-3 animate-in fade-in-50 ${
+                            whatIfResult.decision_shifted
+                              ? 'border-amber-500/50 bg-amber-950/20'
+                              : 'border-emerald-500/40 bg-emerald-950/20'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              {whatIfResult.decision_shifted ? (
+                                <Zap className="size-4 text-amber-400 fill-amber-400" />
+                              ) : (
+                                <CheckCircle2 className="size-4 text-emerald-400" />
+                              )}
+                              <span className="font-bold text-sm">
+                                {whatIfResult.decision_shifted ? "Policy Decision Shifted" : "Policy Decision Maintained"}
+                              </span>
+                            </div>
+                            <Badge variant="outline" className="text-[0.65rem] font-mono">
+                              Confidence: {(whatIfResult.confidence_score * 100).toFixed(0)}%
+                            </Badge>
+                          </div>
+
+                          <p className="text-muted-foreground leading-relaxed">
+                            {whatIfResult.shift_explanation}
+                          </p>
+
+                          <div className="grid grid-cols-2 gap-3 pt-1">
+                            <div className="rounded-md border border-border/60 bg-card/60 p-2.5">
+                              <span className="text-[0.65rem] text-muted-foreground block">Counterfactual Action</span>
+                              <span className="font-heading font-bold text-foreground text-sm">
+                                {whatIfResult.chosen_action_name}
+                              </span>
+                            </div>
+                            <div className="rounded-md border border-border/60 bg-card/60 p-2.5">
+                              <span className="text-[0.65rem] text-muted-foreground block">Original Action</span>
+                              <span className="font-heading font-bold text-muted-foreground text-sm">
+                                {explanationData?.chosen_action_name || "Push Cart Right"}
+                              </span>
+                            </div>
+                          </div>
                         </div>
                       )}
                     </CardContent>
@@ -938,103 +882,53 @@ const ExplainableRL: React.FC = () => {
                 </div>
               </div>
 
-              {/* Decision Confidence Heatmap */}
-              <Card>
+              {/* Confidence Heatmap Card */}
+              <Card className="border-border/80">
                 <CardHeader>
-                  <CardTitle className="flex items-center justify-between">
-                    <Tooltip delayDuration={200}>
-                      <TooltipTrigger asChild>
-                        <div className="flex items-center gap-2">
-                          <Flame className="w-5 h-5" />
-                          Decision Confidence Heatmap
-                        </div>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom" align="start" className="max-w-xs">
-                        <p>Visual representation of the agent's confidence in different regions. Warmer colors (green) = higher confidence, cooler colors (red) = lower confidence.</p>
-                      </TooltipContent>
-                    </Tooltip>
+                  <CardTitle className="flex items-center justify-between text-sm">
+                    <div className="flex items-center gap-2">
+                      <Flame className="w-4 h-4 text-orange-500" />
+                      Observation Space Confidence Heatmap
+                    </div>
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => setShowHeatmap(!showHeatmap)}
-                      className="flex items-center gap-2"
+                      className="h-7 text-xs gap-1.5"
                     >
-                      {showHeatmap ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      {showHeatmap ? 'Hide' : 'Show'} Heatmap
+                      {showHeatmap ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      {showHeatmap ? 'Hide' : 'Show'}
                     </Button>
                   </CardTitle>
-                  <CardDescription>
-                    Agent's confidence levels across the observation space
+                  <CardDescription className="text-xs">
+                    Confidence distribution across state spatial coordinates
                   </CardDescription>
                 </CardHeader>
-                {showHeatmap && (
-                  <CardContent>
-                    {isLoading ? (
-                      <Skeleton className="h-64 w-full" />
-                    ) : explanationData ? (
-                      <div className="space-y-4">
-                        <div className="grid grid-cols-4 gap-2 justify-center max-w-sm mx-auto">
-                          {explanationData.confidence_heatmap.map((row, y) =>
-                            row.map((value, x) => (
-                              <HeatmapCell
-                                key={`${x}-${y}`}
-                                value={value}
-                                x={x}
-                                y={y}
-                              />
-                            ))
-                          )}
-                        </div>
-
-                        {/* Legend */}
-                        <div className="flex items-center justify-center gap-4 text-sm">
-                          <div className="flex items-center gap-2">
-                            <div className="w-4 h-4 bg-red-500 rounded"></div>
-                            <span>Low Confidence</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <div className="w-4 h-4 bg-yellow-500 rounded"></div>
-                            <span>Moderate</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <div className="w-4 h-4 bg-green-500 rounded"></div>
-                            <span>High Confidence</span>
-                          </div>
-                        </div>
+                {showHeatmap && explanationData && (
+                  <CardContent className="space-y-4">
+                    <div className="grid grid-cols-4 gap-2 justify-center max-w-sm mx-auto">
+                      {explanationData.confidence_heatmap.map((row, y) =>
+                        row.map((value, x) => (
+                          <HeatmapCell key={`${x}-${y}`} value={value} x={x} y={y} />
+                        ))
+                      )}
+                    </div>
+                    <div className="flex items-center justify-center gap-4 text-xs text-muted-foreground">
+                      <div className="flex items-center gap-1.5">
+                        <div className="w-3 h-3 bg-red-500 rounded"></div>
+                        <span>Low Confidence</span>
                       </div>
-                    ) : (
-                      <div className="text-center py-8 text-muted-foreground">
-                        Load a trained model to see confidence heatmap
+                      <div className="flex items-center gap-1.5">
+                        <div className="w-3 h-3 bg-yellow-500 rounded"></div>
+                        <span>Moderate</span>
                       </div>
-                    )}
+                      <div className="flex items-center gap-1.5">
+                        <div className="w-3 h-3 bg-green-500 rounded"></div>
+                        <span>High Confidence</span>
+                      </div>
+                    </div>
                   </CardContent>
                 )}
-              </Card>
-
-              {/* Tips Section */}
-              <Card className="border-info/20 bg-info/5">
-                <CardContent className="pt-6">
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2 text-info">
-                      <span>💡</span>
-                      <span className="text-sm">
-                        <strong>Tip:</strong> Higher Q-values indicate actions the agent believes will lead to better outcomes
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 text-info">
-                      <span>⚖️</span>
-                      <span className="text-sm">
-                        <strong>Balance:</strong> Watch for consistent action preferences to understand your agent's strategy
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 text-info">
-                      <span>🔄</span>
-                      <span className="text-sm">
-                        <strong>Analysis:</strong> Use the pause feature to examine specific decision moments in detail
-                      </span>
-                    </div>
-                  </div>
-                </CardContent>
               </Card>
             </>
           )}

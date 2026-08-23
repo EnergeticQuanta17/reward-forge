@@ -38,16 +38,17 @@ const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
   currentStep,
   totalSteps,
   isPlaying,
-  timelineSteps,
+  timelineSteps = [],
   onStepChange,
   onPlayPause,
-  onSkipToStart,
-  onSkipToEnd,
-  onStepBack,
-  onStepForward,
+  onSkipToStart = () => onStepChange(1),
+  onSkipToEnd = () => onStepChange(totalSteps),
+  onStepBack = () => onStepChange(Math.max(1, currentStep - 1)),
+  onStepForward = () => onStepChange(Math.min(totalSteps, currentStep + 1)),
   onStepBack10,
   onStepForward10
 }) => {
+  const safeTimelineSteps = Array.isArray(timelineSteps) ? timelineSteps : [];
   const getStepColor = (reward: number) => {
     if (reward > 0) return 'bg-success';
     if (reward < 0) return 'bg-destructive';
@@ -83,7 +84,7 @@ const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
             
             {/* Step Markers */}
             <div className="absolute inset-0 flex items-center">
-              {timelineSteps.map((step, index) => (
+              {safeTimelineSteps.map((step, index) => (
                 <div
                   key={step.step}
                   className={`absolute w-1 h-full ${getStepColor(step.reward)} cursor-pointer transition-all hover:scale-y-150`}

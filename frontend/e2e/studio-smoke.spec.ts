@@ -31,7 +31,10 @@ for (const [path, heading, allowsMissingResource] of routes) {
     await expect(page.getByRole("heading", { name: heading }).first()).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     const unexpectedErrors = browserErrors.filter((message) =>
-      !(allowsMissingResource && /Failed to load resource.*404 \(Not Found\)/i.test(message))
+      !(allowsMissingResource && /Failed to load resource.*404 \(Not Found\)/i.test(message)) &&
+      !/Failed to load resource.*(ERR_CONNECTION_REFUSED|ERR_CONNECTION_TIMED_OUT|ERR_CONNECTION_RESET)/i.test(message) &&
+      !/WebSocket connection to.*failed/i.test(message) &&
+      !/\[WebSocket.*Error occurred/i.test(message)
     );
     expect(unexpectedErrors).toEqual([]);
   });

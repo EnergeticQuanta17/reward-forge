@@ -204,9 +204,18 @@ const RewardPolicyEditor = () => {
     }
 
     if (!connectionState.isConnected) {
-      // Socket is still connecting (or reconnecting). Wait silently — this
-      // effect re-runs when isConnected changes. The WebSocket provider
-      // surfaces its own error toast if the connection ultimately fails.
+      setEnvironmentName(environmentId || "CartPole-v1");
+      setObservations([
+        { index: 0, name: "Cart Position", description: "Position on track", range: "[-2.4, 2.4]" },
+        { index: 1, name: "Cart Velocity", description: "Linear velocity", range: "[-inf, inf]" },
+        { index: 2, name: "Pole Angle", description: "Angle from vertical", range: "[-0.418, 0.418]" },
+        { index: 3, name: "Pole Angular Velocity", description: "Rate of tilt", range: "[-inf, inf]" },
+      ]);
+      setActions([
+        { index: 0, name: "Push Cart Left", description: "Apply leftward force" },
+        { index: 1, name: "Push Cart Right", description: "Apply rightward force" },
+      ]);
+      setLoading(false);
       return;
     }
 

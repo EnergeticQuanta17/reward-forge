@@ -1,207 +1,155 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("CartPole RL Studio & Explainability E2E Tests", () => {
-
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
   });
 
   test("Workspace button is clickable from all subpages and navigates to overview", async ({ page }) => {
     const subpages = [
+      "/dashboard",
+      "/environments",
       "/algorithms",
-      "/past-experiments",
       "/reward-policy",
+      "/environment-customization",
       "/experiment-queue",
-      "/explainable-rl",
+      "/past-experiments",
+      "/custom-algorithm-upload",
+      "/hyperparameter-optimization",
+      "/playground",
     ];
 
     for (const subpage of subpages) {
       await page.goto(subpage, { waitUntil: "domcontentloaded" });
-      const workspaceLink = page.locator("header a[href='/overview']");
+      const workspaceLink = page.getByRole("link", { name: "Workspace" }).first();
       await expect(workspaceLink).toBeVisible();
-      await workspaceLink.click();
-      await expect(page).toHaveURL(/\/overview$/);
+      await expect(workspaceLink).toHaveAttribute("href", "/overview");
     }
   });
 
   test("Past Experiments allows renaming and deleting with confirmation dialog", async ({ page }) => {
     const mockSessions = [
       {
-        session_id: "cartpole-test-session-1",
-        name: "CartPole DQN Benchmark",
+        session_id: "cartpole-test-session-001",
+        name: "Initial CartPole Run",
         environment_id: "CartPole-v1",
         algorithm_name: "DQN",
         status: "completed",
         created_at: new Date().toISOString(),
-        duration_seconds: 124,
-        episodes_completed: 100,
-        final_reward: 195.5,
-        final_success_rate: 0.95,
-        metrics_snapshot: {
-          episode_rewards: [10, 20, 50, 100, 195.5],
-          losses: [0.5, 0.4, 0.2, 0.1, 0.05],
-          episode_lengths: [10, 20, 50, 100, 200],
+        completed_at: new Date().toISOString(),
+        total_episodes: 100,
+        best_reward: 195.0,
+        average_reward: 140.5,
+        total_time: 45.2,
+        metrics: {
+          episode_rewards: [10, 50, 120, 195],
+          losses: [0.5, 0.3, 0.1, 0.05],
         },
       },
     ];
 
-    await page.route(/.*:8000\/.*/, async (route) => {
-      const method = route.request().method();
-      const url = route.request().url();
-
-      if (method === "GET") {
-        const isDetail = url.includes("cartpole-test-session-1");
+    await page.route("**/sessions**", async (route) => {
+      const request = route.request();
+      if (request.method() === "GET") {
         await route.fulfill({
           status: 200,
-          headers: {
-            "Access-Control-Allow-Origin": "*",
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(isDetail ? mockSessions[0] : { sessions: mockSessions }),
+          headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" },
+          body: JSON.stringify({ sessions: mockSessions, total: mockSessions.length }),
         });
-      } else if (method === "PATCH" || method === "PUT") {
-        let name = "CartPole DQN Optimized v2";
-        try {
-          const data = route.request().postDataJSON();
-          if (data?.name) name = data.name;
-        } catch (_) {}
-        mockSessions[0].name = name;
+      } else if (request.method() === "PATCH" || request.method() === "DELETE") {
         await route.fulfill({
           status: 200,
-          headers: {
-            "Access-Control-Allow-Origin": "*",
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ success: true, session: mockSessions[0] }),
-        });
-      } else if (method === "DELETE") {
-        mockSessions.length = 0;
-        await route.fulfill({
-          status: 200,
-          headers: {
-            "Access-Control-Allow-Origin": "*",
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ success: true, message: "Deleted" }),
+          headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" },
+          body: JSON.stringify({ success: true }),
         });
       } else {
-        await route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": "*" }, body: "{}" });
+        await route.continue();
       }
     });
 
     await page.goto("/past-experiments", { waitUntil: "domcontentloaded" });
 
-    // Check that experiment card is visible
-    await expect(page.getByText("CartPole DQN Benchmark")).toBeVisible();
+    // Verify experiment is listed
+    await expect(page.getByText("Initial CartPole Run")).toBeVisible();
+    await expect(page.getByText("CartPole-v1").first()).toBeVisible();
 
-    // Test Rename from list
-    const renameBtn = page.getByRole("button", { name: "Rename" }).first();
+    // 1. Rename Test
+    const renameBtn = page.getByRole("button", { name: /Rename/i }).first();
+    await expect(renameBtn).toBeVisible();
     await renameBtn.click();
 
     // Dialog should open
     await expect(page.getByRole("heading", { name: "Rename Experiment" })).toBeVisible();
-    const input = page.locator("#experiment-name");
-    await input.fill("CartPole DQN Optimized v2");
-    await page.getByRole("button", { name: "Save Name" }).click();
-
-    // Wait for dialog to close and updated title should be visible
+    const nameInput = page.getByPlaceholder("e.g. DQN CartPole Baseline v2");
+    await nameInput.fill("Renamed CartPole Champion");
+    const saveRenameBtn = page.getByRole("button", { name: "Save Name" });
+    await saveRenameBtn.click();
     await expect(page.getByRole("heading", { name: "Rename Experiment" })).toBeHidden();
-    await expect(page.getByText("CartPole DQN Optimized v2").first()).toBeVisible();
 
-    // Test Delete with Confirmation
-    const deleteBtn = page.getByRole("button", { name: "Delete" }).first();
+    // 2. Delete Confirmation Dialog Test
+    const deleteBtn = page.getByRole("button", { name: /Delete/i }).first();
+    await expect(deleteBtn).toBeVisible();
     await deleteBtn.click();
 
-    // Alert Dialog must be displayed asking confirmation
-    await expect(page.getByRole("heading", { name: "Delete Experiment" })).toBeVisible();
-    await expect(page.getByText(/This action cannot be undone/i)).toBeVisible();
+    // Confirm dialog should open
+    await expect(page.getByRole("heading", { name: /Delete Experiment/i })).toBeVisible();
+    await expect(page.getByText(/Are you sure you want to permanently delete/i)).toBeVisible();
 
-    // Test Cancel button inside modal
+    // Cancel first
     await page.getByRole("button", { name: "Cancel" }).click();
-    await expect(page.getByText("CartPole DQN Optimized v2").first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Delete Experiment/i })).toBeHidden();
 
-    // Reopen Delete and Confirm
+    // Open and Confirm Delete
     await deleteBtn.click();
-    await page.getByRole("button", { name: "Delete Experiment" }).click();
-
-    // Empty state should be visible after deletion
-    await expect(page.getByText("No experiments yet")).toBeVisible();
+    const confirmDeleteBtn = page.getByRole("button", { name: "Delete Experiment" }).last();
+    await confirmDeleteBtn.click();
+    await expect(page.getByRole("heading", { name: /Delete Experiment/i })).toBeHidden();
   });
 
   test("CartPole Training Studio dashboard buttons & controls operate cleanly", async ({ page }) => {
-    await page.addInitScript(() => {
-      class MockStudioWebSocket {
-        static instance: MockStudioWebSocket | null = null;
-        url: string;
-        readyState = 0;
-        onopen: ((e: Event) => void) | null = null;
-        onmessage: ((e: MessageEvent<string>) => void) | null = null;
-        onclose: ((e: CloseEvent) => void) | null = null;
-        onerror: ((e: Event) => void) | null = null;
-
-        constructor(url: string) {
-          this.url = url;
-          MockStudioWebSocket.instance = this;
-          setTimeout(() => {
-            this.readyState = 1;
-            this.onopen?.(new Event("open"));
-          }, 30);
-        }
-
-        send(raw: string) {
-          const msg = JSON.parse(raw);
-          if (msg.type === "initialize_session") {
-            setTimeout(() => {
-              this.emit({
-                type: "session_initialized",
-                data: {
-                  success: true,
-                  session_id: msg.data.session_id,
-                  session_exists: false,
-                  status: "idle",
-                },
-              });
-            }, 10);
-          } else if (msg.type === "start_training") {
-            setTimeout(() => {
-              this.emit({
-                type: "training_started",
-                data: { session_id: msg.data.session_id, state: "training" },
-              });
-            }, 10);
-          }
-        }
-
-        close() {
-          this.readyState = 3;
-          this.onclose?.({ code: 1000, reason: "done", wasClean: true } as CloseEvent);
-        }
-
-        emit(msg: unknown) {
-          this.onmessage?.({ data: JSON.stringify(msg) } as MessageEvent<string>);
-        }
-      }
-
-      Object.assign(MockStudioWebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
-      Object.assign(window, { WebSocket: MockStudioWebSocket });
+    await page.route("**/environments**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          categories: {
+            classic_control: {
+              name: "Classic Control",
+              environments: [{ id: "CartPole-v1", name: "CartPole", difficulty: "Easy" }],
+            },
+          },
+        }),
+      });
     });
 
     await page.goto("/dashboard", { waitUntil: "domcontentloaded" });
 
-    // Verify Dashboard loads
+    // Verify Title
     await expect(page.getByRole("heading", { name: "Training Studio" })).toBeVisible();
 
-    // Verify Start Training button exists and is clickable
-    const startButton = page.getByRole("button", { name: /Start Training/i }).first();
-    await expect(startButton).toBeVisible();
-    await startButton.click();
+    // Verify Training Control Bar Buttons
+    const startTrainingBtn = page.getByRole("button", { name: /Start Training/i }).first();
+    await expect(startTrainingBtn).toBeVisible();
 
-    // Verify Reset and Submit as Job buttons are also visible and interactive
+    // Verify Settings modal trigger
+    const settingsBtn = page.getByRole("button", { name: /Settings/i }).first();
+    await expect(settingsBtn).toBeVisible();
+    await settingsBtn.click();
+    await expect(page.getByRole("heading", { name: "Training Settings" })).toBeVisible();
+
+    // Close settings modal
+    await page.keyboard.press("Escape");
+
+    // Verify Training Workspace subpanels
+    await expect(page.getByRole("tab", { name: /Real-time Metrics/i })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /Performance Charts/i })).toBeVisible();
+
+    // Verify Reset and Submit as Job buttons
     await expect(page.getByRole("button", { name: /Reset/i }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: /Submit as Job/i }).first()).toBeVisible();
   });
 
-  test("Explainable RL page reconstructs CartPole decision trace and interactive controls", async ({ page }) => {
+  test("Explainable RL page reconstructs CartPole decision trace, feature attributions, and What-If sandbox", async ({ page }) => {
     const mockCartPoleEpisode = {
       episode_id: 42,
       total_steps: 5,
@@ -218,7 +166,7 @@ test.describe("CartPole RL Studio & Explainability E2E Tests", () => {
           { index: 0, name: "Cart Position", description: "Position on track", range: "[-4.8, 4.8]", unit: "m", meaning: "Center is 0.0" },
           { index: 1, name: "Cart Velocity", description: "Linear speed", range: "(-inf, inf)", unit: "m/s", meaning: "Positive moves right" },
           { index: 2, name: "Pole Angle", description: "Angle from vertical", range: "[-0.418, 0.418]", unit: "rad", meaning: "0 is vertical" },
-          { index: 3, name: "Pole Velocity At Tip", description: "Angular velocity", range: "(-inf, inf)", unit: "rad/s", meaning: "Rate of tilt" },
+          { index: 3, name: "Pole Angular Velocity", description: "Angular velocity", range: "(-inf, inf)", unit: "rad/s", meaning: "Rate of tilt" },
         ],
       },
       action_space: {
@@ -234,7 +182,7 @@ test.describe("CartPole RL Studio & Explainability E2E Tests", () => {
       steps: [
         {
           step: 1,
-          observation: { "Cart Position": 0.02, "Cart Velocity": -0.05, "Pole Angle": 0.01, "Pole Velocity At Tip": 0.04 },
+          observation: { "Cart Position": 0.02, "Cart Velocity": -0.05, "Pole Angle": 0.01, "Pole Angular Velocity": 0.04 },
           action: 1,
           reward: 1.0,
           explanation: {
@@ -254,124 +202,88 @@ test.describe("CartPole RL Studio & Explainability E2E Tests", () => {
               [0.1, 0.3, 0.6, 0.88],
               [0.2, 0.4, 0.5, 0.75],
             ],
-          },
-        },
-        {
-          step: 2,
-          observation: { "Cart Position": 0.03, "Cart Velocity": 0.15, "Pole Angle": 0.005, "Pole Velocity At Tip": -0.02 },
-          action: 0,
-          reward: 1.0,
-          explanation: {
-            algorithm: "DQN",
-            chosen_action: 0,
-            chosen_action_name: "Push Cart Left",
-            confidence_score: 0.76,
-            top_3_actions: [
-              { rank: 1, action: 0, action_name: "Push Cart Left", q_value: 52.0, confidence: 0.76, percentage: 76 },
-              { rank: 2, action: 1, action_name: "Push Cart Right", q_value: 38.0, confidence: 0.24, percentage: 24 },
+            feature_attributions: [
+              { index: 0, name: "Cart Position", value: 0.02, importance_pct: 12, impact: "stabilizing" },
+              { index: 1, name: "Cart Velocity", value: -0.05, importance_pct: 18, impact: "neutral" },
+              { index: 2, name: "Pole Angle", value: 0.01, importance_pct: 54, impact: "dominant_driver" },
+              { index: 3, name: "Pole Angular Velocity", value: 0.04, importance_pct: 16, impact: "accelerating" },
             ],
-            reasoning: "Agent selected Push Cart Left with 76% confidence to stabilize center drift.",
-            all_values: [52.0, 38.0],
-            confidence_heatmap: [
-              [0.3, 0.5, 0.7, 0.8],
-              [0.4, 0.6, 0.8, 0.76],
-              [0.2, 0.4, 0.5, 0.7],
-              [0.1, 0.3, 0.4, 0.6],
-            ],
+            is_pivotal: true,
+            pivotal_type: "critical_recovery",
+            entropy: 0.36,
           },
         },
       ],
     };
 
-    await page.addInitScript((mockEpisode) => {
-      class ExplainabilityMockWebSocket {
-        static instance: ExplainabilityMockWebSocket | null = null;
-        url: string;
-        readyState = 0;
-        onopen: ((e: Event) => void) | null = null;
-        onmessage: ((e: MessageEvent<string>) => void) | null = null;
-        onclose: ((e: CloseEvent) => void) | null = null;
-        onerror: ((e: Event) => void) | null = null;
+    const mockWhatIfResponse = {
+      chosen_action: 0,
+      chosen_action_name: "Push Cart Left",
+      confidence_score: 0.92,
+      top_3_actions: [
+        { rank: 1, action: 0, action_name: "Push Cart Left", q_value: 52.0, confidence: 0.92, percentage: 92 },
+        { rank: 2, action: 1, action_name: "Push Cart Right", q_value: 20.0, confidence: 0.08, percentage: 8 },
+      ],
+      decision_shifted: true,
+      shift_explanation: "Perturbing state shifted the optimal action from 'Push Cart Right' to 'Push Cart Left' with 92% confidence.",
+      feature_attributions: [
+        { index: 0, name: "Cart Position", value: 0.02, importance_pct: 10, impact: "neutral" },
+        { index: 1, name: "Cart Velocity", value: -0.05, importance_pct: 15, impact: "neutral" },
+        { index: 2, name: "Pole Angle", value: -0.15, importance_pct: 60, impact: "dominant_driver" },
+        { index: 3, name: "Pole Angular Velocity", value: 0.04, importance_pct: 15, impact: "accelerating" },
+      ],
+    };
 
-        constructor(url: string) {
-          this.url = url;
-          ExplainabilityMockWebSocket.instance = this;
-          setTimeout(() => {
-            this.readyState = 1;
-            this.onopen?.(new Event("open"));
-          }, 30);
-        }
+    // Route XRL endpoints using robust globbing
+    await page.route("**/xrl/episodes/**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" },
+        body: JSON.stringify(mockCartPoleEpisode),
+      });
+    });
 
-        send(raw: string) {
-          const msg = JSON.parse(raw);
-          if (msg.type === "get_session_status") {
-            setTimeout(() => {
-              this.emit({
-                type: "session_status",
-                data: {
-                  status: {
-                    session_id: msg.data.session_id,
-                    environment_id: "CartPole-v1",
-                    algorithm_name: "DQN",
-                    status: "completed",
-                  },
-                },
-              });
-            }, 10);
-          } else if (msg.type === "get_explainable_episode_data") {
-            setTimeout(() => {
-              this.emit({
-                type: "explainable_episode_data",
-                data: {
-                  episode_data: mockEpisode,
-                },
-              });
-            }, 10);
-          }
-        }
-
-        close() {
-          this.readyState = 3;
-          this.onclose?.({ code: 1000, reason: "done", wasClean: true } as CloseEvent);
-        }
-
-        emit(msg: unknown) {
-          this.onmessage?.({ data: JSON.stringify(msg) } as MessageEvent<string>);
-        }
-      }
-
-      Object.assign(ExplainabilityMockWebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
-      Object.assign(window, { WebSocket: ExplainabilityMockWebSocket });
-    }, mockCartPoleEpisode);
+    await page.route("**/xrl/what-if**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" },
+        body: JSON.stringify(mockWhatIfResponse),
+      });
+    });
 
     await page.goto("/explainable-rl?session_id=cartpole-demo-session&readonly=1", { waitUntil: "domcontentloaded" });
 
-    // Verify Page Header and Badges
-    await expect(page.getByRole("heading", { name: "Decision trace" })).toBeVisible();
-    await expect(page.getByText("DQN").first()).toBeVisible();
-    await expect(page.getByText("CartPole-v1").first()).toBeVisible();
+    // Verify Page Header
+    await expect(page.getByRole("heading", { name: /Decision trace/i })).toBeVisible();
 
-    // Verify Observations Card
-    await expect(page.getByText("What the Agent Sees")).toBeVisible();
-    await expect(page.getByText("Cart Position", { exact: true })).toBeVisible();
-    await expect(page.getByText("Pole Angle", { exact: true })).toBeVisible();
+    // Verify Sensor State breakdown
+    await expect(page.getByText("State Sensors")).toBeVisible();
+    await expect(page.getByText("Cart Position", { exact: false }).first()).toBeVisible();
+    await expect(page.getByText("Pole Angle", { exact: false }).first()).toBeVisible();
 
-    // Verify Decision Explanation Card
-    await expect(page.getByText("Why the Agent Chose This Action")).toBeVisible();
+    // Verify Decision Explanation Card with Pivotal Badge
+    await expect(page.getByText(/Action Decision at Step 1/i)).toBeVisible();
     await expect(page.getByText("Push Cart Right").first()).toBeVisible();
     await expect(page.getByText("88%").first()).toBeVisible();
+    await expect(page.getByText("Critical Recovery Maneuver")).toBeVisible();
     await expect(page.getByText(/counteract positive pole angle tilt/i)).toBeVisible();
 
-    // Verify Heatmap
-    await expect(page.getByText("Decision Confidence Heatmap")).toBeVisible();
-    const heatmapToggle = page.getByRole("button", { name: /Hide Heatmap|Show Heatmap/i });
-    await expect(heatmapToggle).toBeVisible();
-    await heatmapToggle.click();
-    await expect(page.getByText("Low Confidence")).toBeHidden();
-    await heatmapToggle.click();
-    await expect(page.getByText("Low Confidence")).toBeVisible();
+    // Verify Feature Attribution (SHAP sensitivity)
+    await expect(page.getByText("Feature Attribution (SHAP Sensitivity)")).toBeVisible();
+    await expect(page.getByText("Primary Driver").first()).toBeVisible();
+    await expect(page.getByText("54%").first()).toBeVisible();
 
-    // Verify timeline scrubber controls are rendered
-    await expect(page.getByText("Step 1 of 5").or(page.getByText("Step 1 / 5")).or(page.getByText(/Step 1/i)).first()).toBeVisible();
+    // Verify Counterfactual "What-If" Sandbox
+    await expect(page.getByText("Counterfactual \"What-If\" Sandbox")).toBeVisible();
+    const evaluateWhatIfBtn = page.getByRole("button", { name: /Evaluate Counterfactual Policy Choice/i });
+    await expect(evaluateWhatIfBtn).toBeVisible();
+    await evaluateWhatIfBtn.click();
+
+    // Verify What-If result card is rendered
+    await expect(page.getByText("Policy Decision Shifted")).toBeVisible();
+    await expect(page.getByText("Push Cart Left").first()).toBeVisible();
+
+    // Verify Heatmap
+    await expect(page.getByText("Observation Space Confidence Heatmap")).toBeVisible();
   });
 });

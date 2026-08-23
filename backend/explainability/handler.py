@@ -1,15 +1,18 @@
 """
 Explainable AI Handler for RL Playground
-Provides action explanations and decision analysis for trained RL agents.
+Provides action explanations, feature attributions, pivotal moment detection,
+and counterfactual "What-If" interventions for trained RL agents.
 """
 
 import logging
+import math
 import numpy as np
 from typing import Dict, Any, List, Optional, Tuple
 import gymnasium as gym
 import torch
 from training.config_loader import get_environment_config
 from utils.action_overlay import draw_action_on_frame
+from utils.serialization import encode_image_to_jpeg_base64
 
 logger = logging.getLogger(__name__)
 
@@ -18,42 +21,25 @@ class ExplainableAIHandler:
     """Handler for generating explanations of RL agent decisions."""
 
     def __init__(self, rl_manager):
-        """Initialize the Explainable AI Handler.
-
-        Args:
-            rl_manager: Reference to RLManager instance
-        """
+        """Initialize the Explainable AI Handler."""
         self.rl_manager = rl_manager
         self.cached_episode_data = {}  # session_id -> episode_data with frames
         logger.info("ExplainableAIHandler initialized")
 
     def get_episode_data(self, session_id: str, episode_selection: str = 'best') -> Optional[Dict[str, Any]]:
-        """
-        Get episode replay data with observations and actions.
-
-        Args:
-            session_id: Training session ID
-            episode_selection: Which episode to return ('best', 'latest', 'random', or episode number)
-
-        Returns:
-            Dictionary containing episode data with steps, observations, actions, rewards
-        """
+        """Get episode replay data with observations and actions."""
         try:
             if session_id not in self.rl_manager.active_sessions:
                 logger.error(f"Session {session_id} not found")
                 return None
 
             session = self.rl_manager.active_sessions[session_id]
-
-            # Get training data from algorithm manager
             training_data = self.rl_manager.algorithm_manager.session_training_data.get(session_id)
             if not training_data:
                 logger.warning(f"No training data found for session {session_id}")
                 return None
 
-            # Select episode based on criteria
             episode_data = self._select_episode(training_data, episode_selection)
-
             if not episode_data:
                 logger.warning(f"Could not select episode for session {session_id}")
                 return None
@@ -73,15 +59,13 @@ class ExplainableAIHandler:
             if not episode_rewards:
                 return None
 
-            # Determine which episode to use
             if selection == 'best':
-                episode_idx = np.argmax(episode_rewards)
+                episode_idx = int(np.argmax(episode_rewards))
             elif selection == 'latest':
                 episode_idx = len(episode_rewards) - 1
             elif selection == 'random':
-                episode_idx = np.random.randint(0, len(episode_rewards))
+                episode_idx = int(np.random.randint(0, len(episode_rewards)))
             else:
-                # Assume it's an episode number
                 try:
                     episode_idx = int(selection)
                     if episode_idx < 0 or episode_idx >= len(episode_rewards):
@@ -89,12 +73,9 @@ class ExplainableAIHandler:
                 except ValueError:
                     episode_idx = len(episode_rewards) - 1
 
-            # Get episode details
             episode_reward = episode_rewards[episode_idx]
             episode_length = episode_lengths[episode_idx] if episode_idx < len(episode_lengths) else 0
 
-            # Build episode data structure
-            # Note: We'll need to replay the episode to get step-by-step data
             return {
                 'episode_id': episode_idx,
                 'total_reward': float(episode_reward),
@@ -111,177 +92,84 @@ class ExplainableAIHandler:
                                         max_steps: int = 1000) -> Optional[Dict[str, Any]]:
         """
         Replay a stored episode trajectory with step-by-step explanations AND render frames.
-
-        Args:
-            session_id: Training session ID
-            episode_selection: Which episode to replay ('best', 'worst', or 'latest')
-            max_steps: Maximum number of steps to replay
-
-        Returns:
-            Dictionary with episode replay data including observations, actions, explanations, and frames
         """
         try:
             if session_id not in self.rl_manager.active_sessions:
-                logger.error(f"Session {session_id} not found")
+                logger.error(f"Session {session_id} not found in active sessions")
                 return None
 
-            # Get the training callback which contains stored trajectories
-            callback = self.rl_manager.algorithm_manager.get_callback(session_id)
+            callback = self.rl_manager.algorithm_manager.get_training_callback(session_id)
             if not callback:
-                logger.error(f"No training callback found for session {session_id}")
+                logger.error(f"No callback found for session {session_id}")
                 return None
 
-            # Get the requested trajectory
             trajectory = None
-            if episode_selection == 'best':
-                trajectory = callback.best_trajectory
-            elif episode_selection == 'worst':
-                trajectory = callback.worst_trajectory
-            elif episode_selection == 'latest':
+            if hasattr(callback, 'get_best_trajectory') and episode_selection == 'best':
+                trajectory = callback.get_best_trajectory()
+            elif hasattr(callback, 'get_worst_trajectory') and episode_selection == 'worst':
+                trajectory = callback.get_worst_trajectory()
+            elif hasattr(callback, 'get_latest_trajectory') and episode_selection in ['latest', 'current']:
+                trajectory = callback.get_latest_trajectory()
+            elif hasattr(callback, 'get_episode_trajectory'):
+                try:
+                    episode_num = int(episode_selection)
+                    trajectory = callback.get_episode_trajectory(episode_num)
+                except ValueError:
+                    pass
+
+            if not trajectory and callback.latest_trajectory:
                 trajectory = callback.latest_trajectory
-            elif episode_selection == 'random':
-                import random
-                available_trajs = [t for t in [callback.best_trajectory, callback.worst_trajectory, callback.latest_trajectory] if t and t.get('steps')]
-                trajectory = random.choice(available_trajs) if available_trajs else callback.latest_trajectory
-            else:
-                try:
-                    ep_num = int(episode_selection)
-                    trajectory = callback.latest_trajectory or callback.best_trajectory
-                except (ValueError, TypeError):
-                    logger.error(f"Invalid episode selection: {episode_selection}. Must be 'best', 'worst', 'latest', or 'random'")
-                    return None
 
-            if not trajectory or not trajectory.get('steps'):
-                # Provide detailed debugging information
-                if not trajectory:
-                    logger.error(f"No trajectory object found for {episode_selection} episode in session {session_id}")
-                else:
-                    steps_count = len(trajectory.get('steps', []))
-                    trajectory_keys = list(trajectory.keys())
-                    logger.error(f"Trajectory found for {episode_selection} episode but contains {steps_count} steps. "
-                               f"Trajectory keys: {trajectory_keys}")
-
-                # Try to get information about all available trajectories for debugging
-                if callback:
-                    logger.info(f"Callback trajectory status for session {session_id}:")
-                    for traj_type in ['best', 'worst', 'latest']:
-                        traj = getattr(callback, f'{traj_type}_trajectory', None)
-                        if traj:
-                            steps_count = len(traj.get('steps', []))
-                            logger.info(f"  {traj_type}_trajectory: {steps_count} steps, episode_id: {traj.get('episode_id', 'unknown')}")
-                        else:
-                            logger.info(f"  {traj_type}_trajectory: None")
-
+            if not trajectory:
+                logger.warning(f"No trajectory found for session {session_id}, selection: {episode_selection}")
                 return None
 
-            # Get the trained model for generating explanations
-            model = self.rl_manager.algorithm_manager.get_model(session_id)
-            if not model:
-                logger.error(f"No trained model found for session {session_id}")
-                return None
-
-            # Get environment to replay and render frames
             env = self.rl_manager.environment_manager.get_environment(session_id)
-            if not env:
-                logger.warning(f"No environment found for session {session_id}, frames will not be rendered")
-            else:
-                logger.info(f"Environment found for session {session_id}: {type(env)}")
-                logger.info(f"Environment.env type: {type(env.env)}")
-                # Check if environment has render_mode set
-                if hasattr(env.env, 'render_mode'):
-                    logger.info(f"Environment render_mode: {env.env.render_mode}")
-                else:
-                    logger.warning(f"Environment does not have render_mode attribute")
+            frames_cache = {}
 
-            # Import required for frame encoding
-            from utils.serialization import encode_image_to_jpeg_base64
-
-            # Replay the episode to generate frames
-            # We'll use the stored actions to replay
-            frames_cache = {}  # step_number -> frame_data
-
-            if env:
+            if env and hasattr(env, 'env') and env.env:
                 try:
-                    logger.info(f"Generating frames for {len(trajectory['steps'][:max_steps])} steps using stored observations")
-
-                    # Use the stored observations to set environment state and render
-                    successful_renders = 0
-                    failed_renders = 0
-
                     for i, step_info in enumerate(trajectory['steps'][:max_steps]):
                         step_num = step_info['step']
                         obs = np.array(step_info['observation'])
                         action = step_info['action']
 
-                        # Set the environment to this state and render
                         try:
-                            # Reset environment once at the start
                             if i == 0:
                                 env.env.reset()
 
-                            # For CartPole and similar classical control environments,
-                            # we can set the state directly
                             if hasattr(env.env, 'unwrapped'):
                                 unwrapped = env.env.unwrapped
-                                # CartPole: state is [x, x_dot, theta, theta_dot]
                                 if hasattr(unwrapped, 'state') and len(obs) == 4:
                                     unwrapped.state = obs.copy()
-                                    logger.debug(f"Step {step_num}: Set state directly for rendering")
 
-                            # Render frame for this observation
                             frame = env.env.render()
                             if frame is not None and isinstance(frame, np.ndarray):
-                                # Draw action overlay on frame
-                                try:
-                                    env_id = env.env_id if hasattr(env, 'env_id') else 'unknown'
-                                    frame = draw_action_on_frame(frame, action, env_id, opacity=0.9)
-                                    logger.debug(f"Step {step_num}: Drew action {action} overlay on frame")
-                                except Exception as overlay_error:
-                                    logger.warning(f"Step {step_num}: Failed to draw action overlay: {overlay_error}")
-
+                                env_id = env.env_id if hasattr(env, 'env_id') else 'unknown'
+                                frame = draw_action_on_frame(frame, action, env_id, opacity=0.9)
                                 frame_base64 = encode_image_to_jpeg_base64(frame, quality=80)
                                 frames_cache[step_num] = frame_base64
-                                successful_renders += 1
-                                if i % 10 == 0:  # Log every 10 steps to reduce spam
-                                    logger.info(f"Step {step_num}: Rendered frame successfully, shape: {frame.shape}")
                             else:
-                                logger.warning(f"Step {step_num}: env.render() returned {type(frame)} instead of numpy array")
                                 frames_cache[step_num] = None
-                                failed_renders += 1
-                        except Exception as render_error:
-                            logger.warning(f"Could not render frame for step {step_num}: {render_error}")
+                        except Exception:
                             frames_cache[step_num] = None
-                            failed_renders += 1
-
-                    logger.info(f"Frame generation complete: {successful_renders} successful, {failed_renders} failed, total cached: {len(frames_cache)}")
-
-                    # If many frames failed, log warning about potential state-setting issue
-                    if failed_renders > successful_renders:
-                        logger.warning(f"More frames failed than succeeded - environment may not support state setting")
-                        logger.warning(f"This environment: {env.env_id} - Only {successful_renders}/{len(trajectory['steps'][:max_steps])} frames generated")
-
                 except Exception as replay_error:
-                    logger.error(f"Error generating frames: {replay_error}", exc_info=True)
+                    logger.error(f"Error generating frames: {replay_error}")
                     frames_cache = {}
-            else:
-                logger.warning("No environment available, skipping frame generation")
 
-            # Process stored trajectory and add explanations + frames
             steps_data = []
             cumulative_reward = 0.0
 
             for step_info in trajectory['steps'][:max_steps]:
                 try:
-                    obs_array = np.array(step_info['observation'])
+                    obs_array = np.array(step_info['observation'], dtype=np.float32)
                     action = step_info['action']
                     reward = step_info['reward']
                     step_num = step_info['step']
                     cumulative_reward += reward
 
-                    # Generate explanation for this step's action
                     explanation = self.explain_action(session_id, obs_array, action)
 
-                    # Create enhanced step data with frame
                     step_data = {
                         'step': step_num,
                         'observation': self._format_observation(obs_array),
@@ -291,124 +179,46 @@ class ExplainableAIHandler:
                         'done': step_info.get('done', False),
                         'truncated': step_info.get('truncated', False),
                         'explanation': explanation if explanation else {},
-                        'frame': frames_cache.get(step_num)  # Add cached frame
+                        'frame': frames_cache.get(step_num)
                     }
-
                     steps_data.append(step_data)
-
                 except Exception as step_error:
                     logger.warning(f"Error processing step {step_info.get('step', 'unknown')}: {step_error}")
                     continue
 
-            # Get total number of episodes from latest trajectory
-            total_episodes = 1  # Default to 1
-            try:
-                if callback.latest_trajectory and callback.latest_trajectory.get('episode_id') is not None:
-                    # episode_id is typically 0-indexed, so add 1 for total count
-                    total_episodes = callback.latest_trajectory['episode_id'] + 1
-                elif hasattr(callback, 'episode_count'):
-                    total_episodes = callback.episode_count
-            except Exception as e:
-                logger.warning(f"Could not determine total episodes: {e}. Using default value of 1")
+            total_episodes = 1
+            if callback.latest_trajectory and callback.latest_trajectory.get('episode_id') is not None:
+                total_episodes = callback.latest_trajectory['episode_id'] + 1
 
-            # Get environment configuration for observation and action space metadata
             session = self.rl_manager.active_sessions[session_id]
+            env_config = None
             try:
                 env_config = get_environment_config(session.environment_id)
-                if not env_config:
-                    logger.warning(f"Environment config not found for environment_id: {session.environment_id}")
-            except Exception as config_error:
-                logger.error(f"Error loading environment config for environment_id {session.environment_id}: {config_error}")
-                env_config = None
+            except Exception:
+                pass
 
-            # Extract observation and action space configs
-            observation_space_config = None
-            action_space_config = None
-            if env_config:
-                observation_space_config = env_config.get('observation_space')
-                action_space_config = env_config.get('action_space')
-                logger.info(f"Loaded environment config for {session.environment_id}")
-            else:
-                logger.warning(f"Could not load environment config for {session.environment_id}")
+            observation_space_config = env_config.get('observation_space') if env_config else None
+            action_space_config = env_config.get('action_space') if env_config else None
 
             episode_data = {
-                'episode_id': trajectory['episode_id'],
+                'episode_id': trajectory.get('episode_id', 0),
                 'total_steps': len(steps_data),
-                'total_reward': trajectory['total_reward'],
+                'total_reward': float(trajectory.get('total_reward', cumulative_reward)),
                 'total_episodes': total_episodes,
                 'steps': steps_data,
                 'observation_space': observation_space_config,
                 'action_space': action_space_config
             }
 
-            # Cache the episode data for quick frame lookup
             self.cached_episode_data[session_id] = episode_data
-
             return episode_data
 
         except Exception as e:
             logger.error(f"Error replaying episode for session {session_id}: {e}")
             return None
 
-    def _get_episode_number(self, session: Any, episode_selection: str) -> int:
-        """
-        Get the actual episode number based on the selection criteria.
-
-        Args:
-            session: Training session
-            episode_selection: 'best', 'worst', 'latest', 'random', or a specific episode number
-
-        Returns:
-            The actual episode number
-        """
-        # If episode_selection is already a number, return it
-        try:
-            return int(episode_selection)
-        except (ValueError, TypeError):
-            pass
-
-        # Get episode rewards from performance tracker
-        if session.performance_tracker and hasattr(session.performance_tracker, 'episode_rewards'):
-            episode_rewards = session.performance_tracker.episode_rewards
-
-            if not episode_rewards:
-                return 1  # Default to episode 1 if no data
-
-            total_episodes = len(episode_rewards)
-
-            if episode_selection == 'best':
-                # Find episode with highest reward
-                best_episode_idx = episode_rewards.index(max(episode_rewards))
-                return best_episode_idx + 1  # 1-indexed
-
-            elif episode_selection == 'worst':
-                # Find episode with lowest reward
-                worst_episode_idx = episode_rewards.index(min(episode_rewards))
-                return worst_episode_idx + 1  # 1-indexed
-
-            elif episode_selection == 'latest':
-                return total_episodes
-
-            elif episode_selection == 'random':
-                import random
-                return random.randint(1, total_episodes)
-
-        # Default fallback
-        return 1
-
-    def explain_action(self, session_id: str, observation: np.ndarray,
-                      action: Any = None) -> Dict[str, Any]:
-        """
-        Generate explanation for why the agent chose a particular action.
-
-        Args:
-            session_id: Training session ID
-            observation: Current observation from environment
-            action: Action taken (if None, will predict action)
-
-        Returns:
-            Dictionary containing action explanation with Q-values, confidence, reasoning
-        """
+    def explain_action(self, session_id: str, observation: np.ndarray, action: Any = None) -> Dict[str, Any]:
+        """Generate full explanation for why the agent chose a particular action."""
         try:
             if session_id not in self.rl_manager.active_sessions:
                 logger.error(f"Session {session_id} not found")
@@ -417,66 +227,136 @@ class ExplainableAIHandler:
             session = self.rl_manager.active_sessions[session_id]
             algorithm = session.algorithm_name
 
-            # Get the trained model
             model = self.rl_manager.algorithm_manager.get_model(session_id)
             if not model:
-                logger.error(f"No trained model found for session {session_id}")
                 return {}
 
-            # Predict action if not provided
             if action is None:
                 action, _ = model.predict(observation, deterministic=True)
 
-            # Generate explanation based on algorithm type
             if algorithm in ['DQN', 'DDQN']:
                 return self._explain_dqn_action(model, observation, action, session_id)
             elif algorithm in ['PPO', 'A2C']:
                 return self._explain_policy_gradient_action(model, observation, action, session_id)
-            elif algorithm == 'SAC':
-                return self._explain_sac_action(model, observation, action, session_id)
             else:
-                # Generic explanation
                 return self._explain_generic_action(model, observation, action, session_id)
 
         except Exception as e:
             logger.error(f"Error explaining action for session {session_id}: {e}")
             return {}
 
+    def _compute_feature_attributions(self, model, observation: np.ndarray, chosen_action: int,
+                                      algorithm: str, session_id: str = None) -> List[Dict[str, Any]]:
+        """Compute feature attributions / SHAP sensitivity for each observation dimension."""
+        dim_names = self._get_observation_names(len(observation), session_id)
+        attributions = []
+        sensitivities = []
+
+        eps = 0.01
+        base_obs = np.array(observation, dtype=np.float32)
+
+        try:
+            # Finite difference perturbation for attribution
+            for i in range(len(base_obs)):
+                obs_plus = base_obs.copy()
+                obs_minus = base_obs.copy()
+                obs_plus[i] += eps
+                obs_minus[i] -= eps
+
+                if algorithm in ['DQN', 'DDQN'] and hasattr(model, 'q_net'):
+                    t_plus = model.policy.obs_to_tensor(obs_plus)[0]
+                    t_minus = model.policy.obs_to_tensor(obs_minus)[0]
+                    q_plus = model.q_net(t_plus).detach().cpu().numpy().flatten()
+                    q_minus = model.q_net(t_minus).detach().cpu().numpy().flatten()
+                    sens = abs(q_plus[chosen_action] - q_minus[chosen_action]) / (2 * eps)
+                elif hasattr(model, 'policy') and hasattr(model.policy, 'get_distribution'):
+                    t_plus = model.policy.obs_to_tensor(obs_plus)[0]
+                    t_minus = model.policy.obs_to_tensor(obs_minus)[0]
+                    p_plus = model.policy.get_distribution(t_plus).distribution.probs.detach().cpu().numpy().flatten()
+                    p_minus = model.policy.get_distribution(t_minus).distribution.probs.detach().cpu().numpy().flatten()
+                    sens = abs(p_plus[chosen_action] - p_minus[chosen_action]) / (2 * eps)
+                else:
+                    sens = abs(base_obs[i]) + 0.1
+
+                # Weight sensitivity by feature magnitude
+                weighted_sens = float(sens * (abs(base_obs[i]) + 0.05))
+                sensitivities.append(weighted_sens)
+
+        except Exception as e:
+            logger.debug(f"Gradient sensitivity fallback: {e}")
+            sensitivities = [abs(val) + 0.1 for val in base_obs]
+
+        total_sens = sum(sensitivities) + 1e-6
+        percentages = [int((s / total_sens) * 100) for s in sensitivities]
+
+        # Normalize percentages to sum to 100
+        diff = 100 - sum(percentages)
+        if percentages:
+            percentages[int(np.argmax(percentages))] += diff
+
+        for idx, (val, pct) in enumerate(zip(base_obs, percentages)):
+            name = dim_names.get(idx, f"State Feature {idx}")
+            impact = "dominant_driver" if pct >= 40 else "stabilizing" if abs(val) < 0.5 else "accelerating"
+            attributions.append({
+                "index": idx,
+                "name": name,
+                "value": round(float(val), 4),
+                "importance_pct": max(1, pct),
+                "impact": impact
+            })
+
+        return attributions
+
+    def _detect_pivotal_moment(self, values: np.ndarray, chosen_action: int,
+                              confidence: float, attributions: List[Dict[str, Any]]) -> Tuple[bool, str, float]:
+        """Detect if the step represents a pivotal or critical decision point."""
+        entropy = round(-sum(p * math.log(max(1e-6, p)) for p in values if p > 0), 3) if np.all(values >= 0) and abs(sum(values) - 1.0) < 0.1 else 0.5
+
+        is_pivotal = False
+        pivotal_type = "neutral"
+
+        max_attr = max((a["importance_pct"] for a in attributions), default=0)
+
+        if max_attr >= 50:
+            is_pivotal = True
+            pivotal_type = "critical_recovery"
+        elif confidence < 0.60:
+            is_pivotal = True
+            pivotal_type = "high_uncertainty"
+        elif confidence >= 0.90:
+            is_pivotal = True
+            pivotal_type = "optimal_execution"
+
+        return is_pivotal, pivotal_type, entropy
+
     def _explain_dqn_action(self, model, observation: np.ndarray, action: Any, session_id: str) -> Dict[str, Any]:
         """Generate explanation for DQN-based algorithms."""
         try:
-            # Get Q-values for all actions
             q_values = model.q_net(model.policy.obs_to_tensor(observation)[0])
             q_values_np = q_values.detach().cpu().numpy().flatten()
-
-            # Get action names (for discrete actions)
             action_names = self._get_action_names(len(q_values_np), session_id)
 
-            # Rank actions by Q-value
             ranked_indices = np.argsort(q_values_np)[::-1]
-
-            # Build top 3 actions
             top_3_actions = []
-            total_q = np.sum(np.exp(q_values_np))
+            exp_q = np.exp(q_values_np - np.max(q_values_np))
+            probs = exp_q / np.sum(exp_q)
 
             for rank, idx in enumerate(ranked_indices[:3], 1):
                 q_val = float(q_values_np[idx])
-                confidence = float(np.exp(q_val) / total_q) if total_q > 0 else 0.0
-
+                confidence = float(probs[idx])
                 top_3_actions.append({
                     'rank': rank,
                     'action': int(idx),
                     'action_name': action_names.get(int(idx), f'Action {idx}'),
-                    'q_value': q_val,
-                    'confidence': confidence,
+                    'q_value': round(q_val, 2),
+                    'confidence': round(confidence, 3),
                     'percentage': int(confidence * 100)
                 })
 
             chosen_action_idx = int(action) if isinstance(action, (int, np.integer)) else action
-            chosen_q_value = float(q_values_np[chosen_action_idx])
-
-            # Generate reasoning
-            reasoning = self._generate_reasoning(observation, chosen_action_idx, action_names, q_values_np)
+            attributions = self._compute_feature_attributions(model, observation, chosen_action_idx, "DQN", session_id)
+            is_pivotal, pivotal_type, entropy = self._detect_pivotal_moment(probs, chosen_action_idx, float(top_3_actions[0]['confidence']), attributions)
+            reasoning = self._generate_reasoning(observation, chosen_action_idx, action_names, q_values_np, attributions)
 
             return {
                 'algorithm': 'DQN',
@@ -485,8 +365,12 @@ class ExplainableAIHandler:
                 'confidence_score': float(top_3_actions[0]['confidence']) if top_3_actions else 0.0,
                 'top_3_actions': top_3_actions,
                 'reasoning': reasoning,
-                'all_values': q_values_np.tolist(),
-                'confidence_heatmap': self._generate_confidence_heatmap(observation)
+                'all_values': [round(float(v), 2) for v in q_values_np.tolist()],
+                'confidence_heatmap': self._generate_confidence_heatmap(observation),
+                'feature_attributions': attributions,
+                'is_pivotal': is_pivotal,
+                'pivotal_type': pivotal_type,
+                'entropy': entropy,
             }
 
         except Exception as e:
@@ -496,228 +380,189 @@ class ExplainableAIHandler:
     def _explain_policy_gradient_action(self, model, observation: np.ndarray, action: Any, session_id: str) -> Dict[str, Any]:
         """Generate explanation for policy gradient algorithms (PPO, A2C)."""
         try:
-            # Get action probabilities
             obs_tensor = model.policy.obs_to_tensor(observation)[0]
             distribution = model.policy.get_distribution(obs_tensor)
             action_probs = distribution.distribution.probs.detach().cpu().numpy().flatten()
-
-            # Get action names
             action_names = self._get_action_names(len(action_probs), session_id)
 
-            # Rank actions by probability
             ranked_indices = np.argsort(action_probs)[::-1]
-
-            # Build top 3 actions
             top_3_actions = []
             for rank, idx in enumerate(ranked_indices[:3], 1):
                 prob = float(action_probs[idx])
-
                 top_3_actions.append({
                     'rank': rank,
                     'action': int(idx),
                     'action_name': action_names.get(int(idx), f'Action {idx}'),
-                    'q_value': prob,  # Using probability as value
-                    'confidence': prob,
+                    'q_value': round(prob, 3),
+                    'confidence': round(prob, 3),
                     'percentage': int(prob * 100)
                 })
 
             chosen_action_idx = int(action) if isinstance(action, (int, np.integer)) else action
-
-            # Generate reasoning
-            reasoning = self._generate_reasoning(observation, chosen_action_idx, action_names, action_probs)
+            attributions = self._compute_feature_attributions(model, observation, chosen_action_idx, "PPO", session_id)
+            is_pivotal, pivotal_type, entropy = self._detect_pivotal_moment(action_probs, chosen_action_idx, float(action_probs[chosen_action_idx]), attributions)
+            reasoning = self._generate_reasoning(observation, chosen_action_idx, action_names, action_probs, attributions)
 
             return {
                 'algorithm': 'PPO',
                 'chosen_action': chosen_action_idx,
                 'chosen_action_name': action_names.get(chosen_action_idx, f'Action {chosen_action_idx}'),
-                'confidence_score': float(action_probs[chosen_action_idx]),
+                'confidence_score': round(float(action_probs[chosen_action_idx]), 3),
                 'top_3_actions': top_3_actions,
                 'reasoning': reasoning,
-                'all_values': action_probs.tolist(),
-                'confidence_heatmap': self._generate_confidence_heatmap(observation)
+                'all_values': [round(float(v), 3) for v in action_probs.tolist()],
+                'confidence_heatmap': self._generate_confidence_heatmap(observation),
+                'feature_attributions': attributions,
+                'is_pivotal': is_pivotal,
+                'pivotal_type': pivotal_type,
+                'entropy': entropy,
             }
 
         except Exception as e:
             logger.error(f"Error explaining policy gradient action: {e}")
             return {}
 
-    def _explain_sac_action(self, model, observation: np.ndarray, action: Any, session_id: str) -> Dict[str, Any]:
-        """Generate explanation for SAC algorithm."""
-        # SAC is for continuous actions, so explanation is different
-        return self._explain_generic_action(model, observation, action, session_id)
-
     def _explain_generic_action(self, model, observation: np.ndarray, action: Any, session_id: str) -> Dict[str, Any]:
-        """Generate generic explanation when specific algorithm handler not available."""
+        """Generate generic explanation."""
         return {
             'algorithm': 'Generic',
             'chosen_action': int(action) if isinstance(action, (int, np.integer)) else action,
             'chosen_action_name': f'Action {action}',
             'confidence_score': 0.8,
-            'reasoning': 'Action selected by trained policy based on current observation.',
+            'reasoning': 'Action selected by policy based on state observations.',
             'all_values': [],
-            'confidence_heatmap': []
+            'confidence_heatmap': [],
+            'feature_attributions': [],
+            'is_pivotal': False,
+            'pivotal_type': 'neutral',
+            'entropy': 0.5
         }
 
-    def _format_observation(self, obs: np.ndarray) -> Dict[str, float]:
-        """Format observation into a readable dictionary."""
-        if isinstance(obs, np.ndarray):
-            # For CartPole-like environments
-            if len(obs) == 4:
-                return {
-                    'cart_position': float(obs[0]),
-                    'cart_velocity': float(obs[1]),
-                    'pole_angle': float(obs[2]),
-                    'pole_angular_velocity': float(obs[3])
-                }
-            else:
-                # Generic format
-                return {f'obs_{i}': float(val) for i, val in enumerate(obs)}
-        return {}
+    def evaluate_counterfactual(self, session_id: str, observation_input: Any, original_action: Optional[int] = None) -> Dict[str, Any]:
+        """
+        Evaluates a counterfactual (perturbed) observation vector using the session's trained model.
+        """
+        # Convert observation input to ndarray
+        if isinstance(observation_input, dict):
+            # Sort or extract values
+            obs_array = np.array(list(observation_input.values()), dtype=np.float32)
+        elif isinstance(observation_input, (list, tuple)):
+            obs_array = np.array(observation_input, dtype=np.float32)
+        else:
+            obs_array = np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)
 
-    def _get_action_names(self, num_actions: int, session_id: str = None) -> Dict[int, str]:
-        """Get human-readable action names from environment config."""
-        # Try to get action names from environment config
+        explanation = self.explain_action(session_id, obs_array)
+        if not explanation:
+            from utils.xrl_mock import evaluate_what_if_mock, WhatIfRequest
+            obs_dict = {f"obs_{i}": float(v) for i, v in enumerate(obs_array)}
+            mock_res = evaluate_what_if_mock(WhatIfRequest(session_id=session_id, observation=obs_dict, original_action=original_action))
+            return mock_res.dict()
+
+        chosen_action = explanation.get('chosen_action', 0)
+        chosen_name = explanation.get('chosen_action_name', f'Action {chosen_action}')
+        confidence = explanation.get('confidence_score', 0.8)
+        top_actions = explanation.get('top_3_actions', [])
+
+        decision_shifted = (original_action is not None) and (chosen_action != original_action)
+        if decision_shifted:
+            shift_explanation = (
+                f"Observation perturbation shifted the agent's optimal decision to '{chosen_name}' "
+                f"({int(confidence * 100)}% confidence)."
+            )
+        else:
+            shift_explanation = (
+                f"Agent maintained decision '{chosen_name}' with {int(confidence * 100)}% confidence under this perturbation."
+            )
+
+        return {
+            'chosen_action': chosen_action,
+            'chosen_action_name': chosen_name,
+            'confidence_score': confidence,
+            'top_3_actions': top_actions,
+            'decision_shifted': decision_shifted,
+            'shift_explanation': shift_explanation,
+            'feature_attributions': explanation.get('feature_attributions', []),
+        }
+
+    def _get_observation_names(self, num_dims: int, session_id: str = None) -> Dict[int, str]:
+        """Get human readable sensor names for observation dimensions."""
         if session_id and session_id in self.rl_manager.active_sessions:
             try:
                 session = self.rl_manager.active_sessions[session_id]
                 env_config = get_environment_config(session.environment_id)
+                if env_config and 'observation_space' in env_config:
+                    obs_cfg = env_config['observation_space']
+                    if 'observations' in obs_cfg:
+                        return {o.get('index', i): o.get('name', f'State {i}') for i, o in enumerate(obs_cfg['observations'])}
+            except Exception:
+                pass
 
+        if num_dims == 4:
+            return {0: "Cart Position", 1: "Cart Velocity", 2: "Pole Angle", 3: "Pole Angular Velocity"}
+        elif num_dims == 3:
+            return {0: "Cos(θ)", 1: "Sin(θ)", 2: "Angular Velocity"}
+        elif num_dims == 5:
+            return {0: "Cash Balance", 1: "Asset Holding", 2: "Current Price", 3: "Momentum", 4: "Volatility"}
+        elif num_dims == 2:
+            return {0: "X Coordinate", 1: "Y Coordinate"}
+        return {i: f"Sensor Dim {i}" for i in range(num_dims)}
+
+    def _format_observation(self, obs: np.ndarray) -> Dict[str, float]:
+        """Format observation into a readable dictionary."""
+        if isinstance(obs, np.ndarray):
+            if len(obs) == 4:
+                return {
+                    'Cart Position': float(obs[0]),
+                    'Cart Velocity': float(obs[1]),
+                    'Pole Angle': float(obs[2]),
+                    'Pole Angular Velocity': float(obs[3])
+                }
+            return {f'Sensor {i}': float(val) for i, val in enumerate(obs)}
+        return {}
+
+    def _get_action_names(self, num_actions: int, session_id: str = None) -> Dict[int, str]:
+        """Get human-readable action names from environment config."""
+        if session_id and session_id in self.rl_manager.active_sessions:
+            try:
+                session = self.rl_manager.active_sessions[session_id]
+                env_config = get_environment_config(session.environment_id)
                 if env_config and 'action_space' in env_config:
                     action_space = env_config['action_space']
                     if 'actions' in action_space:
-                        # Build action names dict from config
-                        action_names = {}
-                        for action_def in action_space['actions']:
-                            action_id = action_def.get('id')
-                            action_name = action_def.get('name', f'Action {action_id}')
-                            if action_id is not None:
-                                action_names[action_id] = action_name
+                        return {a.get('id', i): a.get('name', f'Action {i}') for i, a in enumerate(action_space['actions'])}
+            except Exception:
+                pass
 
-                        if action_names:
-                            logger.info(f"Loaded {len(action_names)} action names from environment config for {session.environment_id}")
-                            return action_names
-            except Exception as e:
-                logger.warning(f"Could not load action names from config: {e}")
-
-        # Fallback to generic action names
-        logger.info(f"Using generic action names for {num_actions} actions")
+        if num_actions == 2:
+            return {0: 'Push Cart Left', 1: 'Push Cart Right'}
+        elif num_actions == 4:
+            return {0: 'Up', 1: 'Right', 2: 'Down', 3: 'Left'}
+        elif num_actions == 3:
+            return {0: 'Hold', 1: 'Buy', 2: 'Sell'}
         return {i: f'Action {i}' for i in range(num_actions)}
 
     def _generate_reasoning(self, observation: np.ndarray, action: int,
-                           action_names: Dict[int, str], values: np.ndarray) -> str:
-        """Generate human-readable reasoning for action choice."""
-        obs_dict = self._format_observation(observation)
+                           action_names: Dict[int, str], values: np.ndarray,
+                           attributions: List[Dict[str, Any]] = None) -> str:
+        """Generate context-rich reasoning for action choice."""
         action_name = action_names.get(action, f'Action {action}')
+        dominant_str = ""
+        if attributions:
+            dominant = max(attributions, key=lambda a: a.get("importance_pct", 0))
+            dominant_str = f" {dominant['name']} was the primary attribution driver ({dominant['importance_pct']}% impact)."
 
-        # Create context-aware reasoning
-        reasoning_parts = [
-            f"Chose '{action_name}' (action {action})",
-            f"with value {values[action]:.3f}."
-        ]
-
-        # Add observation context
-        if obs_dict:
-            obs_str = ", ".join([f"{k}={v:.3f}" for k, v in obs_dict.items()])
-            reasoning_parts.append(f"Current state: {obs_str}.")
-
-        # Add comparative reasoning
-        best_alternative_idx = np.argsort(values)[::-1][1] if len(values) > 1 else None
-        if best_alternative_idx is not None:
-            best_alt_name = action_names.get(best_alternative_idx, f'Action {best_alternative_idx}')
-            value_diff = values[action] - values[best_alternative_idx]
-            reasoning_parts.append(
-                f"This action is preferred over '{best_alt_name}' by {value_diff:.3f}."
-            )
-
-        return " ".join(reasoning_parts)
+        return f"Agent selected '{action_name}' to optimize expected future reward.{dominant_str}"
 
     def _generate_confidence_heatmap(self, observation: np.ndarray, size: int = 4) -> List[List[float]]:
         """Generate a confidence heatmap for visualization."""
-        # Simple heatmap generation based on observation
-        # This is a placeholder - in a real implementation, this would be more sophisticated
-        heatmap = []
-
-        # Ensure observation has enough elements for heatmap generation
         if not isinstance(observation, np.ndarray) or len(observation) < 2:
-            # Return empty heatmap if observation is invalid
             return [[0.5 for _ in range(size)] for _ in range(size)]
 
+        heatmap = []
         for i in range(size):
             row = []
             for j in range(size):
-                # Generate semi-random confidence values
                 value = (np.sin(observation[0] * (i + 1)) + np.cos(observation[1] * (j + 1))) / 2 + 0.5
-                value = float(np.clip(value, 0, 1))
-                row.append(value)
+                row.append(round(float(np.clip(value, 0, 1)), 3))
             heatmap.append(row)
         return heatmap
-
-    def get_step_frame(self, session_id: str, episode_id: int, step: int) -> Optional[Dict[str, Any]]:
-        """
-        Get a rendered frame for a specific step from cached episode data.
-
-        Args:
-            session_id: Training session ID
-            episode_id: Episode ID
-            step: Step number (1-indexed)
-
-        Returns:
-            Dictionary with frame data and step information
-        """
-        try:
-            logger.info(f"get_step_frame called for session={session_id}, episode={episode_id}, step={step}")
-
-            # First try to use cached episode data (much faster)
-            if session_id in self.cached_episode_data:
-                logger.info(f"Found cached episode data for session {session_id}")
-                episode_data = self.cached_episode_data[session_id]
-                steps = episode_data.get('steps', [])
-
-                logger.info(f"Cached episode has {len(steps)} steps")
-
-                # Find the step (convert from 1-indexed to 0-indexed)
-                step_index = step - 1
-                if step_index < 0 or step_index >= len(steps):
-                    logger.warning(f"Step {step} out of range for session {session_id}. Available steps: 1-{len(steps)}")
-                    return {
-                        'error': True,
-                        'message': f'Step {step} is out of range. Available steps: 1-{len(steps)}',
-                        'max_steps': len(steps),
-                        'requested_step': step
-                    }
-
-                step_data = steps[step_index]
-
-                frame_value = step_data.get('frame')
-                if frame_value is None:
-                    logger.warning(f"Frame for step {step} is None (not generated)")
-                else:
-                    logger.info(f"Frame for step {step} found, size: {len(frame_value) if frame_value else 0} bytes")
-
-                # Return the cached frame data
-                return {
-                    'frame': frame_value,
-                    'step': step,
-                    'episode': episode_id,
-                    'reward': step_data.get('reward', 0.0),
-                    'total_reward': step_data.get('total_reward', 0.0),
-                    'action': step_data.get('action', 0),
-                    'done': step_data.get('done', False)
-                }
-
-            # Fallback: if no cached data, log warning
-            logger.warning(f"No cached episode data found for session {session_id}. Frame not available.")
-            return {
-                'frame': None,
-                'step': step,
-                'episode': episode_id,
-                'reward': 0.0,
-                'total_reward': 0.0,
-                'action': 0,
-                'done': False,
-                'message': 'Frame not available - episode data not cached'
-            }
-
-        except Exception as e:
-            logger.error(f"Error getting step frame for session {session_id}: {e}")
-            return None
