@@ -27,9 +27,10 @@ if 'DISPLAY' in os.environ:
 import asyncio
 import logging
 import sys
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 import traceback
 from datetime import datetime
+from pathlib import Path
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -164,13 +165,23 @@ class JobExecutor:
         """
         logger.info(f"Starting training for job {job.id}: {job.name}")
 
+        # Step budget vs episode budget
+        if job.totalTimesteps is not None and job.totalTimesteps > 0:
+            total_timesteps = job.totalTimesteps
+            max_episodes = None
+        else:
+            total_timesteps = 20000
+            max_episodes = job.episodes
+
         # Create RLManager session
         session_id = await self.rl_manager.create_session(
             environment_id=job.environment,
             algorithm_name=job.algorithm,
             hyperparameters=job.hyperparameters or {},
-            total_timesteps=20000,  # Will be overridden by max_episodes
-            max_episodes=job.episodes
+            total_timesteps=total_timesteps,
+            max_episodes=max_episodes,
+            reward_policy_id=job.rewardPolicyId,
+            seed=job.seed,
         )
 
         logger.info(f"Created RLManager session {session_id} for job {job.id}")
@@ -230,7 +241,7 @@ class JobExecutor:
         success = await self.rl_manager.start_training(
             session_id,
             async_progress_callback,
-            max_episodes=job.episodes
+            max_episodes=max_episodes
         )
 
         if not success:
@@ -280,6 +291,19 @@ class JobExecutor:
             final_metrics['comprehensive_metrics'] = comprehensive_metrics
         except Exception as e:
             logger.warning(f"Could not export comprehensive metrics: {e}")
+
+        # Get episode terms from callback if available and persist
+        try:
+            callback = self.rl_manager.algorithm_manager.get_callback(session_id)
+            if callback and getattr(callback, "episode_term_history", None):
+                final_metrics["episode_terms"] = callback.episode_term_history
+                artifacts = RunArtifacts().latest(session_id)
+                if artifacts:
+                    lines = [json.dumps(t) for t in callback.episode_term_history]
+                    RunArtifacts().save_text(session_id, artifacts["run_id"], "episode_terms.jsonl", "\n".join(lines))
+                    final_metrics["episode_terms_path"] = str(RunArtifacts().file(session_id, artifacts["run_id"], "episode_terms.jsonl"))
+        except Exception as e:
+            logger.warning(f"Could not persist episode_terms: {e}")
 
         return final_metrics
 
@@ -333,6 +357,59 @@ def execute_training_job(job_id: str, **kwargs):
                 job.modelPath = model_path
             job.videoPath = artifacts.get("video_url")
 
+            # Persist episode_terms.jsonl if available
+            episode_terms = final_metrics.get("episode_terms")
+            if episode_terms:
+                try:
+                    lines = [json.dumps(t) for t in episode_terms]
+                    RunArtifacts().save_text(session_id, artifacts["run_id"], "episode_terms.jsonl", "\n".join(lines))
+                    final_metrics["episode_terms_path"] = str(RunArtifacts().file(session_id, artifacts["run_id"], "episode_terms.jsonl"))
+                except Exception as e:
+                    logger.warning(f"Failed to persist episode_terms.jsonl: {e}")
+
+            # Run Forge evaluation in worker if tagged
+            if job.tags and job.tags.get("evaluate") == "forge" and model_path:
+                try:
+                    logger.info(f"Executing Forge evaluation inside worker for job {job_id}")
+                    from policy_loop.evaluator import evaluate_generic
+                    from rewards.policy_manager import get_reward_policy_manager
+                    
+                    policy_mgr = get_reward_policy_manager()
+                    reward_policy = None
+                    if job.rewardPolicyId:
+                        reward_policy = policy_mgr.load_policy(job.environment, job.rewardPolicyId)
+                    
+                    fitness_spec = (job.hyperparameters or {}).get("fitness_spec")
+                    if not fitness_spec and reward_policy and reward_policy.metadata:
+                        fitness_spec = reward_policy.metadata.get("fitness_spec")
+                    
+                    role = job.tags.get("role", "search")
+                    eval_seeds = [11, 23, 37, 41, 59] if role in ("validation", "baseline") else [42]
+                    video_stem = f"forge-eval-{job.id}"
+                    
+                    eval_result = evaluate_generic(
+                        checkpoint_path=Path(model_path),
+                        environment_id=job.environment,
+                        algorithm_id=job.algorithm,
+                        seeds=eval_seeds,
+                        max_steps=500,
+                        fitness_spec=fitness_spec,
+                        reward_policy=reward_policy,
+                        video_dir=Path(VIDEO_SAVE_PATH),
+                        video_stem=video_stem,
+                        keyframes=6
+                    )
+                    
+                    RunArtifacts().save_json(session_id, artifacts["run_id"], "forge_evaluation.json", eval_result)
+                    eval_result["evaluation_path"] = str(RunArtifacts().file(session_id, artifacts["run_id"], "forge_evaluation.json"))
+                    final_metrics["forge_evaluation"] = eval_result
+                    if eval_result.get("video_url"):
+                        job.videoPath = eval_result["video_url"]
+                    logger.info(f"Forge evaluation completed successfully for job {job_id}")
+                except Exception as eval_err:
+                    logger.error(f"Forge evaluation failed for job {job_id}: {eval_err}\n{traceback.format_exc()}")
+                    final_metrics["forge_evaluation_error"] = str(eval_err)
+
         # Mark job as completed
         job.status = JobStatus.COMPLETED
         job.completedAt = datetime.utcnow().isoformat()
@@ -349,8 +426,8 @@ def execute_training_job(job_id: str, **kwargs):
         logger.info(f"=== Job {job_id} completed successfully ===")
         if model_path:
             logger.info(f"  Model: {model_path}")
-        if video_path:
-            logger.info(f"  Video: {video_path}")
+        if job.videoPath:
+            logger.info(f"  Video: {job.videoPath}")
 
     except Exception as e:
         logger.error(f"=== Job {job_id} failed: {e} ===")

@@ -120,8 +120,39 @@ class RunArtifacts:
                 continue
         return sorted(results, key=lambda run: run.get('created_at', ''), reverse=True)
 
+    ALLOWED_ARTIFACTS = {
+        'model.zip', 'demo.mp4', 'config.json', 'metrics.json',
+        'manifest.json', 'trace.json', 'provenance.json',
+        'episode_terms.jsonl', 'forge_evaluation.json', 'evaluation.json'
+    }
+
+    def save_json(self, session_id, run_id, name, data):
+        if name not in self.ALLOWED_ARTIFACTS:
+            raise ValueError(f'Unknown run artifact name: {name}')
+        with _LOCK:
+            directory = self._directory(session_id, run_id)
+            directory.mkdir(parents=True, exist_ok=True)
+            path = directory / name
+            self._json(path, data)
+            return path
+
+    def save_text(self, session_id, run_id, name, text):
+        if name not in self.ALLOWED_ARTIFACTS:
+            raise ValueError(f'Unknown run artifact name: {name}')
+        with _LOCK:
+            directory = self._directory(session_id, run_id)
+            directory.mkdir(parents=True, exist_ok=True)
+            path = directory / name
+            temp = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
+            try:
+                temp.write_text(text, encoding='utf-8')
+                os.replace(temp, path)
+            finally:
+                temp.unlink(missing_ok=True)
+            return path
+
     def file(self, session_id, run_id, name):
-        if name not in {'model.zip', 'demo.mp4', 'config.json', 'metrics.json', 'manifest.json', 'trace.json', 'provenance.json'}:
+        if name not in self.ALLOWED_ARTIFACTS:
             raise ValueError('Unknown run artifact')
         path = self._directory(session_id, run_id) / name
         if not path.is_file() or not path.resolve().is_relative_to(self.root):

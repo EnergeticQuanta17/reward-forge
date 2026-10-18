@@ -62,6 +62,7 @@ class TrainingSession:
     auto_demo: bool = True  # Legacy request flag; all finished learners now get a saved recording.
     run_id: Optional[str] = None
     execution_start: Optional[Dict[str, Any]] = None
+    seed: Optional[int] = None
 
     # Multi-agent fields (Stage 1 - Foundation)
     mode: str = 'single-agent'  # 'single-agent', 'multi-agent', 'population'
@@ -134,7 +135,8 @@ class RLManager:
     async def create_session(self, environment_id: str, algorithm_name: str,
                            hyperparameters: Dict[str, Any], total_timesteps: int,
                            max_episodes: int = None, session_id: str = None,
-                           reward_policy_id: str = None, success_threshold: float = None) -> str:
+                           reward_policy_id: str = None, success_threshold: float = None,
+                           seed: Optional[int] = None) -> str:
         """Create a new training session."""
         with self.session_lock:
             # Validate environment exists
@@ -165,6 +167,15 @@ class RLManager:
                     success_threshold = float(success_threshold)
                 except (ValueError, TypeError):
                     raise ValueError("success_threshold must be a valid number")
+
+            # Validate and configure seed
+            if seed is not None:
+                try:
+                    seed = int(seed)
+                except (ValueError, TypeError):
+                    raise ValueError("seed must be an integer or None")
+                hyperparameters = dict(hyperparameters or {})
+                hyperparameters.setdefault("seed", seed)
 
             # Check concurrent session limit
             active_training_sessions = sum(
@@ -197,7 +208,8 @@ class RLManager:
                 state=TrainingState.IDLE,
                 created_at=datetime.utcnow(),
                 reward_policy_id=reward_policy_id,
-                success_threshold=success_threshold
+                success_threshold=success_threshold,
+                seed=seed
             )
 
             self.active_sessions[session_id] = session
@@ -359,8 +371,8 @@ class RLManager:
                 session_id,
                 session.environment_id  # This now uses the updated environment_id
             )
-            logger.info(f"[_run_training] Resetting environment for session {session_id}")
-            self.environment_manager.reset_environment(session_id)
+            logger.info(f"[_run_training] Resetting environment for session {session_id} (seed={session.seed})")
+            self.environment_manager.reset_environment(session_id, seed=session.seed)
 
             # Apply custom reward policy if specified
             if session.reward_policy_id:

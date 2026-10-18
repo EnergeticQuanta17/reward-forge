@@ -42,7 +42,7 @@ async def create_job(request: dict):
             except ValueError:
                 raise HTTPException(status_code=400, detail=f"'{request['priority']}' is not a valid JobPriority")
 
-        job_request = CreateJobRequest(**request)
+        job_request = CreateJobRequest.from_dict(request)
         job = state.job_queue_manager.create_job(job_request)
 
         await broadcast_job_message(create_websocket_message('job_created', job.to_dict()))

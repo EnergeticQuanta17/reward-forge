@@ -190,3 +190,229 @@ def evaluate_checkpoint(
         "replay_url": replay_url,
         "evaluated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
+
+
+def evaluate_generic(
+    checkpoint_path: Path,
+    environment_id: str,
+    algorithm_id: str,
+    seeds: List[int],
+    max_steps: int,
+    fitness_spec: Any,
+    reward_policy: Any = None,
+    video_dir: Path | None = None,
+    video_stem: str = "forge-eval",
+    keyframes: int = 6,
+) -> Dict[str, Any]:
+    """
+    Generic evaluator for Forge candidates and baselines across Gymnasium environments.
+    """
+    checkpoint_path = Path(checkpoint_path)
+    if not checkpoint_path.is_file():
+        raise FileNotFoundError(f"Checkpoint not found: {checkpoint_path}")
+
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+    import gymnasium as gym
+    import imageio.v2 as imageio
+    import numpy as np
+    from stable_baselines3 import PPO, DQN, A2C, SAC, TD3
+    from forge.fitness import compute_fitness
+    from rewards.env_wrapper import CustomRewardWrapper
+    from training.config_loader import get_config_manager
+
+    algo_map = {
+        "PPO": PPO,
+        "DQN": DQN,
+        "A2C": A2C,
+        "SAC": SAC,
+        "TD3": TD3,
+    }
+    algo_class = algo_map.get(algorithm_id.upper())
+    if algo_class is None:
+        raise ValueError(f"Unsupported algorithm for generic evaluation: {algorithm_id}")
+
+    try:
+        with zipfile.ZipFile(checkpoint_path) as archive:
+            names = set(archive.namelist())
+            if "model_weights.zip" in names and "data" not in names:
+                model = algo_class.load(io.BytesIO(archive.read("model_weights.zip")), device="cpu")
+            else:
+                model = algo_class.load(str(checkpoint_path), device="cpu")
+    except Exception:
+        model = algo_class.load(str(checkpoint_path), device="cpu")
+
+    checkpoint_digest = hashlib.sha256(checkpoint_path.read_bytes()).hexdigest()
+
+    # Get observation names for reward wrapper
+    obs_names = []
+    try:
+        cfg = get_config_manager().get_environment(environment_id) or {}
+        obs_list = cfg.get("observation_space", {}).get("observations", [])
+        obs_names = [o.get("name", f"obs_{i}") for i, o in enumerate(obs_list)]
+    except Exception:
+        pass
+
+    episodes: List[Dict[str, Any]] = []
+    video_url = None
+    keyframe_urls: List[str] = []
+    keyframe_paths: List[str] = []
+
+    for index, seed in enumerate(seeds):
+        record = (index == 0 and video_dir is not None)
+        base_env = gym.make(environment_id, render_mode="rgb_array" if record else None)
+        if reward_policy:
+            env = CustomRewardWrapper(base_env, reward_policy, obs_names)
+        else:
+            env = base_env
+
+        frames = []
+        episode_trace = []
+        term_sums_accum: Dict[str, float] = {}
+        total_env_return = 0.0
+        total_shaped_return = 0.0
+        action_magnitudes = []
+        sign_flips = 0
+        total_action_transitions = 0
+        prev_action_arr = None
+
+        try:
+            obs, info = env.reset(seed=seed)
+            if record:
+                frame = env.render()
+                if frame is not None:
+                    frames.append(frame)
+
+            length = 0
+            terminated = False
+            truncated = False
+
+            for step in range(max_steps):
+                action, _ = model.predict(obs, deterministic=True)
+                prev_obs = obs
+                obs, reward, terminated, truncated, step_info = env.step(action)
+
+                if not isinstance(step_info, dict):
+                    step_info = {}
+
+                breakdown = step_info.get("reward_breakdown", {})
+                orig_r = float(breakdown.get("original_reward", reward))
+                shaped_r = float(breakdown.get("total_reward", reward))
+                total_env_return += orig_r
+                total_shaped_return += shaped_r
+                length = step + 1
+
+                # Track action stats
+                act_arr = np.asarray(action, dtype=float).reshape(-1)
+                action_magnitudes.append(float(np.mean(np.abs(act_arr))))
+                if prev_action_arr is not None and act_arr.size > 0 and not isinstance(env.action_space, gym.spaces.Discrete):
+                    flips = np.sum((act_arr * prev_action_arr < 0))
+                    sign_flips += int(flips)
+                    total_action_transitions += act_arr.size
+                prev_action_arr = act_arr
+
+                episode_trace.append({
+                    "obs": np.asarray(obs).reshape(-1),
+                    "prev_obs": np.asarray(prev_obs).reshape(-1),
+                    "action": act_arr,
+                    "original_reward": orig_r,
+                    "info": step_info,
+                    "t": float(length),
+                })
+
+                if record:
+                    frame = env.render()
+                    if frame is not None:
+                        frames.append(frame)
+
+                if terminated or truncated:
+                    if "episode_reward_terms" in step_info:
+                        term_sums_accum = dict(step_info["episode_reward_terms"])
+                    break
+
+            fps = base_env.metadata.get("render_fps", 30)
+        finally:
+            env.close()
+
+        # If term_sums not collected at termination, try wrapper term totals
+        if not term_sums_accum and isinstance(env, CustomRewardWrapper):
+            term_sums_accum = {
+                (r.name or r.id): float(env.term_totals.get(r.id, 0.0))
+                for r in reward_policy.rules
+            }
+
+        # Compute fitness for this episode
+        ep_fitness = compute_fitness(fitness_spec, episode_trace) if fitness_spec else total_env_return
+
+        sign_flip_rate = float(sign_flips / max(1, total_action_transitions)) if total_action_transitions > 0 else 0.0
+        mean_abs_action = float(np.mean(action_magnitudes)) if action_magnitudes else 0.0
+
+        episodes.append({
+            "seed": seed,
+            "return_env": round(total_env_return, 4),
+            "return_shaped": round(total_shaped_return, 4),
+            "fitness": round(ep_fitness, 4),
+            "length": length,
+            "terminated": bool(terminated),
+            "truncated": bool(truncated),
+            "action_stats": {
+                "mean_abs_action": round(mean_abs_action, 4),
+                "sign_flip_rate": round(sign_flip_rate, 4),
+            },
+            "term_sums": term_sums_accum,
+        })
+
+        if record and frames and video_dir is not None:
+            video_dir.mkdir(parents=True, exist_ok=True)
+            video_filename = f"{video_stem}.mp4"
+            video_path = video_dir / video_filename
+            try:
+                imageio.mimsave(video_path, frames, fps=fps)
+                video_url = f"/videos/{video_filename}"
+            except Exception as e:
+                pass
+
+            # Extract keyframes
+            n_frames = len(frames)
+            k_count = min(keyframes, n_frames)
+            if k_count > 0:
+                indices = np.linspace(0, n_frames - 1, k_count, dtype=int)
+                for ki, idx in enumerate(indices):
+                    k_filename = f"{video_stem}-frame-{ki}.jpg"
+                    k_path = video_dir / k_filename
+                    try:
+                        imageio.imwrite(k_path, frames[idx])
+                        keyframe_urls.append(f"/videos/{k_filename}")
+                        keyframe_paths.append(str(k_path))
+                    except Exception:
+                        pass
+
+    # Aggregate statistics
+    fitness_vals = [ep["fitness"] for ep in episodes]
+    env_returns = [ep["return_env"] for ep in episodes]
+    shaped_returns = [ep["return_shaped"] for ep in episodes]
+    lengths = [ep["length"] for ep in episodes]
+    term_count = sum(1 for ep in episodes if ep["terminated"])
+
+    return {
+        "checkpoint_sha256": checkpoint_digest,
+        "environment_id": environment_id,
+        "algorithm_id": algorithm_id,
+        "seeds": seeds,
+        "episodes": episodes,
+        "fitness_mean": round(float(np.mean(fitness_vals)), 4),
+        "fitness_std": round(float(np.std(fitness_vals)), 4),
+        "env_return_mean": round(float(np.mean(env_returns)), 4),
+        "shaped_return_mean": round(float(np.mean(shaped_returns)), 4),
+        "mean_return": round(float(np.mean(env_returns)), 4),
+        "mean_fitness": round(float(np.mean(fitness_vals)), 4),
+        "mean_shaped_return": round(float(np.mean(shaped_returns)), 4),
+        "episode_length_mean": round(float(np.mean(lengths)), 4),
+        "termination_rate": round(float(term_count / len(episodes)), 4),
+        "video_url": video_url,
+        "replay_url": video_url,
+        "keyframe_urls": keyframe_urls,
+        "keyframe_paths": keyframe_paths,
+        "evaluated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
+

@@ -2,7 +2,9 @@
 import ast
 import math
 import operator
+import re
 from functools import lru_cache
+import numpy as np
 
 _BINARY = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
            ast.Div: operator.truediv, ast.Pow: operator.pow}
@@ -12,6 +14,32 @@ _FUNCTIONS = {"abs": (abs, 1, 1), "min": (min, 2, 8), "max": (max, 2, 8),
               "sqrt": (math.sqrt, 1, 1), "sin": (math.sin, 1, 1),
               "cos": (math.cos, 1, 1), "clip": (lambda x, low, high: max(low, min(high, x)), 3, 3)}
 _ARRAYS = {"obs", "prev_obs", "action"}
+INFO_KEY_RE = re.compile(r"^[a-z_][a-z0-9_]{0,40}$")
+
+GRAMMAR_DOC = """Allowed variables:
+- obs[i]: current observation vector elements (integer index i >= 0)
+- prev_obs[i]: previous observation vector elements (integer index i >= 0)
+- action[i]: current action vector elements (integer index i >= 0)
+- info["key"]: scalar numeric environment info metrics (string key matching ^[a-z_][a-z0-9_]{0,40}$)
+- t: step index within the current episode (float)
+- original_reward: default environment reward for this step
+
+Allowed functions:
+- abs(x)
+- min(x1, x2, ...) [2 to 8 arguments]
+- max(x1, x2, ...) [2 to 8 arguments]
+- clip(x, low, high)
+- sqrt(x)
+- sin(x)
+- cos(x)
+
+Allowed operators:
+- Arithmetic: +, -, *, /, ** (constant exponent between -8 and 8)
+- Unary: -, +, not
+- Comparisons: <, <=, >, >=, ==, !=
+- Logical: and, or
+- Conditional: x if condition else y
+- Numeric and boolean constants (e.g. 1.0, 0, True, False)""".strip()
 
 
 @lru_cache(maxsize=512)
@@ -29,11 +57,14 @@ def parse_expression(expression):
         if isinstance(node, ast.Constant) and type(node.value) in (float, int, bool):
             if not math.isfinite(node.value):
                 raise ValueError("Formula constants must be finite.")
-        elif isinstance(node, ast.Name) and node.id == "original_reward":
+        elif isinstance(node, ast.Name) and node.id in ("original_reward", "t"):
             pass
         elif isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id in _ARRAYS:
             if not isinstance(node.slice, ast.Constant) or type(node.slice.value) is not int or not 0 <= node.slice.value <= 65535:
                 raise ValueError("Use a non-negative integer index, such as obs[0].")
+        elif isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "info":
+            if not isinstance(node.slice, ast.Constant) or type(node.slice.value) is not str or not INFO_KEY_RE.match(node.slice.value):
+                raise ValueError('Use a valid string key for info, such as info["x_velocity"].')
         elif isinstance(node, ast.BinOp) and type(node.op) in _BINARY:
             if isinstance(node.op, ast.Pow):
                 exponent = node.right
@@ -62,7 +93,7 @@ def parse_expression(expression):
             check(node.body)
             check(node.orelse)
         else:
-            raise ValueError("Use obs[i], prev_obs[i], action[i], original_reward, arithmetic, comparisons, or abs/min/max/clip/sqrt/sin/cos.")
+            raise ValueError("Use obs[i], prev_obs[i], action[i], info[\"key\"], t, original_reward, arithmetic, comparisons, or abs/min/max/clip/sqrt/sin/cos.")
     try:
         check(tree.body)
     except (OverflowError, TypeError) as exc:
@@ -76,8 +107,20 @@ def evaluate_expression(expression, context):
             # Float arithmetic avoids unbounded integer growth in nested powers.
             return node.value if isinstance(node.value, bool) else float(node.value)
         if isinstance(node, ast.Name):
+            if node.id not in context:
+                raise ValueError(f"Missing context variable: {node.id}")
             return float(context[node.id])
         if isinstance(node, ast.Subscript):
+            if node.value.id == "info":
+                info_dict = context.get("info")
+                if not isinstance(info_dict, dict) or node.slice.value not in info_dict:
+                    raise ValueError(f"Missing info key: {node.slice.value}")
+                val = info_dict[node.slice.value]
+                if isinstance(val, (int, float, np.integer, np.floating)):
+                    return float(val)
+                elif hasattr(val, "item"):
+                    return float(val.item())
+                return float(val)
             return float(context[node.value.id][node.slice.value])
         if isinstance(node, ast.BinOp):
             return _BINARY[type(node.op)](visit(node.left), visit(node.right))

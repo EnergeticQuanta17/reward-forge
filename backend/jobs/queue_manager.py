@@ -96,6 +96,9 @@ class JobQueueManager:
         # Metrics persistence
         self.metrics_persistence = get_metrics_persistence(redis_conn)
 
+        # Completion listeners for reactive orchestrator notifications
+        self.completion_listeners: List[Callable] = []
+
         logger.info(
             f"JobQueueManager initialized with max_concurrent={max_concurrent}, "
             f"RQ queues: high, normal, low"
@@ -103,6 +106,16 @@ class JobQueueManager:
 
         # Load existing jobs from Redis on startup
         self._load_jobs_from_redis()
+
+    def add_completion_listener(self, callback: Callable):
+        """Register a callback invoked when any job completes or fails."""
+        if callback not in self.completion_listeners:
+            self.completion_listeners.append(callback)
+
+    def remove_completion_listener(self, callback: Callable):
+        """Unregister a completion callback."""
+        if callback in self.completion_listeners:
+            self.completion_listeners.remove(callback)
 
     # ============================================================================
     # JOB CRUD OPERATIONS
@@ -674,6 +687,15 @@ class JobQueueManager:
         if self.broadcast_callback:
             await self.broadcast_callback(create_websocket_message('job_updated', job.to_dict()))
 
+        # Notify completion listeners
+        for listener in list(self.completion_listeners):
+            try:
+                res = listener(job, final_metrics or {})
+                if asyncio.iscoroutine(res):
+                    asyncio.create_task(res)
+            except Exception as e:
+                logger.exception(f"Error in completion listener: {e}")
+
     async def on_training_failed(self, job_id: JobId, error_message: str):
         """
         Called when training fails.
@@ -698,6 +720,15 @@ class JobQueueManager:
         # Broadcast failure
         if self.broadcast_callback:
             await self.broadcast_callback(create_websocket_message('job_updated', job.to_dict()))
+
+        # Notify completion listeners
+        for listener in list(self.completion_listeners):
+            try:
+                res = listener(job, {"error": error_message, "status": "failed"})
+                if asyncio.iscoroutine(res):
+                    asyncio.create_task(res)
+            except Exception as e:
+                logger.exception(f"Error in failure listener: {e}")
 
     # ============================================================================
     # JOB HISTORY (for completed jobs)

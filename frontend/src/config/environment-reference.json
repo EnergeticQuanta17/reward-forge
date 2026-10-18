@@ -145,6 +145,17 @@
           "recommended": false,
           "reason": "DDPG is designed for continuous action spaces only"
         }
+      },
+      "forge": {
+        "infoVariables": [],
+        "actionVariables": [
+          {
+            "index": 0,
+            "name": "Cart Push Direction",
+            "description": "Discrete choice: 0 = push cart left, 1 = push cart right"
+          }
+        ],
+        "defaultFitnessHint": "pole balance angle and cart centering"
       }
     },
     "MountainCar-v0": {
@@ -749,6 +760,17 @@
           "recommended": false,
           "reason": "DDPG is designed for continuous action spaces only"
         }
+      },
+      "forge": {
+        "infoVariables": [],
+        "actionVariables": [
+          {
+            "index": 0,
+            "name": "Engine Firing Choice",
+            "description": "Discrete choice: 0 = do nothing, 1 = fire left engine, 2 = fire main engine, 3 = fire right engine"
+          }
+        ],
+        "defaultFitnessHint": "soft landing between flags with low fuel use"
       }
     },
     "BipedalWalker-v3": {
@@ -2954,6 +2976,59 @@
           "recommended": false,
           "reason": "DDPG works but TD3 and SAC generally provide better performance"
         }
+      },
+      "forge": {
+        "infoVariables": [
+          {
+            "key": "x_position",
+            "description": "x-coordinate of the front tip (m)"
+          },
+          {
+            "key": "x_velocity",
+            "description": "forward velocity of the cheetah (m/s)"
+          },
+          {
+            "key": "reward_forward",
+            "description": "native forward velocity reward component"
+          },
+          {
+            "key": "reward_ctrl",
+            "description": "native control penalty component"
+          }
+        ],
+        "actionVariables": [
+          {
+            "index": 0,
+            "name": "back thigh torque",
+            "description": "Torque applied on the back thigh rotor"
+          },
+          {
+            "index": 1,
+            "name": "back shin torque",
+            "description": "Torque applied on the back shin rotor"
+          },
+          {
+            "index": 2,
+            "name": "back foot torque",
+            "description": "Torque applied on the back foot rotor"
+          },
+          {
+            "index": 3,
+            "name": "front thigh torque",
+            "description": "Torque applied on the front thigh rotor"
+          },
+          {
+            "index": 4,
+            "name": "front shin torque",
+            "description": "Torque applied on the front shin rotor"
+          },
+          {
+            "index": 5,
+            "name": "front foot torque",
+            "description": "Torque applied on the front foot rotor"
+          }
+        ],
+        "defaultFitnessHint": "forward velocity distance covered"
       }
     },
     "Hopper-v5": {
@@ -3191,6 +3266,52 @@
           "recommended": false,
           "reason": "DDPG works but TD3 and SAC generally provide better stability"
         }
+      },
+      "forge": {
+        "infoVariables": [
+          {
+            "key": "x_position",
+            "description": "x-coordinate of the torso (m)"
+          },
+          {
+            "key": "z_distance_from_origin",
+            "description": "z-distance of torso from origin (m)"
+          },
+          {
+            "key": "x_velocity",
+            "description": "forward velocity of the torso (m/s)"
+          },
+          {
+            "key": "reward_forward",
+            "description": "native forward velocity reward component"
+          },
+          {
+            "key": "reward_ctrl",
+            "description": "native control penalty component"
+          },
+          {
+            "key": "reward_survive",
+            "description": "native healthy survival bonus"
+          }
+        ],
+        "actionVariables": [
+          {
+            "index": 0,
+            "name": "thigh joint torque",
+            "description": "Torque applied on the thigh rotor"
+          },
+          {
+            "index": 1,
+            "name": "leg joint torque",
+            "description": "Torque applied on the leg rotor"
+          },
+          {
+            "index": 2,
+            "name": "foot joint torque",
+            "description": "Torque applied on the foot rotor"
+          }
+        ],
+        "defaultFitnessHint": "torso peak height and upright landing"
       }
     },
     "Walker2d-v5": {

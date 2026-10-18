@@ -138,6 +138,7 @@ class WebSocketCallback(BaseCallback):
         self.worst_episode = 0
         self.recent_losses = []
         self.episode_data = []
+        self.episode_term_history: List[Dict[str, Any]] = []
 
         # Trajectory storage for explainable AI
         # Store complete trajectories for best, worst, and latest episodes
@@ -597,6 +598,19 @@ class WebSocketCallback(BaseCallback):
             "timestamp": time.time()
         }
         self.episode_data.append(episode_info)
+
+        # Collect episode reward terms and fitness from env info if available
+        infos = self.locals.get("infos", [{}])
+        step_info = infos[0] if (infos and isinstance(infos, (list, tuple)) and isinstance(infos[0], dict)) else {}
+        terms = step_info.get("episode_reward_terms") or {}
+        fitness_val = step_info.get("episode_fitness")
+        self.episode_term_history.append({
+            "episode": int(self.episode_count),
+            "terms": terms,
+            "fitness": float(fitness_val) if fitness_val is not None else None,
+            "reward": float(self.current_episode_reward),
+            "length": int(self.current_episode_length),
+        })
         
         # Send episode completion update
         self._send_episode_update()
@@ -1079,7 +1093,8 @@ class AlgorithmManager:
                 "average_reward": float(comprehensive_metrics.episode_rewards.mean()),
                 "best_reward": float(comprehensive_metrics.best_reward),
                 "best_episode": int(comprehensive_metrics.best_episode),
-                "comprehensive_metrics": comprehensive_metrics.get_aggregated_metrics()
+                "comprehensive_metrics": comprehensive_metrics.get_aggregated_metrics(),
+                "episode_terms": list(callback.episode_term_history)
             }
             
         except Exception as e:

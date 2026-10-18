@@ -84,6 +84,10 @@ class Job:
     videoPath: Optional[str] = None  # Path to generated demo video
     modelPath: Optional[str] = None  # Path to saved model weights
     metricsPath: Optional[str] = None  # Path to saved performance metrics
+    rewardPolicyId: Optional[str] = None
+    totalTimesteps: Optional[int] = None
+    seed: Optional[int] = None
+    tags: Dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         """
@@ -102,19 +106,28 @@ class Job:
         Create Job instance from dictionary.
         Handles enum conversion automatically.
         """
+        data_clean = dict(data)
         # Convert string status/priority back to enums
-        if isinstance(data.get('status'), str):
-            data['status'] = JobStatus(data['status'])
-        if isinstance(data.get('priority'), str):
-            data['priority'] = JobPriority(data['priority'])
+        if isinstance(data_clean.get('status'), str):
+            data_clean['status'] = JobStatus(data_clean['status'])
+        if isinstance(data_clean.get('priority'), str):
+            data_clean['priority'] = JobPriority(data_clean['priority'])
 
         # Handle missing optional fields
-        if 'logs' not in data or data['logs'] is None:
-            data['logs'] = []
-        if 'hyperparameters' not in data or data['hyperparameters'] is None:
-            data['hyperparameters'] = {}
+        if 'logs' not in data_clean or data_clean['logs'] is None:
+            data_clean['logs'] = []
+        if 'hyperparameters' not in data_clean or data_clean['hyperparameters'] is None:
+            data_clean['hyperparameters'] = {}
+        if 'tags' not in data_clean or data_clean['tags'] is None:
+            data_clean['tags'] = {}
+        data_clean.setdefault('rewardPolicyId', None)
+        data_clean.setdefault('totalTimesteps', None)
+        data_clean.setdefault('seed', None)
 
-        return cls(**data)
+        import dataclasses
+        valid_fields = {f.name for f in dataclasses.fields(cls)}
+        filtered = {k: v for k, v in data_clean.items() if k in valid_fields}
+        return cls(**filtered)
 
     def to_json(self) -> str:
         """Serialize job to JSON string."""
@@ -156,6 +169,10 @@ class CreateJobRequest:
     runWithSeeds: bool = False
     saveCheckpoints: bool = True
     autoArchive: bool = False
+    rewardPolicyId: Optional[str] = None
+    totalTimesteps: Optional[int] = None
+    seed: Optional[int] = None
+    tags: Dict[str, str] = field(default_factory=dict)
 
     def to_job(self, job_id: str) -> Job:
         """Convert request to Job instance with generated ID."""
@@ -168,7 +185,19 @@ class CreateJobRequest:
             priority=JobPriority(self.priority),
             episodes=self.episodes,
             hyperparameters=self.hyperparameters or {},
+            rewardPolicyId=self.rewardPolicyId,
+            totalTimesteps=self.totalTimesteps,
+            seed=self.seed,
+            tags=dict(self.tags) if self.tags else {},
         )
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'CreateJobRequest':
+        data_clean = dict(data)
+        import dataclasses
+        valid_fields = {f.name for f in dataclasses.fields(cls)}
+        filtered = {k: v for k, v in data_clean.items() if k in valid_fields}
+        return cls(**filtered)
 
 
 @dataclass

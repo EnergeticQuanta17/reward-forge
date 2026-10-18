@@ -47,8 +47,12 @@ class CustomRewardWrapper(gym.Wrapper):
         self.total_custom_reward = 0.0
         self.total_original_reward = 0.0
         self.rule_activation_counts = {rule.id: 0 for rule in reward_policy.rules}
+        self.term_totals: Dict[str, float] = {rule.id: 0.0 for rule in reward_policy.rules}
+        self.term_errors: Dict[str, int] = {rule.id: 0 for rule in reward_policy.rules}
+        self.step_count: int = 0
+        self.fitness_step_values: List[float] = []
 
-        logger.info(f"CustomRewardWrapper initialized with policy '{reward_policy.name}' ({len(reward_policy.rules)} rules)")
+        logger.info(f"CustomRewardWrapper initialized with policy '{reward_policy.name}' ({len(reward_policy.rules)} rules, mode={getattr(reward_policy, 'base_reward_mode', 'add')})")
 
     def reset(self, **kwargs):
         """Reset the environment and tracking variables."""
@@ -57,6 +61,10 @@ class CustomRewardWrapper(gym.Wrapper):
         self.total_custom_reward = 0.0
         self.total_original_reward = 0.0
         self.rule_activation_counts = {rule.id: 0 for rule in self.reward_policy.rules}
+        self.term_totals = {rule.id: 0.0 for rule in self.reward_policy.rules}
+        self.term_errors = {rule.id: 0 for rule in self.reward_policy.rules}
+        self.step_count = 0
+        self.fitness_step_values = []
         return observation, info
 
     def step(self, action):
@@ -69,33 +77,85 @@ class CustomRewardWrapper(gym.Wrapper):
         Returns:
             observation, reward, terminated, truncated, info
         """
-        # Execute action in environment
+        self.step_count += 1
         observation, original_reward, terminated, truncated, info = self.env.step(action)
+        if not isinstance(info, dict):
+            info = {}
 
-        # Calculate custom reward
-        custom_reward = self._calculate_custom_reward(observation, action, original_reward)
+        terms_breakdown: Dict[str, float] = {}
+        custom_reward = self._calculate_custom_reward(
+            observation, action, original_reward, info, self.step_count, terms_breakdown
+        )
 
-        # Combine original and custom rewards
-        total_reward = original_reward + custom_reward
+        base_mode = getattr(self.reward_policy, "base_reward_mode", "add")
+        if base_mode == "replace":
+            total_reward = custom_reward
+        else:
+            total_reward = original_reward + custom_reward
 
-        # Update statistics
         self.total_original_reward += original_reward
         self.total_custom_reward += custom_reward
 
-        # Add reward breakdown to info
         info['reward_breakdown'] = {
             'original_reward': float(original_reward),
             'custom_reward': float(custom_reward),
             'total_reward': float(total_reward),
-            'rule_activations': self.rule_activation_counts.copy()
+            'rule_activations': self.rule_activation_counts.copy(),
+            'terms': terms_breakdown.copy(),
         }
 
-        # Update previous observation
-        self.prev_observation = observation
+        # Track fitness step value if fitness_spec is provided in metadata
+        fitness_spec = (getattr(self.reward_policy, "metadata", None) or {}).get("fitness_spec")
+        if fitness_spec and isinstance(fitness_spec, dict) and "per_step_expression" in fitness_spec:
+            try:
+                context = {
+                    "obs": np.asarray(observation).reshape(-1),
+                    "prev_obs": np.asarray(self.prev_observation if self.prev_observation is not None else observation).reshape(-1),
+                    "action": np.asarray(action if action is not None else 0).reshape(-1),
+                    "original_reward": float(original_reward),
+                    "info": info,
+                    "t": float(self.step_count),
+                }
+                step_fit = evaluate_expression(fitness_spec["per_step_expression"], context)
+                self.fitness_step_values.append(step_fit)
+            except Exception:
+                pass
 
+        if terminated or truncated:
+            term_totals_by_name = {}
+            for rule in self.reward_policy.rules:
+                key = rule.name if rule.name else rule.id
+                term_totals_by_name[key] = float(self.term_totals.get(rule.id, 0.0))
+            info['episode_reward_terms'] = term_totals_by_name
+            info['term_errors'] = self.term_errors.copy()
+
+            if self.fitness_step_values and fitness_spec:
+                agg = fitness_spec.get("aggregate", "mean")
+                if agg == "mean":
+                    info['episode_fitness'] = float(np.mean(self.fitness_step_values))
+                elif agg == "max":
+                    info['episode_fitness'] = float(np.max(self.fitness_step_values))
+                elif agg == "min":
+                    info['episode_fitness'] = float(np.min(self.fitness_step_values))
+                elif agg == "sum":
+                    info['episode_fitness'] = float(np.sum(self.fitness_step_values))
+                elif agg == "final":
+                    info['episode_fitness'] = float(self.fitness_step_values[-1])
+                else:
+                    info['episode_fitness'] = float(np.mean(self.fitness_step_values))
+
+        self.prev_observation = observation
         return observation, total_reward, terminated, truncated, info
 
-    def _calculate_custom_reward(self, observation: np.ndarray, action=None, original_reward=0.0) -> float:
+    def _calculate_custom_reward(
+        self,
+        observation: np.ndarray,
+        action=None,
+        original_reward=0.0,
+        info=None,
+        t: int = 0,
+        terms_breakdown: Optional[Dict[str, float]] = None,
+    ) -> float:
         """
         Calculate custom reward based on rules.
 
@@ -105,27 +165,41 @@ class CustomRewardWrapper(gym.Wrapper):
         Returns:
             Custom reward value
         """
+        if terms_breakdown is None:
+            terms_breakdown = {}
         custom_reward = 0.0
 
         for rule in self.reward_policy.rules:
+            term_name = rule.name if rule.name else rule.id
             if rule.condition == "Expression":
                 try:
-                    contribution = rule.reward * evaluate_expression(rule.expression, {
+                    val = evaluate_expression(rule.expression, {
                         "obs": np.asarray(observation).reshape(-1),
                         "prev_obs": np.asarray(self.prev_observation if self.prev_observation is not None else observation).reshape(-1),
                         "action": np.asarray(action if action is not None else 0).reshape(-1),
                         "original_reward": float(original_reward),
+                        "info": info if isinstance(info, dict) else {},
+                        "t": float(t),
                     })
+                    contribution = rule.reward * val
                     if not np.isfinite(contribution):
                         raise ValueError("Custom reward must be finite")
                     custom_reward += contribution
                     self.rule_activation_counts[rule.id] += int(contribution != 0)
-                except ValueError as exc:
+                    self.term_totals[rule.id] = self.term_totals.get(rule.id, 0.0) + contribution
+                    terms_breakdown[term_name] = contribution
+                except Exception as exc:
+                    self.term_errors[rule.id] = self.term_errors.get(rule.id, 0) + 1
+                    terms_breakdown[term_name] = 0.0
                     logger.warning("Custom reward '%s' skipped: %s", rule.name, exc)
                 continue
             if self._evaluate_rule(rule, observation):
                 custom_reward += rule.reward
                 self.rule_activation_counts[rule.id] += 1
+                self.term_totals[rule.id] = self.term_totals.get(rule.id, 0.0) + rule.reward
+                terms_breakdown[term_name] = rule.reward
+            else:
+                terms_breakdown[term_name] = 0.0
 
         return custom_reward
 
@@ -204,11 +278,13 @@ class CustomRewardWrapper(gym.Wrapper):
             'total_original_reward': self.total_original_reward,
             'total_custom_reward': self.total_custom_reward,
             'total_combined_reward': self.total_original_reward + self.total_custom_reward,
+            'base_reward_mode': getattr(self.reward_policy, "base_reward_mode", "add"),
             'custom_reward_percentage': (
                 100.0 * self.total_custom_reward / (self.total_original_reward + self.total_custom_reward)
                 if (self.total_original_reward + self.total_custom_reward) != 0 else 0.0
             ),
             'rule_activation_counts': self.rule_activation_counts,
+            'term_totals': self.term_totals.copy(),
             'policy_name': self.reward_policy.name,
             'policy_id': self.reward_policy.id
         }

@@ -517,5 +517,71 @@ def main():
         print_warning("Tests interrupted by user")
 
 
+def test_job_models_roundtrip():
+    """Test round-trip serialization of Job and CreateJobRequest with Forge fields."""
+    from jobs.models import Job, CreateJobRequest
+
+    req = CreateJobRequest(
+        name="Forge Candidate Test",
+        environment="CartPole-v1",
+        algorithm="PPO",
+        episodes=10,
+        rewardPolicyId="pol_12345",
+        totalTimesteps=5000,
+        seed=42,
+        tags={"forge_id": "fg_1", "candidate_id": "c_1", "role": "search"},
+    )
+    job = req.to_job("test_job_1")
+    assert job.rewardPolicyId == "pol_12345"
+    assert job.totalTimesteps == 5000
+    assert job.seed == 42
+    assert job.tags == {"forge_id": "fg_1", "candidate_id": "c_1", "role": "search"}
+
+    job_dict = job.to_dict()
+    assert job_dict["rewardPolicyId"] == "pol_12345"
+    assert job_dict["totalTimesteps"] == 5000
+    assert job_dict["seed"] == 42
+    assert job_dict["tags"]["role"] == "search"
+
+    rehydrated = Job.from_dict(job_dict)
+    assert rehydrated.rewardPolicyId == "pol_12345"
+    assert rehydrated.totalTimesteps == 5000
+    assert rehydrated.seed == 42
+    assert rehydrated.tags == job.tags
+
+
+def test_job_models_backward_compatibility():
+    """Test deserialization of legacy payloads missing new Forge fields."""
+    from jobs.models import Job, CreateJobRequest
+
+    old_req_dict = {
+        "name": "Legacy Job",
+        "environment": "CartPole-v1",
+        "algorithm": "PPO",
+        "episodes": 20,
+    }
+    req = CreateJobRequest.from_dict(old_req_dict)
+    assert req.rewardPolicyId is None
+    assert req.totalTimesteps is None
+    assert req.seed is None
+    assert req.tags == {}
+
+    old_job_dict = {
+        "id": "job_old",
+        "name": "Legacy Job",
+        "environment": "CartPole-v1",
+        "algorithm": "PPO",
+        "episodes": 20,
+        "priority": "normal",
+        "status": "queued",
+        "createdAt": "2026-03-26T00:00:00",
+    }
+    job = Job.from_dict(old_job_dict)
+    assert job.rewardPolicyId is None
+    assert job.totalTimesteps is None
+    assert job.seed is None
+    assert job.tags == {}
+
+
 if __name__ == "__main__":
     main()

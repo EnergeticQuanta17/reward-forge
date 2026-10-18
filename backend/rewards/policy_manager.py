@@ -9,7 +9,7 @@ import os
 import json
 import logging
 from typing import Dict, Any, List, Optional
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, field, asdict
 from datetime import datetime
 import numpy as np
 import math
@@ -51,6 +51,8 @@ class RewardPolicy:
     created_at: str = ""
     updated_at: str = ""
     is_template: bool = False
+    base_reward_mode: str = "add"  # "add" | "replace"
+    metadata: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self):
         """Set timestamps if not provided."""
@@ -58,6 +60,8 @@ class RewardPolicy:
             self.created_at = datetime.utcnow().isoformat()
         if not self.updated_at:
             self.updated_at = datetime.utcnow().isoformat()
+        if self.base_reward_mode not in ("add", "replace"):
+            self.base_reward_mode = "add"
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary."""
@@ -69,7 +73,9 @@ class RewardPolicy:
             "description": self.description,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
-            "is_template": self.is_template
+            "is_template": self.is_template,
+            "base_reward_mode": self.base_reward_mode,
+            "metadata": self.metadata,
         }
 
     @staticmethod
@@ -84,7 +90,9 @@ class RewardPolicy:
             description=data.get("description", ""),
             created_at=data.get("created_at", ""),
             updated_at=data.get("updated_at", ""),
-            is_template=data.get("is_template", False)
+            is_template=data.get("is_template", False),
+            base_reward_mode=data.get("base_reward_mode", "add"),
+            metadata=data.get("metadata", {}) or {},
         )
 
 
@@ -295,12 +303,18 @@ class RewardPolicyManager:
                 try:
                     tree = parse_expression(rule.expression)
                     for node in ast.walk(tree):
-                        if isinstance(node, ast.Subscript):
-                            space = env_config.get("action_space" if node.value.id == "action" else "observation_space", {})
-                            shape = space.get("shape")
-                            size = math.prod(shape) if shape else 1 if space.get("type") == "Discrete" else None
-                            if size is not None and node.slice.value >= size:
-                                errors.append(f"Rule {i+1}: {node.value.id}[{node.slice.value}] is outside this environment's {size} values")
+                        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
+                            if node.value.id in ("obs", "prev_obs", "action"):
+                                space = env_config.get("action_space" if node.value.id == "action" else "observation_space", {})
+                                shape = space.get("shape")
+                                size = math.prod(shape) if shape else 1 if space.get("type") == "Discrete" else None
+                                if size is not None and node.slice.value >= size:
+                                    errors.append(f"Rule {i+1}: {node.value.id}[{node.slice.value}] is outside this environment's {size} values")
+                            elif node.value.id == "info":
+                                forge_block = env_config.get("forge", {})
+                                info_vars = {v["key"] for v in forge_block.get("infoVariables", [])}
+                                if info_vars and node.slice.value not in info_vars:
+                                    errors.append(f"Rule {i+1}: info['{node.slice.value}'] is not a recognized info variable for this environment")
                 except ValueError as exc:
                     errors.append(f"Rule {i+1}: {exc}")
                 if abs(rule.reward) > 10000:
