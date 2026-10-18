@@ -2,29 +2,23 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { TrainingProvider } from "@/context/TrainingContext";
 import { WebSocketProvider } from "@/context/WebSocketContext";
 import Landing from "./pages/Landing";
 import Dashboard from "./pages/Dashboard";
-import ResearchWorkspace from "./pages/ResearchWorkspace";
-import ProjectsPage from "./pages/ProjectsPage";
 import ExperimentsPage from "./pages/ExperimentsPage";
 import ExperimentDetail from "./pages/ExperimentDetail";
 import EnvironmentSelection from "./pages/EnvironmentSelection";
 import AlgorithmSelection from "./pages/AlgorithmSelection";
 import RewardPolicyEditor from "./pages/RewardPolicyEditor";
 import ExplainableRL from "./pages/ExplainableRL";
-import EnvironmentCustomization from "./pages/EnvironmentCustomization";
-import ExperimentQueue from "./pages/ExperimentQueue";
-import CustomAlgorithmUpload from "./pages/CustomAlgorithmUpload";
-import HyperparameterOptimization from "./pages/HyperparameterOptimization";
-import Playground from "./pages/Playground";
-import PlaygroundSandbox from "./pages/PlaygroundSandbox";
 import PastExperiments from "./pages/PastExperiments";
 import PolicyLibrary from "./pages/PolicyLibrary";
 import PolicyDetail from "./pages/PolicyDetail";
-import ExperimentLineage from "./pages/ExperimentLineage";
+import Lab from "./pages/Lab";
+import ForgeHome from "./pages/forge/ForgeHome";
+import ForgeDetail from "./pages/forge/ForgeDetail";
 import NotFound from "./pages/NotFound";
 import { StudioShell } from "./components/studio/StudioShell";
 
@@ -41,26 +35,32 @@ const App = () => (
             <Routes>
               <Route path="/" element={<Landing />} />
               <Route element={<StudioShell />}>
-                <Route path="/overview" element={<ProjectsPage />} />
+                {/* Reward Forge Core Routes */}
+                <Route path="/forge" element={<ForgeHome />} />
+                <Route path="/forge/:id" element={<ForgeDetail />} />
+
+                {/* Unified Experiments & Backwards-Compatible Redirects */}
                 <Route path="/experiments" element={<ExperimentsPage />} />
-                <Route path="/experiments/lineage" element={<ExperimentLineage />} />
                 <Route path="/experiments/:nodeId" element={<ExperimentDetail />} />
-                <Route path="/research-workspace-preview" element={<ResearchWorkspace />} />
+                <Route path="/overview" element={<Navigate to="/experiments?tab=projects" replace />} />
+                <Route path="/experiments/lineage" element={<Navigate to="/experiments?tab=lineage" replace />} />
+                <Route path="/experiment-queue" element={<Navigate to="/experiments?tab=runs" replace />} />
+                <Route path="/past-experiments" element={<Navigate to="/experiments?tab=compare" replace />} />
+                <Route path="/past-experiments/:sessionId" element={<PastExperiments />} />
+
+                {/* Policy Library */}
+                <Route path="/policies" element={<PolicyLibrary />} />
+                <Route path="/policies/:policyId" element={<PolicyDetail />} />
+
+                {/* Lab Hub & Manual Operations */}
+                <Route path="/lab" element={<Lab />} />
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/environments" element={<EnvironmentSelection />} />
                 <Route path="/algorithms" element={<AlgorithmSelection />} />
                 <Route path="/reward-policy" element={<RewardPolicyEditor />} />
                 <Route path="/explainable-rl" element={<ExplainableRL />} />
-                <Route path="/environment-customization" element={<EnvironmentCustomization />} />
-                <Route path="/experiment-queue" element={<ExperimentQueue />} />
-                <Route path="/past-experiments" element={<PastExperiments />} />
-                <Route path="/past-experiments/:sessionId" element={<PastExperiments />} />
-                <Route path="/policies" element={<PolicyLibrary />} />
-                <Route path="/policies/:policyId" element={<PolicyDetail />} />
-                <Route path="/custom-algorithm-upload" element={<CustomAlgorithmUpload />} />
-                <Route path="/hyperparameter-optimization" element={<HyperparameterOptimization />} />
-                <Route path="/playground" element={<Playground />} />
-                <Route path="/playground/sandbox/:agentId" element={<PlaygroundSandbox />} />
+
+                {/* Fallback 404 */}
                 <Route path="*" element={<NotFound />} />
               </Route>
             </Routes>

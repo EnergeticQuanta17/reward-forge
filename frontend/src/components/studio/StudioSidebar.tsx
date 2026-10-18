@@ -27,7 +27,7 @@ export function StudioSidebar() {
     <Sidebar collapsible="icon" className="border-r-0">
       <SidebarHeader className="border-b border-sidebar-border p-2.5">
         <NavLink
-          to="/overview"
+          to="/forge"
           onClick={() => isMobile && setOpenMobile(false)}
           className="flex h-11 items-center gap-3 rounded-lg px-2 text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
         >
@@ -36,17 +36,19 @@ export function StudioSidebar() {
           </span>
           <span className="min-w-0 group-data-[collapsible=icon]:hidden">
             <span className="block truncate font-heading text-sm font-semibold tracking-tight">RL Studio</span>
-            <span className="block truncate font-mono text-[0.62rem] uppercase tracking-[0.12em] text-sidebar-foreground/55">Research workspace</span>
+            <span className="block truncate font-mono text-[0.62rem] uppercase tracking-[0.12em] text-sidebar-foreground/55">Reward Forge</span>
           </span>
         </NavLink>
       </SidebarHeader>
 
       <SidebarContent className="px-1.5 py-2">
-        {studioNavigation.map((group) => (
-          <SidebarGroup key={group.label} className="py-1.5 group-data-[collapsible=icon]:px-0">
-            <SidebarGroupLabel className="h-7 px-2 font-mono text-[0.6rem] uppercase tracking-[0.14em] text-sidebar-foreground/45">
-              {group.label}
-            </SidebarGroupLabel>
+        {studioNavigation.map((group, gIdx) => (
+          <SidebarGroup key={group.label || `group-${gIdx}`} className="py-1.5 group-data-[collapsible=icon]:px-0">
+            {group.label ? (
+              <SidebarGroupLabel className="h-7 px-2 font-mono text-[0.6rem] uppercase tracking-[0.14em] text-sidebar-foreground/45">
+                {group.label}
+              </SidebarGroupLabel>
+            ) : null}
             <SidebarGroupContent>
               <SidebarMenu>
                 {group.items.map((item) => (

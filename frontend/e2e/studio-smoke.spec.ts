@@ -2,22 +2,19 @@ import { expect, test } from "@playwright/test";
 
 const routes = [
   ["/", /RL research, finally in one place/i, false],
-  ["/overview", /^Projects$/i, false],
+  ["/forge", /Reward Forge/i, false],
   ["/experiments", /^Experiments$/i, false],
-  ["/research-workspace-preview", /CartPole target-network ablation/i, false],
-  ["/experiments/lineage", /Experiment Lineage/i, false],
+  ["/policies", /Policy Library/i, false],
+  ["/lab", /^Lab$/i, false],
   ["/dashboard", /Training Studio/i, false],
   ["/environments", /Choose an environment/i, false],
   ["/algorithms", /Choose a learning algorithm/i, false],
   ["/reward-policy", /Reward design/i, false],
-  ["/environment-customization", /Customize an environment/i, false],
-  ["/experiment-queue", /Experiment queue/i, false],
-  ["/past-experiments", /Past experiments/i, false],
+  ["/overview", /Projects|Experiments/i, false],
+  ["/experiments/lineage", /Experiment Lineage|Lineage/i, false],
+  ["/experiment-queue", /Experiment queue|Runs/i, false],
+  ["/past-experiments", /Past experiments|Compare/i, false],
   ["/past-experiments/missing-session", /Experiment not found/i, true],
-  ["/custom-algorithm-upload", /Add a local algorithm/i, false],
-  ["/hyperparameter-optimization", /Hyperparameter search|Optimization complete/i, false],
-  ["/playground", /Agent playground/i, false],
-  ["/playground/sandbox/local-agent", /Robustness sandbox/i, false],
   ["/explainable-rl", /Decision trace|Explainability unavailable/i, false],
   ["/missing-route", /Workspace not found/i, false],
 ] as const;
@@ -45,17 +42,19 @@ for (const [path, heading, allowsMissingResource] of routes) {
 
 test("mobile navigation exposes the complete workspace", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/overview");
+  await page.goto("/forge");
 
   await page.getByRole("button", { name: "Toggle Sidebar" }).first().click();
-  await expect(page.getByRole("link", { name: "Environments" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Experiments.*Define a hypothesis/i })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Forge/i })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Experiments/i })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Policies/i })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Lab/i })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });
 
 test("collapsed desktop sidebar centers its logo and navigation icons", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/overview");
+  await page.goto("/forge");
   await page.getByRole("button", { name: "Toggle Sidebar" }).last().click();
 
   const collapsed = page.locator('[data-state="collapsed"][data-collapsible="icon"]');
@@ -75,7 +74,7 @@ test("collapsed desktop sidebar centers its logo and navigation icons", async ({
 
 test("theme control supports dark mode and returns to light", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("rl-studio-theme", "light"));
-  await page.goto("/overview");
+  await page.goto("/forge");
 
   await page.getByRole("button", { name: "Switch to dark mode" }).click();
   await expect(page.locator("html")).toHaveClass(/dark/);

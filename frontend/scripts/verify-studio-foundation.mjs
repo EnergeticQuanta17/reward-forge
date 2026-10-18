@@ -44,25 +44,17 @@ async function verify() {
   assert.match(app, /StudioShell/, "research routes must use the studio shell");
   assert.match(shell, /<Outlet\s*\/>/, "studio shell must render nested routes");
 
-  for (const group of ["Workspace", "Operations", "Resources", "Compute", "Test"]) {
-    assert.match(navigation, new RegExp(`label: ["']${group}["']`), `${group} navigation group is required`);
-  }
-
   for (const route of [
-    "/overview",
-    "/dashboard",
-    "/environments",
-    "/algorithms",
-    "/reward-policy",
-    "/experiment-queue",
-    "/past-experiments",
-    "/playground",
+    "/forge",
+    "/experiments",
+    "/policies",
+    "/lab",
   ]) {
     assert.match(navigation, new RegExp(`["']${route}["']`), `${route} must be navigable`);
   }
 
   assert.match(landing, /RL research, finally in one place/, "landing must communicate the research-studio value");
-  assert.match(landing, /to="\/overview"/, "landing must provide a research-home entry point");
+  assert.match(landing, /to="\/forge"/, "landing must provide a research-home entry point");
   assert.match(environments, /ResourcePickerShell/, "environment catalog must use the shared resource picker");
   assert.match(environments, /PageHeader/, "environment catalog must use the shared page header");
   assert.match(algorithms, /ResourcePickerShell/, "algorithm catalog must use the shared resource picker");

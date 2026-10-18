@@ -27,82 +27,72 @@ export type NavigationItem = {
 };
 
 export type NavigationGroup = {
-  label: "Workspace" | "Operations" | "Resources" | "Compute" | "Test";
+  label: string;
   items: NavigationItem[];
 };
 
 export const studioNavigation: NavigationGroup[] = [
   {
-    label: "Workspace",
+    label: "",
     items: [
       {
-        label: "Policy Library",
+        label: "Forge",
+        description: "Describe a goal, get a policy",
+        to: "/forge",
+        icon: Sparkles,
+      },
+      {
+        label: "Experiments",
+        description: "Hypotheses, runs, lineage & compare",
+        to: "/experiments",
+        icon: FlaskConical,
+      },
+      {
+        label: "Policies",
         description: "Find and reuse evaluated policies",
         to: "/policies",
         icon: PackageCheck,
       },
       {
-        label: "Projects",
-        description: "Organize related hypotheses",
-        to: "/overview",
-        icon: FolderKanban,
-        end: true,
+        label: "Lab",
+        description: "Manual training and analysis tools",
+        to: "/lab",
+        icon: Beaker,
       },
-      {
-        label: "Experiments",
-        description: "Define a hypothesis and plan seeds",
-        to: "/experiments",
-        icon: FlaskConical,
-      },
-      {
-        label: "Lineage",
-        description: "Branch experiments and run ablations",
-        to: "/experiments/lineage",
-        icon: Network,
-      },
-    ],
-  },
-  {
-    label: "Operations",
-    items: [
-      { label: "Training Studio", description: "Control one live learner in detail", to: "/dashboard", icon: Activity },
-      { label: "Runs", description: "Monitor execution, queues, and incidents", to: "/experiment-queue", icon: ListOrdered },
-      { label: "Compare", description: "Test variants across seeds and gates", to: "/past-experiments", icon: GitCompareArrows },
-    ],
-  },
-  {
-    label: "Resources",
-    items: [
-      { label: "Environments", description: "Select or customize the task world", to: "/environments", icon: Gamepad2 },
-      { label: "Algorithms", description: "Select or import a learning method", to: "/algorithms", icon: BrainCircuit },
-      { label: "Reward library", description: "Version the behavior objective", to: "/reward-policy", icon: Sparkles },
-      { label: "Explainability", description: "Inspect decisions and pivotal steps", to: "/explainable-rl", icon: SearchCode },
-    ],
-  },
-  {
-    label: "Compute",
-    items: [
-      { label: "Custom algorithm", description: "Import a local implementation", to: "/custom-algorithm-upload", icon: Puzzle },
-    ],
-  },
-  {
-    label: "Test",
-    items: [
-      { label: "Playground", description: "Stress-test policies in controlled arenas", to: "/playground", icon: Beaker },
     ],
   },
 ];
 
 export function findNavigationItem(pathname: string): NavigationItem | undefined {
-  return studioNavigation
+  const direct = studioNavigation
     .flatMap((group) => group.items)
     .filter((item) => item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`))
     .sort((left, right) => right.to.length - left.to.length)[0];
+  if (direct) return direct;
+
+  if (
+    pathname.startsWith("/experiments") ||
+    pathname.startsWith("/overview") ||
+    pathname.startsWith("/past-experiments") ||
+    pathname.startsWith("/experiment-queue")
+  ) {
+    return studioNavigation.flatMap((g) => g.items).find((i) => i.to === "/experiments");
+  }
+  if (
+    pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/environments") ||
+    pathname.startsWith("/algorithms") ||
+    pathname.startsWith("/reward-policy") ||
+    pathname.startsWith("/explainable-rl")
+  ) {
+    return studioNavigation.flatMap((g) => g.items).find((i) => i.to === "/lab");
+  }
+  return undefined;
 }
 
 export const studioUtilityLinks = [
-  { label: "Live run", to: "/dashboard", icon: Activity },
-  { label: "Compare", to: "/past-experiments", icon: GitCompareArrows },
-  { label: "Evidence", to: "/explainable-rl", icon: FileChartColumn },
-  { label: "Resources", to: "/algorithms", icon: Boxes },
+  { label: "Forge", to: "/forge", icon: Sparkles },
+  { label: "Experiments", to: "/experiments", icon: FlaskConical },
+  { label: "Policies", to: "/policies", icon: PackageCheck },
+  { label: "Lab", to: "/lab", icon: Beaker },
 ] as const;

@@ -10,6 +10,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { createLineageRoot, getLineageTree, type LineageNode } from "./experiment-lineage-data";
 import { getPolicy, readRunPlanHandoff, type PolicyArtifact } from "./policy-artifact-data";
 import { assignProjectRoot, listProjects, type ResearchProject } from "./project-data";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import ExperimentLineage from "./ExperimentLineage";
+import ExperimentQueue from "./ExperimentQueue";
+import PastExperiments from "./PastExperiments";
+import ProjectsPage from "./ProjectsPage";
 import "./research-catalog.css";
 
 type LoadState = "loading" | "ready" | "offline";
@@ -22,6 +27,19 @@ function statusLabel(node: LineageNode): string {
 export default function ExperimentsPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const activeTab = searchParams.get("tab") || "experiments";
+
+  const handleTabChange = (newTab: string) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (newTab === "experiments") {
+      nextParams.delete("tab");
+    } else {
+      nextParams.set("tab", newTab);
+    }
+    const searchStr = nextParams.toString();
+    navigate({ pathname: "/experiments", search: searchStr ? `?${searchStr}` : "" }, { replace: true });
+  };
+
   const lineageDraft = searchParams.get("lineageDraft");
   const projectFilter = searchParams.get("project");
   const policyId = searchParams.get("forkPolicy");
@@ -43,6 +61,20 @@ export default function ExperimentsPage() {
   const [selectedProject, setSelectedProject] = useState(projectFilter ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  const tabHeader = (
+    <div className="border-b border-border/60 pb-3 mb-6">
+      <Tabs value={activeTab} onValueChange={handleTabChange}>
+        <TabsList className="grid w-full grid-cols-5 max-w-2xl bg-muted/80">
+          <TabsTrigger value="experiments">Experiments</TabsTrigger>
+          <TabsTrigger value="lineage">Lineage</TabsTrigger>
+          <TabsTrigger value="runs">Runs</TabsTrigger>
+          <TabsTrigger value="compare">Compare</TabsTrigger>
+          <TabsTrigger value="projects">Projects</TabsTrigger>
+        </TabsList>
+      </Tabs>
+    </div>
+  );
 
   const load = useCallback(() => {
     const controller = new AbortController();
@@ -162,8 +194,45 @@ export default function ExperimentsPage() {
 
   if (lineageDraft) return <Navigate to={`/experiments/${encodeURIComponent(lineageDraft)}`} replace />;
 
+  if (activeTab === "lineage") {
+    return (
+      <div className="studio-page">
+        {tabHeader}
+        <ExperimentLineage />
+      </div>
+    );
+  }
+
+  if (activeTab === "runs") {
+    return (
+      <div className="studio-page">
+        {tabHeader}
+        <ExperimentQueue />
+      </div>
+    );
+  }
+
+  if (activeTab === "compare") {
+    return (
+      <div className="studio-page">
+        {tabHeader}
+        <PastExperiments />
+      </div>
+    );
+  }
+
+  if (activeTab === "projects") {
+    return (
+      <div className="studio-page">
+        {tabHeader}
+        <ProjectsPage />
+      </div>
+    );
+  }
+
   return (
     <main className="studio-page research-catalog">
+      {tabHeader}
       <PageHeader eyebrow="Research inventory" title="Experiments" description="Browse saved experiments, inspect their evidence, and start a new hypothesis as a durable draft." actions={<Button onClick={openCreate} disabled={loadState !== "ready" || Boolean(policyId && policyState !== "ready")}><Plus />New experiment</Button>} />
 
       {policyId ? <div className="catalog-context"><GitBranch /><div><strong>{sourcePolicy ? `Follow up on ${sourcePolicy.name}` : policyState === "unavailable" ? "Source policy unavailable" : `Loading source policy ${policyId}`}</strong><p>{policyState === "unavailable" ? "Open the policy library to select an available source before creating a linked draft." : "Create a new draft with the source policy recorded. Review the configuration before running it."}</p></div>{policyState === "unavailable" ? <Button asChild variant="outline"><Link to="/policies">Open Policy Library</Link></Button> : <Button variant="outline" onClick={openCreate} disabled={loadState !== "ready" || policyState !== "ready"}>Create follow-up</Button>}</div> : null}

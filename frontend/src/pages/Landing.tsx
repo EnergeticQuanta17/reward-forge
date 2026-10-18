@@ -55,7 +55,7 @@ export default function Landing() {
           </nav>
           <div className="ml-2 flex items-center gap-1.5">
             <ThemeToggle />
-            <Button asChild size="sm"><Link to="/overview">Open Studio <ArrowRight /></Link></Button>
+            <Button asChild size="sm"><Link to="/forge">Open Studio <ArrowRight /></Link></Button>
           </div>
         </div>
       </header>
@@ -75,7 +75,7 @@ export default function Landing() {
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <Button asChild size="lg" className="h-12 px-6">
-                  <Link to="/overview"><FlaskConical /> Enter research home <ArrowRight /></Link>
+                  <Link to="/forge"><FlaskConical /> Enter Reward Forge <ArrowRight /></Link>
                 </Button>
                 <Button asChild variant="outline" size="lg" className="h-12 px-6">
                   <Link to="/dashboard"><Play /> Open Training Studio</Link>
@@ -230,7 +230,7 @@ export default function Landing() {
               <p className="mt-2 text-sm text-primary-foreground/75">Open the workspace with a reproducible draft already waiting.</p>
             </div>
             <Button asChild variant="secondary" size="lg" className="shrink-0 bg-white text-primary hover:bg-white/90">
-              <Link to="/overview">Open RL Studio <ArrowRight /></Link>
+              <Link to="/forge">Open RL Studio <ArrowRight /></Link>
             </Button>
           </div>
         </section>
