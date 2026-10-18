@@ -221,14 +221,16 @@ export function CandidateDrawer({
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-destructive uppercase text-[0.7rem] font-mono">
-                      {flag.type.replaceAll("_", " ")}
+                      {(flag.type || flag.code || "flag").replaceAll("_", " ")}
                     </span>
                     <Badge variant="destructive" className="text-[0.6rem] font-mono">
                       {flag.severity}
                     </Badge>
                   </div>
-                  <p className="text-muted-foreground leading-relaxed">{flag.description}</p>
-                  {flag.evidence && Object.keys(flag.evidence).length > 0 && (
+                  <p className="text-muted-foreground leading-relaxed">
+                    {flag.description || (typeof flag.evidence === "string" ? flag.evidence : "")}
+                  </p>
+                  {flag.evidence && typeof flag.evidence === "object" && Object.keys(flag.evidence).length > 0 && (
                     <div className="rounded bg-black/40 p-2 font-mono text-[0.65rem] text-muted-foreground space-y-0.5">
                       {Object.entries(flag.evidence).map(([k, v]) => (
                         <div key={k} className="flex justify-between">

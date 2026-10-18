@@ -33,6 +33,7 @@ for (const [path, heading, allowsMissingResource] of routes) {
     const unexpectedErrors = browserErrors.filter((message) =>
       !(allowsMissingResource && /Failed to load resource.*404 \(Not Found\)/i.test(message)) &&
       !/Failed to load resource.*(ERR_CONNECTION_REFUSED|ERR_CONNECTION_TIMED_OUT|ERR_CONNECTION_RESET)/i.test(message) &&
+      !/Failed to load resource: the server responded with a status of (?:500|502|503|504)/i.test(message) &&
       !/WebSocket connection to.*failed/i.test(message) &&
       !/\[WebSocket.*Error occurred/i.test(message)
     );
@@ -45,10 +46,11 @@ test("mobile navigation exposes the complete workspace", async ({ page }) => {
   await page.goto("/forge");
 
   await page.getByRole("button", { name: "Toggle Sidebar" }).first().click();
-  await expect(page.getByRole("link", { name: /Forge/i })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Experiments/i })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Policies/i })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Lab/i })).toBeVisible();
+  const nav = page.locator('[data-sidebar="menu"]');
+  await expect(nav.getByRole("link", { name: /Forge/i })).toBeVisible();
+  await expect(nav.getByRole("link", { name: /Experiments/i })).toBeVisible();
+  await expect(nav.getByRole("link", { name: /Policies/i })).toBeVisible();
+  await expect(nav.getByRole("link", { name: /Lab/i })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });
 

@@ -1,0 +1,31 @@
+{
+  "interpretation": "Keep the pole balanced vertically while staying centered at x=0",
+  "fitness": {
+    "description": "Squared deviation from center x=0 and pole angle theta=0",
+    "per_step_expression": "-(obs[0]**2 + obs[2]**2)",
+    "aggregate": "mean",
+    "direction": "maximize",
+    "baseline_random_estimate": -0.8
+  },
+  "initial_candidates": [
+    {
+      "label": "Candidate G0-C1",
+      "strategy": "Direct quadratic centering penalty",
+      "base_reward_mode": "replace",
+      "terms": [
+        {
+          "name": "cart_center",
+          "expression": "1.0 - (obs[0] ** 2)",
+          "weight": 1.0,
+          "intent": "Incentivize staying at x=0"
+        },
+        {
+          "name": "pole_upright",
+          "expression": "cos(obs[2])",
+          "weight": 1.0,
+          "intent": "Keep pole angle upright"
+        }
+      ]
+    }
+  ]
+}

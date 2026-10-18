@@ -5,11 +5,49 @@ from datetime import datetime
 from .models import ForgeRecord, RewardCandidate
 
 
+def compute_report_headline(validation: Optional[Dict[str, Any]], contract: Optional[Any], best_candidate: Optional[Any]) -> str:
+    """Generate a rigorous statistical comparison headline sentence from validation data."""
+    if not validation or not validation.get("comparison"):
+        return "Validation data pending or not completed across multi-seed baseline comparison."
+
+    comp = validation.get("comparison") or {}
+    base = validation.get("baseline") or {}
+    treat = validation.get("treatment") or {}
+
+    b_est = base.get("estimate")
+    t_est = treat.get("estimate")
+    ci = comp.get("confidence_interval")
+    seeds = comp.get("paired_training_seeds") or len(base.get("per_training_seed", [])) or 1
+
+    fitness_desc = "fitness"
+    if contract:
+        fitness_obj = getattr(contract, "fitness", None) or (contract.get("fitness") if isinstance(contract, dict) else None)
+        if fitness_obj:
+            fitness_desc = getattr(fitness_obj, "description", None) or (fitness_obj.get("description") if isinstance(fitness_obj, dict) else None) or "fitness"
+
+    if b_est is None or t_est is None:
+        return f"Validation complete across {seeds} seeds; insufficient evaluation episodes to establish comparative estimates."
+
+    rel_pct = ((t_est - b_est) / abs(b_est) * 100.0) if abs(b_est) > 1e-6 else 0.0
+    sign_rel = f"{'+' if rel_pct >= 0 else ''}{rel_pct:.1f}%"
+
+    if ci and ci.get("lower") is not None and ci.get("upper") is not None:
+        ci_str = f"95% CI [{ci['lower']:+.2f}, {ci['upper']:+.2f}]"
+        if ci["lower"] > 0:
+            return f"Forge reward beat the default reward on {fitness_desc}: {t_est:.2f} vs {b_est:.2f} ({sign_rel}, {ci_str}, {seeds} seeds each)."
+        elif ci["upper"] < 0:
+            return f"Forge reward underperformed default reward on {fitness_desc}: {t_est:.2f} vs {b_est:.2f} ({sign_rel}, {ci_str}, {seeds} seeds each)."
+        else:
+            return f"Forge reward showed no statistically significant difference vs default on {fitness_desc}: {t_est:.2f} vs {b_est:.2f} ({sign_rel}, {ci_str}, {seeds} seeds each)."
+
+    return f"Forge reward achieved {t_est:.2f} vs {b_est:.2f} default on {fitness_desc} across {seeds} seeds."
+
+
 def build_report_data(forge: ForgeRecord) -> Dict[str, Any]:
     """Compile comprehensive report data structure from a Forge record."""
     candidates = forge.candidates or []
     evaluated_candidates = [c for c in candidates if c.status == "evaluated" and c.score is not None]
-    
+
     # Sort by score respecting hacking flag penalty
     from .diagnostics import rank_candidates
     direction = forge.contract.fitness.direction if forge.contract else "maximize"
@@ -28,6 +66,8 @@ def build_report_data(forge: ForgeRecord) -> Dict[str, Any]:
         if c.flags
     ]
 
+    headline = compute_report_headline(forge.validation, forge.contract, best_candidate)
+
     return {
         "forge_id": forge.id,
         "goal": forge.goal,
@@ -35,6 +75,7 @@ def build_report_data(forge: ForgeRecord) -> Dict[str, Any]:
         "algorithm_id": forge.algorithm_id,
         "preset": forge.preset,
         "status": forge.status,
+        "headline": headline,
         "created_at": forge.created_at,
         "updated_at": forge.updated_at,
         "contract": forge.contract.model_dump() if forge.contract else None,
@@ -71,6 +112,16 @@ def generate_markdown_report(report: Dict[str, Any]) -> str:
         f"**Forge ID:** `{forge_id}`  ",
         f"**Environment:** `{env_id}` | **Algorithm:** `{algo}` | **Date:** {created_at}  ",
         "",
+    ]
+
+    headline = report.get("headline")
+    if headline:
+        lines.extend([
+            f"> **Validation Outcome:** {headline}",
+            "",
+        ])
+
+    lines.extend([
         "## 1. Goal Contract",
         "",
         f"> **Objective:** {goal}",
@@ -82,7 +133,7 @@ def generate_markdown_report(report: Dict[str, Any]) -> str:
         "",
         "## 2. Best Discovered Reward Policy",
         "",
-    ]
+    ])
 
     if best:
         lines.extend([

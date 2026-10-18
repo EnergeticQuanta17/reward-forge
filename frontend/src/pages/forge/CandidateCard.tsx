@@ -200,14 +200,14 @@ export function CandidateCard({
                     ? "border-destructive/60 bg-destructive/10 text-destructive"
                     : "border-amber-500/50 bg-amber-500/10 text-amber-400"
                 )}
-                title={flag.description}
+                title={flag.description || (typeof flag.evidence === "string" ? flag.evidence : "")}
               >
                 {flag.severity === "high" ? (
                   <AlertOctagon className="size-3" />
                 ) : (
                   <AlertTriangle className="size-3" />
                 )}
-                {flag.type.replaceAll("_", " ")}
+                {(flag.type || flag.code || "flag").replaceAll("_", " ")}
               </Badge>
             ))}
           </div>

@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { useParams, Link } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   Pause,
   Play,
@@ -14,20 +14,26 @@ import {
   RotateCcw,
   CheckCircle2,
   FileText,
+  LayoutGrid,
+  Network,
+  Award,
 } from "lucide-react";
 import { PageHeader, StatusBadge, type StudioStatus } from "@/components/studio";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ForgeRecord,
   RewardCandidate,
-  useForge,
   usePauseForge,
   useResumeForge,
   useCancelForge,
 } from "./forge-data";
 import { CandidateGrid } from "./CandidateGrid";
 import { CandidateDrawer } from "./CandidateDrawer";
+import { EvolutionTree } from "./EvolutionTree";
+import { ForgeReport } from "./ForgeReport";
+import { ReflectionFeed } from "./ReflectionFeed";
 
 function toStudioStatus(status: string): StudioStatus {
   switch (status) {
@@ -71,17 +77,14 @@ export default function ForgeRun({
   const isCompleted = forge.status === "completed";
   const isFailed = forge.status === "failed";
 
+  const [activeTab, setActiveTab] = useState<string>(
+    isCompleted || isValidating ? "report" : "candidates"
+  );
+
   // Compute status summary counts
   const runningCount = forge.candidates.filter((c) => c.status === "training").length;
   const queuedCount = forge.candidates.filter((c) => c.status === "queued" || c.status === "draft").length;
   const evaluatedCount = forge.candidates.filter((c) => c.status === "evaluated").length;
-
-  // Reflections array
-  const reflections = useMemo(() => {
-    return Object.entries(forge.reflections || {})
-      .map(([gen, r]) => ({ gen: parseInt(gen), reflection: r }))
-      .sort((a, b) => b.gen - a.gen);
-  }, [forge.reflections]);
 
   const handlePause = () => pauseMutation.mutate();
   const handleResume = () => resumeMutation.mutate();
@@ -200,22 +203,50 @@ export default function ForgeRun({
 
       {/* Main 2-Column Body Layout */}
       <div className="grid gap-6 lg:grid-cols-3">
-        {/* Main Column (2/3): Candidate Grid */}
+        {/* Main Column (2/3): Candidate Grid / Tree / Report Tabs */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-heading text-base font-semibold">
-              Evolving Candidates ({forge.candidates.length})
-            </h3>
-            <span className="text-xs text-muted-foreground">
-              Click any candidate card to inspect telemetry and diagnostics
-            </span>
-          </div>
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <TabsList className="bg-muted/80 p-1">
+                <TabsTrigger value="candidates" className="gap-1.5 text-xs">
+                  <LayoutGrid className="size-3.5" /> Candidates ({forge.candidates.length})
+                </TabsTrigger>
+                <TabsTrigger value="tree" className="gap-1.5 text-xs">
+                  <Network className="size-3.5" /> Evolution Tree
+                </TabsTrigger>
+                {(isCompleted || isValidating || Boolean(forge.validation) || Boolean(forge.report)) && (
+                  <TabsTrigger value="report" className="gap-1.5 text-xs">
+                    <Award className="size-3.5" /> Validation Report
+                  </TabsTrigger>
+                )}
+              </TabsList>
+              <span className="text-xs text-muted-foreground hidden sm:inline">
+                {activeTab === "candidates" && "Click any candidate to inspect telemetry"}
+                {activeTab === "tree" && "Interactive candidate pedigree graph"}
+                {activeTab === "report" && "95% bootstrap CI comparison vs baseline"}
+              </span>
+            </div>
 
-          <CandidateGrid
-            candidates={forge.candidates}
-            direction={forge.contract?.fitness?.direction ?? "maximize"}
-            onSelectCandidate={(c) => setSelectedCandidate(c)}
-          />
+            <TabsContent value="candidates" className="space-y-4 mt-0">
+              <CandidateGrid
+                candidates={forge.candidates}
+                direction={forge.contract?.fitness?.direction ?? "maximize"}
+                onSelectCandidate={(c) => setSelectedCandidate(c)}
+              />
+            </TabsContent>
+
+            <TabsContent value="tree" className="mt-0">
+              <EvolutionTree
+                candidates={forge.candidates}
+                direction={forge.contract?.fitness?.direction ?? "maximize"}
+                onSelectCandidate={(c) => setSelectedCandidate(c)}
+              />
+            </TabsContent>
+
+            <TabsContent value="report" className="mt-0">
+              <ForgeReport forge={forge} />
+            </TabsContent>
+          </Tabs>
         </div>
 
         {/* Side Column (1/3): Generation Reflection Feed & Goal Spec */}
@@ -223,7 +254,7 @@ export default function ForgeRun({
           {/* Target Fitness Metric Card */}
           <section className="rounded-xl border border-border bg-card p-4 space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-foreground">Evaluation Metric</span>
+              <span className="font-semibold text-foreground">Target Fitness Metric</span>
               <Badge variant="outline" className="font-mono text-[0.65rem] uppercase">
                 {forge.contract?.fitness?.aggregate} ({forge.contract?.fitness?.direction})
               </Badge>
@@ -243,61 +274,11 @@ export default function ForgeRun({
                 <Bot className="size-4 text-primary" /> LLM Reflection Feed
               </h3>
               <span className="text-xs text-muted-foreground font-mono">
-                {reflections.length} {reflections.length === 1 ? "entry" : "entries"}
+                {Object.keys(forge.reflections || {}).length} generations
               </span>
             </div>
 
-            {reflections.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border/80 p-6 text-center text-xs text-muted-foreground">
-                Reflections will appear after Generation 0 finishes training and evaluation.
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {reflections.map(({ gen, reflection }) => (
-                  <div
-                    key={gen}
-                    className="rounded-xl border border-border bg-card p-4 space-y-3 text-xs"
-                  >
-                    <div className="flex items-center justify-between border-b border-border/50 pb-2">
-                      <span className="font-semibold text-foreground">Generation {gen} Reflection</span>
-                      <span className="text-[0.68rem] text-muted-foreground font-mono">
-                        {reflection.next_candidates?.length ?? 0} next cands
-                      </span>
-                    </div>
-
-                    <p className="text-muted-foreground leading-relaxed whitespace-pre-line">
-                      {reflection.analysis}
-                    </p>
-
-                    {reflection.per_candidate && reflection.per_candidate.length > 0 && (
-                      <div className="space-y-1.5 pt-1">
-                        <span className="font-mono text-[0.68rem] uppercase text-muted-foreground block">
-                          Candidate Verdicts:
-                        </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {reflection.per_candidate.map((pv, i) => (
-                            <Badge
-                              key={i}
-                              variant={
-                                pv.verdict === "promising"
-                                  ? "default"
-                                  : pv.verdict === "hacking"
-                                  ? "destructive"
-                                  : "secondary"
-                              }
-                              className="text-[0.65rem] font-mono capitalize"
-                              title={pv.reason}
-                            >
-                              {pv.candidate_id}: {pv.verdict}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+            <ReflectionFeed reflections={forge.reflections} />
           </section>
         </div>
       </div>

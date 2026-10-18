@@ -19,6 +19,7 @@ import PolicyDetail from "./pages/PolicyDetail";
 import Lab from "./pages/Lab";
 import ForgeHome from "./pages/forge/ForgeHome";
 import ForgeDetail from "./pages/forge/ForgeDetail";
+import { ShowcasePlayer } from "./pages/showcase/ShowcasePlayer";
 import NotFound from "./pages/NotFound";
 import { StudioShell } from "./components/studio/StudioShell";
 
@@ -34,6 +35,8 @@ const App = () => (
           <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <Routes>
               <Route path="/" element={<Landing />} />
+              <Route path="/showcase" element={<ShowcasePlayer />} />
+              <Route path="/showcase/:slug" element={<ShowcasePlayer />} />
               <Route element={<StudioShell />}>
                 {/* Reward Forge Core Routes */}
                 <Route path="/forge" element={<ForgeHome />} />

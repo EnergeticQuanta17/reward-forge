@@ -1,0 +1,6 @@
+{
+  "environments": ["CartPole-v1", "Hopper-v4", "HalfCheetah-v4", "LunarLander-v3", "Ant-v4"],
+  "algorithms": ["PPO", "SAC", "TD3", "DQN"],
+  "presets": ["quick", "standard", "thorough"],
+  "fitness_aggregates": ["mean", "max", "min", "sum", "final"]
+}

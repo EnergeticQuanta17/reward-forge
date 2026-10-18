@@ -36,10 +36,11 @@ export type GoalContractDraft = {
 };
 
 export type HackingFlag = {
-  type: string;
+  type?: string;
+  code?: string;
   severity: "low" | "medium" | "high";
-  description: string;
-  evidence: Record<string, unknown>;
+  description?: string;
+  evidence?: string | Record<string, unknown>;
 };
 
 export type Diagnostics = {
