@@ -1,0 +1,147 @@
+import asyncio
+import os
+import tempfile
+import pytest
+from unittest.mock import patch
+
+os.environ["FORGE_LLM_PROVIDER"] = "fake"
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+
+from database.forge_store import ForgeStore
+from database.lineage_store import LineageStore
+from forge.models import ForgeRecord, GoalContractDraft, RewardCandidateDraft, RewardTerm, FitnessSpec
+from forge.orchestrator import ForgeOrchestrator
+from jobs.queue_manager import JobQueueManager
+from jobs.worker import JobExecutor
+from training.rl_manager import RLManager
+from training.run_artifacts import RunArtifacts
+from app import state
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_orchestrator_cartpole_e2e():
+    """End-to-end integration test of Forge loop with CartPole on fake provider."""
+    # Check Redis
+    import redis
+    try:
+        r = redis.Redis(host="localhost", port=6379, db=0)
+        r.ping()
+    except Exception:
+        pytest.skip("Redis is unavailable on localhost:6379")
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = os.path.join(tmpdir, "forge_e2e.db")
+        lineage_db_path = os.path.join(tmpdir, "lineage_e2e.db")
+
+        store = ForgeStore(db_path)
+        lin_store = LineageStore(lineage_db_path)
+
+        # Build custom minimal contract for speed
+        term = RewardTerm(
+            name="upright",
+            expression="1.0 - abs(obs[2]) / 0.209",
+            weight=1.0,
+            intent="Keep upright",
+        )
+        cand_draft = RewardCandidateDraft(
+            label="Fast Test Cand",
+            strategy="Direct upright bonus",
+            base_reward_mode="replace",
+            terms=[term],
+        )
+        fitness = FitnessSpec(
+            description="Upright steps",
+            per_step_expression="1.0",
+            aggregate="sum",
+            direction="maximize",
+        )
+        contract = GoalContractDraft(
+            interpretation="Fast test goal",
+            fitness=fitness,
+            ambiguities=[],
+            candidates=[cand_draft],
+        )
+
+        forge = ForgeRecord(
+            id="forge_e2e_cp",
+            goal="Keep CartPole upright",
+            environment_id="CartPole-v1",
+            algorithm_id="PPO",
+            preset="quick",
+            status="awaiting_approval",
+            contract=contract,
+        )
+        store.create_forge(forge)
+
+        # Worker executor to process jobs synchronously/asynchronously
+        rl_mgr = RLManager(max_concurrent_sessions=2)
+        rl_mgr.set_main_event_loop(asyncio.get_running_loop())
+        qm = JobQueueManager(rl_manager=rl_mgr, redis_conn=r, max_concurrent=2)
+
+        orchestrator = ForgeOrchestrator(
+            forge_store=store,
+            queue_manager=qm,
+            lineage_store=lin_store,
+        )
+
+        # Mock queue create_job to train fast directly via execute_training or fast budget
+        original_create_job = qm.create_job
+        executor = JobExecutor()
+        executor.rl_manager = rl_mgr
+
+        def fast_create_job(req):
+            req.totalTimesteps = 250  # tiny budget for test speed
+            job = original_create_job(req)
+            # Run job synchronously in background task
+            async def run_it():
+                try:
+                    await executor.execute_training(job)
+                    if job.sessionId:
+                        art = RunArtifacts().latest(job.sessionId)
+                        if art:
+                            eval_data = {
+                                "episodes": [
+                                    {
+                                        "return_env": 50.0,
+                                        "return_shaped": 50.0,
+                                        "fitness": 50.0,
+                                        "length": 50,
+                                        "terminated": False,
+                                        "term_sums": {"upright": 50.0},
+                                        "action_stats": {"mean_magnitude": 0.5, "sign_flip_rate": 0.1},
+                                    }
+                                ],
+                                "fitness_mean": 50.0,
+                                "fitness_std": 0.0,
+                                "env_return_mean": 50.0,
+                                "shaped_return_mean": 50.0,
+                                "video_url": None,
+                                "keyframe_urls": [],
+                            }
+                            RunArtifacts().save_json(job.sessionId, art["run_id"], "forge_evaluation.json", eval_data)
+                    await qm.on_training_completed(job.id, {"averageReward": 50.0}, None, None)
+                except Exception as ex:
+                    await qm.on_training_failed(job.id, str(ex))
+            asyncio.create_task(run_it())
+            return job
+
+        qm.create_job = fast_create_job
+
+        with patch("forge.orchestrator.SEARCH_TIMESTEPS", {"CartPole-v1": 250}), \
+             patch("forge.orchestrator.VALIDATION_TIMESTEPS", {"CartPole-v1": 250}), \
+             patch("forge.orchestrator.PRESETS", {"quick": {"candidates": 1, "generations": 1, "eval_episodes": 2, "validation_seeds": 1}}):
+
+            await orchestrator.start(forge.id)
+            # Wait for orchestrator task to complete
+            task = orchestrator.tasks[forge.id]
+            await asyncio.wait_for(task, timeout=45.0)
+
+        completed_forge = store.get_forge(forge.id)
+        assert completed_forge.status == "completed", f"Forge failed with: {completed_forge.error}"
+        assert len(completed_forge.candidates) >= 1
+        assert completed_forge.candidates[0].status == "evaluated"
+        assert completed_forge.report is not None
+        assert completed_forge.lineage_root_id is not None
+
+        rl_mgr.shutdown()

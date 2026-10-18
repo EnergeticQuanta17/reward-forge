@@ -1,0 +1,150 @@
+from typing import List, Optional, Dict, Any, Literal
+from pydantic import BaseModel, Field
+
+
+class FitnessSpec(BaseModel):
+    """How goal achievement is measured. FIXED for the whole forge."""
+    description: str
+    per_step_expression: str
+    aggregate: Literal["mean", "max", "min", "sum", "final"]
+    direction: Literal["maximize", "minimize"] = "maximize"
+    success_threshold: Optional[float] = None
+
+
+class RewardTerm(BaseModel):
+    """A single shaped reward term."""
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]{1,31}$")
+    expression: str = Field(max_length=400)
+    weight: float = Field(ge=-1000, le=1000)
+    intent: str = Field(max_length=200)
+
+
+class RewardCandidateDraft(BaseModel):
+    """Candidate draft produced by the LLM."""
+    label: str = Field(max_length=40)
+    strategy: str = Field(max_length=300)
+    base_reward_mode: Literal["replace", "add"] = "replace"
+    terms: List[RewardTerm] = Field(min_length=1, max_length=6)
+    parent_candidate_id: Optional[str] = None
+
+
+class GoalContractDraft(BaseModel):
+    """Contract draft produced during the initial goal framing step."""
+    interpretation: str
+    fitness: FitnessSpec
+    ambiguities: List[str] = Field(default_factory=list)
+    candidates: List[RewardCandidateDraft] = Field(min_length=1)
+
+
+class CandidateVerdict(BaseModel):
+    """Verdict assigned by reflection to an evaluated candidate."""
+    candidate_id: str
+    verdict: Literal["promising", "hacking", "weak", "broken"]
+    reason: str
+
+
+class ReflectionDraft(BaseModel):
+    """Reflection and proposal draft produced by the LLM between generations."""
+    analysis: str
+    per_candidate: List[CandidateVerdict] = Field(default_factory=list)
+    next_candidates: List[RewardCandidateDraft] = Field(min_length=1)
+
+
+class Usage(BaseModel):
+    """Token usage and estimated cost for LLM calls."""
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    cost_usd: float = 0.0
+
+
+class HackingFlag(BaseModel):
+    """Reward hacking or anomaly flag."""
+    code: str
+    severity: Literal["warn", "high"]
+    evidence: str
+    values: Dict[str, Any] = Field(default_factory=dict)
+
+
+class Diagnostics(BaseModel):
+    """Aggregated training and evaluation diagnostics."""
+    fitness_mean: float = 0.0
+    fitness_std: float = 0.0
+    success_rate: Optional[float] = None
+    env_return_mean: float = 0.0
+    shaped_return_mean: float = 0.0
+    episode_length_mean: float = 0.0
+    termination_rate: float = 0.0
+    term_share: Dict[str, float] = Field(default_factory=dict)
+    train_curve: List[Dict[str, Any]] = Field(default_factory=list)
+    flags: List[HackingFlag] = Field(default_factory=list)
+
+
+class JudgeVerdict(BaseModel):
+    """VLM Judge evaluation result."""
+    alignment: int = Field(ge=0, le=10)
+    behavior_summary: str
+    matches_goal: bool
+    concerns: List[str] = Field(default_factory=list)
+    skipped: Optional[str] = None
+
+
+class RewardCandidate(BaseModel):
+    """Full persistent representation of a candidate within a Forge."""
+    id: str
+    forge_id: str
+    generation: int = 0
+    parent_id: Optional[str] = None
+    label: str
+    strategy: str
+    base_reward_mode: Literal["replace", "add"] = "replace"
+    terms: List[RewardTerm]
+    status: Literal["draft", "validating", "training", "evaluated", "invalid", "failed"] = "draft"
+    policy_id: Optional[str] = None
+    job_ids: List[str] = Field(default_factory=list)
+    session_ids: List[str] = Field(default_factory=list)
+    evaluation: Optional[Dict[str, Any]] = None
+    diagnostics: Optional[Diagnostics] = None
+    flags: List[HackingFlag] = Field(default_factory=list)
+    judge: Optional[JudgeVerdict] = None
+    score: Optional[float] = None
+    lineage_node_id: Optional[str] = None
+    validation_errors: List[str] = Field(default_factory=list)
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class ForgeRecord(BaseModel):
+    """Top-level record for an automated Reward Forge run."""
+    id: str
+    goal: str
+    environment_id: str
+    algorithm_id: str = "PPO"
+    preset: str = "standard"
+    status: Literal["draft", "awaiting_approval", "running", "paused", "validating", "completed", "failed", "cancelled"] = "draft"
+    contract: Optional[GoalContractDraft] = None
+    settings: Dict[str, Any] = Field(default_factory=dict)
+    lineage_root_id: Optional[str] = None
+    prompt_version: str = "forge-v1"
+    llm_model: str = ""
+    usage: Usage = Field(default_factory=Usage)
+    report: Optional[Dict[str, Any]] = None
+    error: Optional[str] = None
+    created_at: str = ""
+    updated_at: str = ""
+    candidates: List[RewardCandidate] = Field(default_factory=list)
+    reflections: List[Dict[str, Any]] = Field(default_factory=list)
+    validation: Optional[Dict[str, Any]] = None
+
+
+class DraftForgeRequest(BaseModel):
+    """User request to draft a new Forge contract."""
+    goal: str = Field(min_length=10, max_length=600)
+    environment_id: str
+    preset: str = "standard"
+
+
+class PatchContractRequest(BaseModel):
+    """User request to edit an awaiting_approval contract."""
+    fitness: Optional[FitnessSpec] = None
+    candidates: Optional[List[RewardCandidateDraft]] = None

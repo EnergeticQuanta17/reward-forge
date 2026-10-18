@@ -20,3 +20,4 @@ rq==1.15.1
 GPUtil==1.4.0
 imageio==2.33.1
 imageio-ffmpeg==0.4.9
+anthropic==1.15.0

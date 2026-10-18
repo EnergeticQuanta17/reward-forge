@@ -65,6 +65,10 @@ def create_app() -> FastAPI:
     state.session_store = get_session_store()
     state.policy_store = get_policy_store()
     state.lineage_store = get_lineage_store()
+    from database.forge_store import get_forge_store
+    from forge.orchestrator import get_forge_orchestrator
+    state.forge_store = get_forge_store()
+    state.forge_orchestrator = get_forge_orchestrator()
     logger.info("SQLite session store initialized for Past Experiments feature")
     state.explainable_ai_handler = ExplainableAIHandler(state.rl_manager)
     state.redis_conn = Redis(host=REDIS_HOST, port=REDIS_PORT, db=REDIS_DB, password=REDIS_PASSWORD, decode_responses=False)
@@ -81,7 +85,7 @@ def create_app() -> FastAPI:
     app.websocket("/ws")(websocket_endpoint)
 
     # --- REST routers ---
-    from app.api import health, sessions, environments, algorithms, models, xrl, jobs, policies, lineage, studies
+    from app.api import health, sessions, environments, algorithms, models, xrl, jobs, policies, lineage, studies, forge
     for router in [
         health.router,
         sessions.router,
@@ -93,6 +97,7 @@ def create_app() -> FastAPI:
         policies.router,
         lineage.router,
         studies.router,
+        forge.router,
     ]:
         app.include_router(router)
 
@@ -104,6 +109,10 @@ def create_app() -> FastAPI:
         state.rl_manager.set_main_event_loop(loop)
         from app.websocket.endpoint import start_redis_pubsub_listener
         start_redis_pubsub_listener(loop)
+        try:
+            await state.forge_orchestrator.resume_all()
+        except Exception as e:
+            logger.warning(f"Could not resume active forges on startup: {e}")
         logger.info("All systems initialized successfully")
 
     @app.on_event("shutdown")

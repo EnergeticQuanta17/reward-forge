@@ -1,0 +1,242 @@
+import base64
+import json
+import logging
+import os
+import time
+from pathlib import Path
+from typing import Protocol, Type, TypeVar, Tuple, List, Dict, Any, Optional
+from pydantic import BaseModel
+
+from .config import FORGE_LLM_PROVIDER, FORGE_LLM_MODEL
+from .models import (
+    Usage,
+    GoalContractDraft,
+    ReflectionDraft,
+    RewardCandidateDraft,
+    JudgeVerdict,
+)
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class LLMProvider(Protocol):
+    """Protocol for LLM structured output generation."""
+
+    def structured(
+        self,
+        *,
+        system: str,
+        messages: List[Dict[str, Any]],
+        schema: Type[T],
+        effort: str = "high",
+        environment_id: str = "CartPole-v1",
+    ) -> Tuple[T, Usage]:
+        """Generate structured response conforming to schema."""
+        ...
+
+    def structured_with_images(
+        self,
+        *,
+        system: str,
+        messages: List[Dict[str, Any]],
+        schema: Type[T],
+        images: List[bytes],
+        effort: str = "medium",
+        environment_id: str = "CartPole-v1",
+    ) -> Tuple[T, Usage]:
+        """Generate structured response with image inputs."""
+        ...
+
+
+class FakeProvider:
+    """Deterministic offline provider returning valid fixtures without network calls."""
+
+    def __init__(self, fixtures_path: Optional[str] = None):
+        if fixtures_path is None:
+            fixtures_path = str(Path(__file__).parent / "fixtures" / "fake_responses.json")
+        self.fixtures_path = fixtures_path
+        with open(fixtures_path, "r") as f:
+            self.fixtures = json.load(f)
+
+    def _get_env_fixtures(self, environment_id: str) -> Dict[str, Any]:
+        if environment_id in self.fixtures:
+            return self.fixtures[environment_id]
+        return self.fixtures.get("CartPole-v1", {})
+
+    def structured(
+        self,
+        *,
+        system: str,
+        messages: List[Dict[str, Any]],
+        schema: Type[T],
+        effort: str = "high",
+        environment_id: str = "CartPole-v1",
+    ) -> Tuple[T, Usage]:
+        env_data = self._get_env_fixtures(environment_id)
+        usage = Usage(prompt_tokens=150, completion_tokens=120, total_tokens=270, cost_usd=0.001)
+
+        if schema is GoalContractDraft:
+            return schema.model_validate(env_data["contract"]), usage
+        elif schema is ReflectionDraft:
+            return schema.model_validate(env_data["reflection"]), usage
+        elif schema is RewardCandidateDraft:
+            cand_dict = env_data["contract"]["candidates"][0]
+            return schema.model_validate(cand_dict), usage
+        elif schema is JudgeVerdict:
+            return (
+                schema.model_validate({
+                    "alignment": 9,
+                    "behavior_summary": f"Good alignment with goal in {environment_id}",
+                    "matches_goal": True,
+                    "concerns": [],
+                }),
+                usage,
+            )
+        else:
+            raise ValueError(f"FakeProvider has no mock data for schema: {schema}")
+
+    def structured_with_images(
+        self,
+        *,
+        system: str,
+        messages: List[Dict[str, Any]],
+        schema: Type[T],
+        images: List[bytes],
+        effort: str = "medium",
+        environment_id: str = "CartPole-v1",
+    ) -> Tuple[T, Usage]:
+        return self.structured(
+            system=system,
+            messages=messages,
+            schema=schema,
+            effort=effort,
+            environment_id=environment_id,
+        )
+
+
+class AnthropicProvider:
+    """Anthropic Claude API provider with structured output support."""
+
+    def __init__(self, api_key: Optional[str] = None, model: Optional[str] = None):
+        import anthropic
+        self.api_key = api_key or os.getenv("ANTHROPIC_API_KEY")
+        if not self.api_key:
+            raise ValueError("ANTHROPIC_API_KEY environment variable is required")
+        self.model = model or os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL)
+        self.client = anthropic.Anthropic(api_key=self.api_key)
+
+    def structured(
+        self,
+        *,
+        system: str,
+        messages: List[Dict[str, Any]],
+        schema: Type[T],
+        effort: str = "high",
+        environment_id: str = "CartPole-v1",
+    ) -> Tuple[T, Usage]:
+        import anthropic
+
+        retries = 3
+        backoff = 2.0
+
+        for attempt in range(retries):
+            try:
+                # Use client.messages.parse for type-safe schema generation
+                response = self.client.messages.parse(
+                    model=self.model,
+                    max_tokens=16000,
+                    system=system,
+                    messages=messages,
+                    output_format=schema,
+                )
+
+                if response.stop_reason == "refusal":
+                    raise RuntimeError("Anthropic model refused to process the request")
+
+                parsed = response.parsed_output
+                if parsed is None:
+                    raise RuntimeError("No parsed structured output returned from Anthropic")
+
+                in_toks = getattr(response.usage, "input_tokens", 0)
+                out_toks = getattr(response.usage, "output_tokens", 0)
+                tot_toks = in_toks + out_toks
+                # Opus 5.5 approx: $15 / million input, $75 / million output
+                cost = (in_toks * 15.0 + out_toks * 75.0) / 1_000_000.0
+
+                usage = Usage(
+                    prompt_tokens=in_toks,
+                    completion_tokens=out_toks,
+                    total_tokens=tot_toks,
+                    cost_usd=round(cost, 5),
+                )
+                return parsed, usage
+
+            except anthropic.RateLimitError as e:
+                logger.warning(f"Rate limited by Anthropic API (attempt {attempt+1}/{retries}): {e}")
+                if attempt == retries - 1:
+                    raise
+                time.sleep(backoff)
+                backoff *= 2.0
+            except anthropic.APIConnectionError as e:
+                logger.warning(f"Connection error to Anthropic API (attempt {attempt+1}/{retries}): {e}")
+                if attempt == retries - 1:
+                    raise
+                time.sleep(backoff)
+                backoff *= 2.0
+            except anthropic.APIStatusError as e:
+                logger.error(f"Anthropic API status error: {e}")
+                raise
+
+        raise RuntimeError("Failed to obtain structured response from Anthropic provider")
+
+    def structured_with_images(
+        self,
+        *,
+        system: str,
+        messages: List[Dict[str, Any]],
+        schema: Type[T],
+        images: List[bytes],
+        effort: str = "medium",
+        environment_id: str = "CartPole-v1",
+    ) -> Tuple[T, Usage]:
+        # Inject images into user message
+        content = []
+        for img_bytes in images:
+            b64_data = base64.b64encode(img_bytes).decode("utf-8")
+            content.append({
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": "image/jpeg",
+                    "data": b64_data,
+                },
+            })
+
+        for msg in messages:
+            if msg.get("role") == "user":
+                if isinstance(msg.get("content"), str):
+                    content.append({"type": "text", "text": msg["content"]})
+                elif isinstance(msg.get("content"), list):
+                    content.extend(msg["content"])
+
+        multimodal_messages = [{"role": "user", "content": content}]
+        return self.structured(
+            system=system,
+            messages=multimodal_messages,
+            schema=schema,
+            effort=effort,
+            environment_id=environment_id,
+        )
+
+
+def get_llm_provider(provider_type: Optional[str] = None) -> LLMProvider:
+    """Factory for LLM providers."""
+    p_type = provider_type or os.getenv("FORGE_LLM_PROVIDER", FORGE_LLM_PROVIDER)
+    if p_type.lower() == "fake":
+        return FakeProvider()
+    elif p_type.lower() == "anthropic":
+        return AnthropicProvider()
+    else:
+        raise ValueError(f"Unknown LLM provider: {p_type}")

@@ -9,6 +9,8 @@ if TYPE_CHECKING:
     from database.session_store import SessionStore
     from database.policy_store import PolicyStore
     from database.lineage_store import LineageStore
+    from database.forge_store import ForgeStore
+    from forge.orchestrator import ForgeOrchestrator
     from redis import Redis
 
 # These are set by app/application.py during app creation.
@@ -20,3 +22,5 @@ redis_conn: "Redis" = None  # type: ignore[assignment]
 session_store: "SessionStore" = None  # type: ignore[assignment]
 policy_store: "PolicyStore" = None  # type: ignore[assignment]
 lineage_store: "LineageStore" = None  # type: ignore[assignment]
+forge_store: "ForgeStore" = None  # type: ignore[assignment]
+forge_orchestrator: "ForgeOrchestrator" = None  # type: ignore[assignment]

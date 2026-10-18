@@ -19,6 +19,11 @@ services:
       - REDIS_HOST=redis
       - REDIS_PORT=${REDIS_PORT:-6379}
       - ALLOWED_ORIGINS_EXTRA=${ALLOWED_ORIGINS_EXTRA:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - FORGE_LLM_PROVIDER=${FORGE_LLM_PROVIDER:-anthropic}
+      - FORGE_LLM_MODEL=${FORGE_LLM_MODEL:-claude-opus-5-5}
+      - FORGE_JUDGE_ENABLED=${FORGE_JUDGE_ENABLED:-true}
+      - FORGE_DB_PATH=${FORGE_DB_PATH:-/app/database/forge.db}
     depends_on:
       - redis
     restart: unless-stopped

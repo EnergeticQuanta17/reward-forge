@@ -1,0 +1,261 @@
+import ast
+import concurrent.futures
+import logging
+import math
+import os
+from typing import List, Tuple, Dict, Any, Optional
+
+import gymnasium as gym
+import numpy as np
+
+from rewards.expression import parse_expression, evaluate_expression
+from rewards.policy_manager import (
+    RewardPolicy,
+    RewardRule,
+    get_reward_policy_manager,
+)
+from .config import MAX_TERMS_PER_CANDIDATE, MAX_REPAIR_ROUNDS
+from .fitness import compute_fitness
+from .models import RewardCandidateDraft, RewardTerm, FitnessSpec
+from .prompts import _load_env_reference
+
+logger = logging.getLogger(__name__)
+
+
+def validate_candidate_static(candidate: RewardCandidateDraft, environment_id: str) -> List[str]:
+    """Perform static syntax and environment variable checks on candidate terms."""
+    errors: List[str] = []
+
+    if len(candidate.terms) > MAX_TERMS_PER_CANDIDATE:
+        errors.append(f"Candidate has {len(candidate.terms)} terms; maximum allowed is {MAX_TERMS_PER_CANDIDATE}")
+
+    names = set()
+    for term in candidate.terms:
+        if term.name in names:
+            errors.append(f"Duplicate term name: '{term.name}'")
+        names.add(term.name)
+
+    ref = _load_env_reference()
+    env_info = ref.get("environments", {}).get(environment_id, {})
+    obs_block = env_info.get("observation", env_info.get("observation_space", {}))
+    obs_space = obs_block.get("space", obs_block)
+    obs_shape = obs_space.get("shape", [])
+    obs_dim = obs_space.get("size") or (obs_shape[0] if obs_shape else (len(obs_block.get("variables", [])) or 100))
+
+    act_block = env_info.get("action", env_info.get("action_space", {}))
+    act_space = act_block.get("space", act_block)
+    act_shape = act_space.get("shape", [])
+    act_dim = act_space.get("size") or (act_shape[0] if act_shape else (act_space.get("n", 1) or 10))
+
+    forge_block = env_info.get("forge", {})
+    valid_info_keys = {iv["key"] for iv in forge_block.get("infoVariables", [])}
+
+    for term in candidate.terms:
+        try:
+            tree = parse_expression(term.expression)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
+                    if node.value.id in ("obs", "prev_obs"):
+                        if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int):
+                            idx = node.slice.value
+                            if idx < 0 or idx >= obs_dim:
+                                errors.append(
+                                    f"Term '{term.name}': {node.value.id}[{idx}] out of bounds for {environment_id} (size {obs_dim})"
+                                )
+                    elif node.value.id == "action":
+                        if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int):
+                            idx = node.slice.value
+                            if idx < 0 or idx >= act_dim:
+                                errors.append(
+                                    f"Term '{term.name}': action[{idx}] out of bounds for {environment_id} (size {act_dim})"
+                                )
+                    elif node.value.id == "info":
+                        if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+                            k = node.slice.value
+                            if valid_info_keys and k not in valid_info_keys:
+                                errors.append(
+                                    f"Term '{term.name}': info['{k}'] is not an available info key for {environment_id}. Available keys: {sorted(list(valid_info_keys))}"
+                                )
+        except Exception as exc:
+            errors.append(f"Term '{term.name}': Invalid expression syntax: {exc}")
+
+    return errors
+
+
+def _run_dry_run_worker(
+    terms_dict_list: List[Dict[str, Any]],
+    environment_id: str,
+    fitness_spec_dict: Optional[Dict[str, Any]],
+    num_episodes: int = 3,
+    max_steps: int = 200,
+) -> Tuple[List[str], List[str], float]:
+    """Execute dry-run rollout in worker process."""
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    errors: List[str] = []
+    warnings: List[str] = []
+
+    try:
+        env = gym.make(environment_id)
+    except Exception as e:
+        return [f"Failed to instantiate gym environment {environment_id}: {e}"], [], 0.0
+
+    parsed_trees = {}
+    for t in terms_dict_list:
+        try:
+            parsed_trees[t["name"]] = parse_expression(t["expression"])
+        except Exception as e:
+            env.close()
+            return [f"Failed to parse term '{t['name']}': {e}"], [], 0.0
+
+    term_step_errors = {t["name"]: 0 for t in terms_dict_list}
+    term_values = {t["name"]: [] for t in terms_dict_list}
+    total_steps = 0
+    all_fitness_values: List[float] = []
+
+    try:
+        for ep in range(num_episodes):
+            obs, info = env.reset(seed=100 + ep)
+            prev_obs = obs
+            ep_trace = []
+
+            for step in range(max_steps):
+                total_steps += 1
+                action = env.action_space.sample()
+                next_obs, reward, terminated, truncated, step_info = env.step(action)
+
+                if not isinstance(step_info, dict):
+                    step_info = {}
+
+                # Evaluate terms
+                step_total_custom = 0.0
+                for t in terms_dict_list:
+                    name = t["name"]
+                    weight = float(t.get("weight", 1.0))
+                    try:
+                        ctx = {
+                            "obs": next_obs,
+                            "prev_obs": prev_obs,
+                            "action": action,
+                            "info": step_info,
+                            "t": float(step + 1),
+                            "original_reward": float(reward),
+                        }
+                        val = evaluate_expression(parsed_trees[name], ctx)
+                        if not math.isfinite(val):
+                            term_step_errors[name] += 1
+                        else:
+                            term_values[name].append(val)
+                            step_total_custom += val * weight
+                    except Exception:
+                        term_step_errors[name] += 1
+
+                if abs(step_total_custom) > 1e4:
+                    errors.append(f"Scale explosion: |reward per step| was {abs(step_total_custom):.1f} > 10,000")
+                    break
+
+                ep_trace.append({
+                    "obs": np.asarray(next_obs).reshape(-1),
+                    "prev_obs": np.asarray(prev_obs).reshape(-1),
+                    "action": np.asarray(action).reshape(-1),
+                    "original_reward": float(reward),
+                    "info": step_info,
+                    "t": float(step + 1),
+                })
+
+                prev_obs = next_obs
+                if terminated or truncated:
+                    break
+
+            if fitness_spec_dict:
+                ep_fit = compute_fitness(fitness_spec_dict, ep_trace)
+                all_fitness_values.append(ep_fit)
+    finally:
+        env.close()
+
+    # Check term error rates and dead terms
+    for t in terms_dict_list:
+        name = t["name"]
+        err_count = term_step_errors[name]
+        if total_steps > 0 and (err_count / total_steps) > 0.01:
+            errors.append(f"Term '{name}' failed on {err_count}/{total_steps} steps (>1% error rate)")
+        vals = term_values[name]
+        if vals and all(v == 0.0 for v in vals):
+            warnings.append(f"Term '{name}' produced 0.0 across all dry-run steps (dead term)")
+
+    random_fitness = float(np.mean(all_fitness_values)) if all_fitness_values else 0.0
+    return errors, warnings, random_fitness
+
+
+def validate_candidate_dry_run(
+    candidate: RewardCandidateDraft,
+    environment_id: str,
+    fitness_spec: Optional[FitnessSpec] = None,
+) -> Tuple[List[str], List[str], float]:
+    """Execute dry-run validation with random actions across 3 episodes."""
+    terms_dict = [t.model_dump() for t in candidate.terms]
+    fitness_dict = fitness_spec.model_dump() if fitness_spec else None
+
+    # MuJoCo environments are isolated in a separate process
+    is_mujoco = "Hopper" in environment_id or "HalfCheetah" in environment_id or "Humanoid" in environment_id
+    if is_mujoco:
+        with concurrent.futures.ProcessPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(
+                _run_dry_run_worker,
+                terms_dict,
+                environment_id,
+                fitness_dict,
+                num_episodes=3,
+                max_steps=200,
+            )
+            return future.result(timeout=30)
+    else:
+        return _run_dry_run_worker(
+            terms_dict,
+            environment_id,
+            fitness_dict,
+            num_episodes=3,
+            max_steps=200,
+        )
+
+
+def persist_candidate_policy(
+    forge_id: str,
+    candidate_id: str,
+    candidate: RewardCandidateDraft,
+    environment_id: str,
+    fitness_spec: Optional[FitnessSpec] = None,
+) -> str:
+    """Save valid candidate as an executable RewardPolicy for RLManager."""
+    policy_id = f"forge_{forge_id}_{candidate_id}"
+    rules = [
+        RewardRule(
+            id=f"rule_{t.name}",
+            name=t.name,
+            observation="",
+            condition="Expression",
+            expression=t.expression,
+            reward=t.weight,
+        )
+        for t in candidate.terms
+    ]
+
+    metadata = {
+        "forge_id": forge_id,
+        "candidate_id": candidate_id,
+        "strategy": candidate.strategy,
+    }
+    if fitness_spec:
+        metadata["fitness_spec"] = fitness_spec.model_dump()
+
+    policy = RewardPolicy(
+        id=policy_id,
+        name=f"Forge Candidate: {candidate.label}",
+        environment_id=environment_id,
+        base_reward_mode=candidate.base_reward_mode,
+        rules=rules,
+        metadata=metadata,
+    )
+
+    policy_mgr = get_reward_policy_manager()
+    policy_mgr.save_policy(policy)
+    return policy_id

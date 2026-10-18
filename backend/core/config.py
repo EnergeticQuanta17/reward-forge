@@ -100,3 +100,9 @@ LINEAGE_DB_PATH = os.getenv(
 RUN_SAVE_PATH = os.getenv("RUN_SAVE_PATH", os.path.join(_project_root, "runs"))
 
 EVALUATION_SAVE_PATH = os.getenv("EVALUATION_SAVE_PATH", os.path.join(_project_root, "evaluations"))
+
+# Reward Forge store
+FORGE_DB_PATH = os.getenv(
+    "FORGE_DB_PATH",
+    os.path.join(_project_root, "database", "forge.db"),
+)

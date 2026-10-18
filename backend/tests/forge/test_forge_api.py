@@ -1,0 +1,126 @@
+import os
+import tempfile
+import zipfile
+import io
+import pytest
+from fastapi.testclient import TestClient
+
+os.environ["FORGE_LLM_PROVIDER"] = "fake"
+
+from app.application import create_app
+from database.forge_store import get_forge_store
+from forge.models import RewardCandidate, RewardTerm
+
+
+@pytest.fixture
+def client():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = os.path.join(tmpdir, "forge_test.db")
+        store = get_forge_store(db_path)
+        app = create_app()
+        # Ensure app uses our test store
+        app.state.forge_store = store
+        yield TestClient(app)
+
+
+def test_capabilities_endpoint(client):
+    res = client.get("/api/forge/capabilities")
+    assert res.status_code == 200
+    data = res.json()
+    assert "provider" in data
+    assert "supported_envs" in data
+    assert "CartPole-v1" in data["supported_envs"]
+    assert "presets" in data
+    assert data["provider_ready"] is True
+
+
+def test_draft_and_contract_patch_flow(client):
+    # 1. Draft
+    draft_res = client.post("/api/forge/draft", json={
+        "goal": "Keep the pole perfectly vertical and avoid track edges.",
+        "environment_id": "CartPole-v1",
+        "preset": "quick",
+    })
+    assert draft_res.status_code == 200
+    forge = draft_res.json()
+    forge_id = forge["id"]
+    assert forge["status"] == "awaiting_approval"
+    assert forge["contract"] is not None
+    assert len(forge["contract"]["candidates"]) > 0
+
+    # 2. Patch contract
+    patch_res = client.patch(f"/api/forge/{forge_id}/contract", json={
+        "fitness": {
+            "description": "Custom edited fitness",
+            "per_step_expression": "1.0",
+            "aggregate": "sum",
+            "direction": "maximize",
+        }
+    })
+    assert patch_res.status_code == 200
+    patched_forge = patch_res.json()
+    assert patched_forge["contract"]["fitness"]["description"] == "Custom edited fitness"
+
+    # 3. Get detail
+    get_res = client.get(f"/api/forge/{forge_id}")
+    assert get_res.status_code == 200
+    assert get_res.json()["id"] == forge_id
+
+    # 4. List forges
+    list_res = client.get("/api/forge")
+    assert list_res.status_code == 200
+    assert len(list_res.json()) >= 1
+
+
+def test_report_and_showcase_endpoints(client):
+    # Create a draft first
+    draft_res = client.post("/api/forge/draft", json={
+        "goal": "Hop forward as fast as possible along track.",
+        "environment_id": "Hopper-v5",
+        "preset": "quick",
+    })
+    assert draft_res.status_code == 200
+    forge_id = draft_res.json()["id"]
+
+    # Add an evaluated candidate to store so reports are populated
+    store = get_forge_store()
+    cand = RewardCandidate(
+        id="c_top",
+        forge_id=forge_id,
+        generation=0,
+        label="Winning Hop Strategy",
+        strategy="Hop forward with high energy",
+        terms=[RewardTerm(name="forward_vel", expression="info['x_velocity']", weight=2.0, intent="Forward speed")],
+        status="evaluated",
+        score=850.0,
+    )
+    store.save_candidate(cand)
+
+    # Report JSON
+    json_res = client.get(f"/api/forge/{forge_id}/report.json")
+    assert json_res.status_code == 200
+    r_data = json_res.json()
+    assert r_data["forge_id"] == forge_id
+    assert r_data["best_candidate"] is not None
+
+    # Report Markdown
+    md_res = client.get(f"/api/forge/{forge_id}/report.md")
+    assert md_res.status_code == 200
+    assert "# Reward Forge Report" in md_res.text
+    assert "Winning Hop Strategy" in md_res.text
+
+    # Showcase zip bundle
+    showcase_res = client.get(f"/api/forge/{forge_id}/showcase")
+    assert showcase_res.status_code == 200
+    assert showcase_res.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(showcase_res.content)) as zf:
+        names = zf.namelist()
+        assert "report.json" in names
+        assert "report.md" in names
+
+    # Promote endpoint
+    promote_res = client.post(f"/api/forge/{forge_id}/candidates/c_top/promote")
+    assert promote_res.status_code == 200
+    p_data = promote_res.json()
+    assert p_data["status"] == "promoted"
+    assert "policy_id" in p_data

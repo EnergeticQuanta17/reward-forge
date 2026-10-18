@@ -143,7 +143,8 @@ def evaluate_expression(expression, context):
             return visit(node.body if visit(node.test) else node.orelse)
         raise ValueError("Unsupported formula.")
     try:
-        result = float(visit(parse_expression(expression)))
+        node_to_visit = expression if isinstance(expression, ast.AST) else parse_expression(expression)
+        result = float(visit(node_to_visit))
         if not math.isfinite(result):
             raise ValueError("Formula result must be finite.")
         return result
