@@ -8,6 +8,7 @@
     "dev:lan": "bash ../start-lan.sh",
     "build": "vite build",
     "build:dev": "vite build --mode development",
+    "build:showcase": "VITE_SHOWCASE_ONLY=1 vite build",
     "verify:studio": "node scripts/verify-studio-foundation.mjs",
     "test:e2e": "playwright test",
     "lint": "eslint .",

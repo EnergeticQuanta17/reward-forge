@@ -20,16 +20,50 @@ import Lab from "./pages/Lab";
 import ForgeHome from "./pages/forge/ForgeHome";
 import ForgeDetail from "./pages/forge/ForgeDetail";
 import { ShowcasePlayer } from "./pages/showcase/ShowcasePlayer";
+import { Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Link } from "react-router-dom";
 import NotFound from "./pages/NotFound";
 import { StudioShell } from "./components/studio/StudioShell";
 
 const queryClient = new QueryClient();
 
-const App = () => (
-  <QueryClientProvider client={queryClient}>
-    <TooltipProvider>
-      <WebSocketProvider>
-        <TrainingProvider>
+function ShowcaseOnlyNotice() {
+  return (
+    <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-6 text-center space-y-6">
+      <div className="size-16 rounded-2xl bg-primary/10 grid place-items-center text-primary mx-auto">
+        <Sparkles className="size-8" />
+      </div>
+      <div className="space-y-2 max-w-lg">
+        <h1 className="font-heading text-2xl font-bold">Local-First Studio Workspace</h1>
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          This static deployment showcases pre-recorded experiments and statistical reports.
+          Full interactive reward design, local Gymnasium/MuJoCo training, and Redis/RQ execution run locally on your machine.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <Button asChild>
+          <Link to="/">View Showcase Demo</Link>
+        </Button>
+        <Button asChild variant="outline">
+          <a href="https://github.com" target="_blank" rel="noreferrer">
+            Clone on GitHub
+          </a>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const isShowcaseOnly =
+  import.meta.env.VITE_SHOWCASE_ONLY === "1" ||
+  import.meta.env.VITE_SHOWCASE_ONLY === "true";
+
+const App = () => {
+  if (isShowcaseOnly) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
           <Toaster />
           <Sonner />
           <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
@@ -37,7 +71,27 @@ const App = () => (
               <Route path="/" element={<Landing />} />
               <Route path="/showcase" element={<ShowcasePlayer />} />
               <Route path="/showcase/:slug" element={<ShowcasePlayer />} />
-              <Route element={<StudioShell />}>
+              <Route path="*" element={<ShowcaseOnlyNotice />} />
+            </Routes>
+          </BrowserRouter>
+        </TooltipProvider>
+      </QueryClientProvider>
+    );
+  }
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <WebSocketProvider>
+          <TrainingProvider>
+            <Toaster />
+            <Sonner />
+            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+              <Routes>
+                <Route path="/" element={<Landing />} />
+                <Route path="/showcase" element={<ShowcasePlayer />} />
+                <Route path="/showcase/:slug" element={<ShowcasePlayer />} />
+                <Route element={<StudioShell />}>
                 {/* Reward Forge Core Routes */}
                 <Route path="/forge" element={<ForgeHome />} />
                 <Route path="/forge/:id" element={<ForgeDetail />} />
@@ -71,7 +125,8 @@ const App = () => (
         </TrainingProvider>
       </WebSocketProvider>
     </TooltipProvider>
-  </QueryClientProvider>
-);
+      </QueryClientProvider>
+    );
+};
 
 export default App;

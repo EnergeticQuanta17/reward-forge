@@ -1653,16 +1653,70 @@ frame?: string  // Base64 JPEG
 
 ---
 
+## PART 8: REWARD FORGE ARCHITECTURE (Goal → Reward → Policy)
+
+### 8.1 Subsystem Overview
+
+Reward Forge is an autonomous reward engineering loop that converts natural-language behavior goals into validated, high-performing reinforcement learning policies while diagnosing reward-hacking failure modes and evaluating against baselines with 95% bootstrap confidence intervals.
+
+```
+                         ┌──────────────────────────── frontend ─────────────────────────────┐
+                         │ /forge  GoalComposer → ContractReview                               │
+                         │ /forge/:id  CandidateGrid · ReflectionFeed · EvolutionTree · Report │
+                         └───────▲───────────────────────────────▲─────────────────────────────┘
+                                 │ REST /api/forge/*             │ WS  forge_* events
+┌────────────────────────────────┴───────────────────────────────┴──────────────── backend ──┐
+│ app/api/forge.py ──► forge/orchestrator.py (asyncio task per active forge, resumable)       │
+│                         │        │                │                    │                     │
+│                         ▼        ▼                ▼                    ▼                     │
+│              forge/designer.py  forge/validator.py  jobs/queue_manager  forge/diagnostics.py  │
+│              (LLM: contract,    (parse + dry-run    (RQ workers train   (fitness, hacking     │
+│               candidates,        every formula)      with reward_policy) signals, VLM judge)  │
+│               reflection)                                   │                                │
+│                    │                                        ▼                                │
+│              forge/llm.py ──► Claude API          policy_loop/evaluator (generic path)       │
+│              (provider: anthropic | fake)                                                    │
+│ database/forge_store.py (SQLite)   rewards/* (policies, wrapper)   lineage_store, policy_store│
+└──────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 8.2 Component Breakdown
+
+1. **`forge/designer.py` & `forge/prompts.py`**:
+   - Compiles natural-language goals into explicit `GoalContractDraft` containing fixed objective fitness functions, ambiguity analysis, and initial candidate reward formulations.
+   - Generates multi-term reward candidates expressed in a safe domain-specific AST grammar.
+   - Synthesizes generation reflections and structured candidate mutations across generations.
+
+2. **`forge/validator.py`**:
+   - **Static AST Validation**: Whitelist AST parsing preventing arbitrary Python code execution; ensures term expressions only access observation indices `obs[i]`, action indices `action[i]`, discovered environment scalars `info["key"]`, and step index `t`.
+   - **Dynamic Dry-Run Isolation**: Executes 100-step random-policy rollouts in isolated worker subprocesses (`ProcessPoolExecutor`) to catch runtime syntax errors, NaN/Inf divergence, and scale explosions before scheduling compute.
+   - Automated repair loop invoking `designer.repair()` when errors occur.
+
+3. **`forge/diagnostics.py` & `forge/judge.py`**:
+   - Automated reward-hacking detector evaluating 6 failure modes:
+     - `reward_fitness_divergence`: Spearman correlation between shaped reward and objective fitness < -0.3.
+     - `single_term_dominance`: One reward component constitutes >= 90% of total episodic return.
+     - `early_termination_exploit`: Truncating/falling immediately to avoid negative step penalties.
+     - `stalling`: Hovering or idling to avoid termination without progressing toward goal.
+     - `jitter`: Excessive continuous action oscillation / sign-flip rate (> 0.45).
+     - `vlm_misaligned`: Multimodal visual judge analysis of keyframes disagrees with fitness metric.
+   - Flagged candidates are disqualified from winning regardless of numerical score.
+
+4. **`forge/orchestrator.py` & `database/forge_store.py`**:
+   - Orchestrates multi-generation lifecycle: drafting, validation, parallel RQ training, post-training evaluation, reflection, and multi-seed baseline comparison.
+   - Fully persistent and crash-resilient via SQLite (`backend/database/forge.db`), supporting state reconciliation on startup (`resume_all`).
+   - Broadcasts real-time WebSocket notifications (`forge_updated`, `forge_candidate_updated`, `forge_reflection`).
+
+---
+
 ## Summary
 
-The RL-Playhouse system provides a complete, production-ready platform for RL experimentation with:
+The RL Studio system provides a complete, production-ready platform for RL experimentation with:
 
-- **Backend**: Robust Python/FastAPI server with 6 algorithms, 20+ environments, job queuing
-- **Frontend**: Modern React SPA with real-time visualizations and interactive controls
-- **Integration**: WebSocket-based protocol with comprehensive message types
+- **Reward Forge**: Autonomous natural-language goal-to-policy engine with sandboxed DSL, reward-hacking diagnostics, and multi-seed statistical validation
+- **Backend**: Robust Python/FastAPI server with 6 algorithms, 20+ environments, RQ job queuing, and WebSocket real-time events
+- **Frontend**: Modern React SPA with 4-item focused navigation (Forge, Experiments, Policies, Lab), live evolution trees, and statistical reports
+- **Showcase Player**: Interactive replay engine enabling zero-backend portfolio demonstration of real recorded runs
 - **Explainability**: Step-by-step decision analysis with algorithm-specific insights
-- **Configuration**: Dynamic JSON-based system for easy environment/algorithm additions
-- **Performance**: Frame caching, concurrent training, resource monitoring
-
-The architecture is well-designed for single-agent training and can be extended for multi-agent scenarios with careful addition of coordination layers.
+- **Scientific Rigor**: 95% bootstrap confidence intervals for all treatment comparisons
 
