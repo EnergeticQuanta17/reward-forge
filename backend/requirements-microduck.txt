@@ -1,0 +1,10 @@
+# Install only into the isolated Python 3.12 Microduck environment.
+mujoco==3.10.0
+onnxruntime==1.30.0
+numpy==2.5.3
+imageio==2.38.0
+imageio-ffmpeg==0.6.0
+pillow==12.3.0
+stable-baselines3==2.7.0
+torch==2.9.1
+better-actuator-models @ git+https://github.com/Rhoban/bam.git@62bd8ce12154340be97e06f7f41a0ca8f116d967

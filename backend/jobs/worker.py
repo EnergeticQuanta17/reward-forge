@@ -36,9 +36,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from redis import Redis
 from training.rl_manager import RLManager
+from training.run_artifacts import RunArtifacts
+from database.session_store import get_session_store
+from app import state as app_state
 from jobs.models import Job, JobStatus
 from core.config import (
-    MAX_CONCURRENT_SESSIONS, AUTO_SAVE_MODELS, AUTO_GENERATE_VIDEOS,
+    MAX_CONCURRENT_SESSIONS,
     MODEL_SAVE_PATH, VIDEO_SAVE_PATH
 )
 from utils.metrics_persistence import get_metrics_persistence
@@ -68,6 +71,7 @@ class JobExecutor:
     def __init__(self):
         """Initialize job executor with RLManager instance."""
         self.redis = Redis(host='localhost', port=6379, db=0)
+        app_state.session_store = get_session_store()
         self.rl_manager = RLManager(max_concurrent_sessions=MAX_CONCURRENT_SESSIONS)
         self.loop = self._get_or_create_event_loop()
         self.rl_manager.set_main_event_loop(self.loop)
@@ -251,6 +255,12 @@ class JobExecutor:
             # Wait before checking again
             await asyncio.sleep(1)
 
+        # Completion state can precede disk recording. Await the actual training
+        # future so queues publish only after all artifacts have been finalized.
+        future = self.rl_manager.training_futures.get(session_id)
+        if future:
+            await asyncio.wrap_future(future)
+
         # Get final metrics
         final_metrics = {
             'episodes_completed': job.currentEpisode,
@@ -314,61 +324,14 @@ def execute_training_job(job_id: str, **kwargs):
             except Exception as e:
                 logger.error(f"Failed to save metrics to Redis: {e}")
 
-        # 2. Save model weights
+        # RLManager already saved execution-scoped model/config/metrics/video.
+        artifacts = RunArtifacts().latest(session_id) if session_id else None
         model_path = None
-        if AUTO_SAVE_MODELS and session_id:
-            try:
-                logger.info(f"Saving model weights for job {job_id}")
-                model_name = f"job_{job_id}_{job.name}"
-                model_path = executor.rl_manager.algorithm_manager.save_model(
-                    session_id,
-                    model_name
-                )
+        if artifacts:
+            if artifacts.get("model_available"):
+                model_path = str(RunArtifacts().file(session_id, artifacts["run_id"], "model.zip"))
                 job.modelPath = model_path
-                logger.info(f"Model saved to: {model_path}")
-            except Exception as e:
-                logger.error(f"Failed to save model: {e}")
-
-        # 3. Generate demonstration video
-        video_path = None
-        if AUTO_GENERATE_VIDEOS and session_id:
-            try:
-                logger.info(f"Generating demonstration video for job {job_id}")
-
-                # Get environment wrapper from RL manager
-                env_wrapper = executor.rl_manager._get_environment_wrapper(session_id)
-
-                if env_wrapper:
-                    video_path = executor.video_generator.generate_demo_video(
-                        rl_manager=executor.rl_manager,
-                        algorithm_manager=executor.rl_manager.algorithm_manager,
-                        environment_wrapper=env_wrapper,
-                        session_id=session_id,
-                        job_id=job_id,
-                        job_name=job.name
-                    )
-
-                    if video_path:
-                        job.videoPath = os.path.basename(video_path)
-                        logger.info(f"Video saved to: {video_path}")
-
-                        # Log video info
-                        video_info = executor.video_generator.get_video_info(video_path)
-                        if video_info:
-                            logger.info(
-                                f"Video info: {video_info['duration_seconds']:.1f}s, "
-                                f"{video_info['frames']} frames, "
-                                f"{video_info['size_mb']:.2f}MB"
-                            )
-                    else:
-                        logger.warning("Video generation returned None")
-                else:
-                    logger.warning(f"Could not get environment wrapper for session {session_id}")
-
-            except Exception as e:
-                logger.error(f"Failed to generate video: {e}")
-                import traceback
-                logger.error(traceback.format_exc())
+            job.videoPath = artifacts.get("video_url")
 
         # Mark job as completed
         job.status = JobStatus.COMPLETED

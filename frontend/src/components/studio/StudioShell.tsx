@@ -1,11 +1,12 @@
 import { Outlet } from "react-router-dom";
+import type { CSSProperties } from "react";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { StudioSidebar } from "./StudioSidebar";
 import { StudioTopbar } from "./StudioTopbar";
 
 export function StudioShell() {
   return (
-    <SidebarProvider defaultOpen>
+    <SidebarProvider defaultOpen style={{ "--sidebar-width": "14.5rem" } as CSSProperties}>
       <StudioSidebar />
       <SidebarInset className="min-w-0 overflow-hidden">
         <StudioTopbar />

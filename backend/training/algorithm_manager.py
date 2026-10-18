@@ -1,3 +1,4 @@
+from training.loop_trace import LoopTrace
 import os
 import logging
 import time
@@ -9,6 +10,7 @@ import zipfile
 import tempfile
 import glob
 import uuid
+import re
 from datetime import datetime
 from typing import Dict, Any, List, Optional, Callable, Union
 from dataclasses import dataclass
@@ -36,6 +38,7 @@ from utils.serialization import (
     create_demo_frame, create_demo_started, create_demo_completed,
     encode_image_to_jpeg_base64
 )
+from core.config import VIDEO_SAVE_PATH
 from training.data_structures import (
     ComprehensiveTrainingMetrics, EpisodeMetrics, TrainingStepMetrics,
     AlgorithmSpecificMetrics, QValuesMetrics, PolicyMetrics
@@ -93,7 +96,8 @@ class WebSocketCallback(BaseCallback):
                  total_timesteps: int, update_frequency: int = 100, 
                  max_episodes: int = None, verbose: int = 0,
                  pause_event: threading.Event = None, stop_event: threading.Event = None,
-                 algorithm_name: str = "Unknown", success_threshold: float = None):
+                 algorithm_name: str = "Unknown", success_threshold: float = None,
+                 run_id: str = None, environment_id: str = None):
         super().__init__(verbose)
         self.websocket_handler = websocket_handler
         self.session_id = session_id
@@ -105,6 +109,8 @@ class WebSocketCallback(BaseCallback):
         self.stop_event = stop_event
         self.success_threshold = success_threshold
         
+        self.loop_trace = LoopTrace(session_id, run_id, environment_id, algorithm_name)
+
         # Initialize comprehensive metrics collector
         self.metrics = ComprehensiveTrainingMetrics()
         
@@ -168,6 +174,9 @@ class WebSocketCallback(BaseCallback):
                 time.sleep(0.1)  # Small sleep to avoid busy waiting
             logger.info(f"[WebSocketCallback] Resume signal received for session {self.session_id}")
         
+        self.loop_trace.capture(getattr(self.model, "_last_obs", None), self.locals,
+                                self.episode_count + 1, self.step_count + 1,
+                                getattr(self.model.logger, "name_to_value", {}))
         self.step_count += 1
         self.current_episode_length += 1
 
@@ -186,9 +195,9 @@ class WebSocketCallback(BaseCallback):
         # Determine if this was an exploration or exploitation step
         # This is algorithm-specific and approximate
         is_exploration = self._is_exploration_step()
-        if is_exploration:
+        if is_exploration is True:
             self.current_exploration_steps += 1
-        else:
+        elif is_exploration is False:
             self.current_exploitation_steps += 1
 
         # Collect step-level metrics
@@ -313,25 +322,11 @@ class WebSocketCallback(BaseCallback):
         except Exception as e:
             logger.warning(f"Error capturing trajectory step for session {self.session_id}: {e}")
 
-    def _is_exploration_step(self) -> bool:
-        """Determine if current step was exploration (algorithm-specific)."""
-        try:
-            # For DQN-like algorithms, check exploration_rate
-            if hasattr(self.model, 'exploration_rate'):
-                epsilon = self.model.exploration_rate
-                # Simple heuristic: if a random action was taken
-                # This is approximate since we don't have access to the actual action selection
-                import random
-                return random.random() < epsilon
+    def _is_exploration_step(self) -> Optional[bool]:
+        """SB3 does not expose the selected action's random/greedy branch here."""
+        # Epsilon is a probability, not a measurement of this transition.
+        return None
 
-            # For policy-based algorithms, assume some exploration always happens
-            return random.random() < 0.1  # Assume 10% exploration
-
-        except Exception:
-            # Fallback: assume 50/50 split
-            import random
-            return random.random() < 0.5
-    
     def _collect_step_metrics(self):
         """Collect metrics at each training step."""
         try:
@@ -1002,7 +997,8 @@ class AlgorithmManager:
     def train_algorithm(self, session_id: str, total_timesteps: int, 
                        websocket_handler: Callable, update_frequency: int = 10,
                        max_episodes: int = None, pause_event: threading.Event = None,
-                       stop_event: threading.Event = None, success_threshold: float = None) -> Dict[str, Any]:
+                       stop_event: threading.Event = None, success_threshold: float = None,
+                       run_id: str = None, environment_id: str = None) -> Dict[str, Any]:
         """Train an algorithm with enhanced WebSocket progress updates."""
         logger.info(f"[train_algorithm] Entry: session_id={session_id}, total_timesteps={total_timesteps}, max_episodes={max_episodes}, success_threshold={success_threshold}")
         if session_id not in self.active_models:
@@ -1026,8 +1022,9 @@ class AlgorithmManager:
             pause_event=pause_event,
             stop_event=stop_event,
             algorithm_name=algorithm_name,
-            success_threshold=success_threshold
+            success_threshold=success_threshold, run_id=run_id, environment_id=environment_id
         )
+        self._session_callbacks[session_id] = callback
         
         try:
             logger.info(f"[train_algorithm] Starting model.learn for session {session_id} with algorithm {algorithm_name}")
@@ -1521,7 +1518,7 @@ class AlgorithmManager:
                 stop_event: threading.Event = None,
                 pause_event: threading.Event = None,
                 speed_settings: Dict[str, float] = None,
-                run_id: str = None) -> Dict[str, Any]:
+                run_id: str = None, realtime: bool = True) -> Dict[str, Any]:
         """Run a demo of the trained agent with episode selection support."""
         import time
 
@@ -1531,6 +1528,7 @@ class AlgorithmManager:
             raise ValueError(f"No model found for session {session_id}")
 
         model = self.active_models[session_id]
+        video_path = None
 
         # Get training data for episode selection
         session_data = self.session_training_data.get(session_id)
@@ -1558,7 +1556,7 @@ class AlgorithmManager:
         is_macos = platform.system() == 'Darwin'
         
         if is_macos and not is_main_thread:
-            logger.warning(f"Running demo on macOS background thread - disabling rendering to prevent NSInternalInconsistencyException")
+            logger.warning(f"Running demo on macOS worker; rendering is isolated on a subprocess main thread")
         
         # Create render-enabled environment when safe to do so
         try:
@@ -1829,7 +1827,8 @@ class AlgorithmManager:
                             current_interval = frame_interval / current_speed
                         else:
                             current_interval = frame_interval
-                        time.sleep(current_interval)
+                        if realtime:
+                            time.sleep(current_interval)
 
                     except Exception as e:
                         logger.warning(f"Could not send demo step info: {e}")
@@ -1851,12 +1850,17 @@ class AlgorithmManager:
             # Save video with H.264 codec
             if frames:
                 import imageio
-                video_dir = "videos"
-                os.makedirs(video_dir, exist_ok=True)
-                video_path = os.path.join(video_dir, f"{session_id}.mp4")
+                safe_session = re.sub(r"[^A-Za-z0-9_-]+", "-", str(session_id)).strip("-") or "session"
+                safe_run = re.sub(r"[^A-Za-z0-9_-]+", "-", str(run_id)).strip("-") or uuid.uuid4().hex
+                os.makedirs(VIDEO_SAVE_PATH, exist_ok=True)
+                video_path = os.path.join(VIDEO_SAVE_PATH, f"{safe_session}-{safe_run}.mp4")
                 # Use H.264 codec for better compatibility
-                imageio.mimsave(video_path, frames, fps=int(fps), codec='libx264', quality=8)
-                logger.info(f"Saved demo video to {video_path} (H.264 codec)")
+                try:
+                    imageio.mimsave(video_path, frames, fps=int(fps), codec='libx264', quality=8)
+                    logger.info(f"Saved demo video to {video_path} (H.264 codec)")
+                except Exception as recording_error:
+                    logger.warning(f"Could not save rollout recording for {session_id}/{run_id}: {recording_error}")
+                    video_path = None
 
             # Send demo completed message with enhanced statistics
             try:
@@ -1892,7 +1896,8 @@ class AlgorithmManager:
                     selected_episode=episode_selection,
                     training_comparison=training_comparison,
                     outcome=outcome,
-                    outcome_reason=outcome_reason
+                    outcome_reason=outcome_reason,
+                    video_path=video_path if video_path and os.path.isfile(video_path) else None,
                 )
                 websocket_handler(completion_message)
             except Exception as e:
@@ -1905,7 +1910,7 @@ class AlgorithmManager:
                 "best_reward": best_reward,
                 "selected_episode": episode_selection,
                 "selected_episode_info": selected_episode_info.__dict__ if selected_episode_info else None,
-                "video_path": video_path if frames else None
+                "video_path": video_path if video_path and os.path.isfile(video_path) else None
             }
         finally:
             # Cleanup subprocess renderer if it was created

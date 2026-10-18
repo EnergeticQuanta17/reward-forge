@@ -49,8 +49,7 @@ interface EpisodeData {
   movingAverage: number;
   loss?: number;
   epsilon?: number;
-  steps: number;
-  success: boolean;
+  steps?: number;
   explorationSteps?: number;
   exploitationSteps?: number;
 }
@@ -103,7 +102,13 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
   const [windowSize, setWindowSize] = useState('10');
   const [chartStyle, setChartStyle] = useState<'line' | 'area' | 'bar'>('line');
   
+  const [rewardRange, setRewardRange] = useState<'live' | 'all'>('live');
+  const rewardWindowSpan = 50;
+
   const movingAverageWindow = Number.parseInt(windowSize, 10);
+  const hasLossData = losses.some((value) => Number.isFinite(value) && value !== 0);
+  const hasEpsilonData = epsilonValues.some((value) => Number.isFinite(value) && value !== 0);
+  const hasEpisodeLengthData = episodeLengths.some((value) => Number.isFinite(value) && value > 0);
 
   // Prepare episode data - use only real training data
   const episodeData = useMemo(() => {
@@ -117,21 +122,30 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
       data.push({
         episode: index + 1,
         reward,
-        cumulativeReward: cumulativeRewards[index] ?? 0,
+        cumulativeReward: cumulativeRewards[index] ?? episodeRewards.slice(0, index + 1).reduce((sum, value) => sum + value, 0),
         // Calculate from the selected window instead of relabeling a fixed
         // 10-episode series when the user changes the control.
         movingAverage: recentRewards.reduce((sum, value) => sum + value, 0) / recentRewards.length,
-        loss: losses[index] ?? 0,
-        epsilon: epsilonValues[index] ?? 0,
-        steps: episodeLengths[index] ?? 0,
-        success: reward > (Math.max(...episodeRewards) * 0.7), // Consider top 30% as success
-        explorationSteps: Math.floor((episodeLengths[index] ?? 0) * (epsilonValues[index] ?? 0)),
-        exploitationSteps: Math.floor((episodeLengths[index] ?? 0) * (1 - (epsilonValues[index] ?? 0)))
+        loss: hasLossData && Number.isFinite(losses[index]) ? losses[index] : undefined,
+        epsilon: hasEpsilonData && Number.isFinite(epsilonValues[index]) ? epsilonValues[index] : undefined,
+        steps: hasEpisodeLengthData && Number.isFinite(episodeLengths[index]) ? episodeLengths[index] : undefined,
+        explorationSteps: hasEpisodeLengthData && hasEpsilonData && Number.isFinite(episodeLengths[index]) && Number.isFinite(epsilonValues[index]) ? Math.floor(episodeLengths[index] * epsilonValues[index]) : undefined,
+        exploitationSteps: hasEpisodeLengthData && hasEpsilonData && Number.isFinite(episodeLengths[index]) && Number.isFinite(epsilonValues[index]) ? Math.floor(episodeLengths[index] * (1 - epsilonValues[index])) : undefined
       });
     });
     
     return data;
-  }, [episodeRewards, losses, movingAverageWindow, cumulativeRewards, epsilonValues, episodeLengths]);
+  }, [episodeRewards, losses, movingAverageWindow, cumulativeRewards, epsilonValues, episodeLengths, hasLossData, hasEpsilonData, hasEpisodeLengthData]);
+
+  // Keep a fixed numeric span, including unused space at the start of a run.
+  const rewardWindowEnd = Math.max(rewardWindowSpan, episodeData.length);
+  const rewardWindowStart = rewardWindowEnd - rewardWindowSpan;
+  const visibleRewardData = rewardRange === 'live'
+    ? episodeData.filter((item) => item.episode >= rewardWindowStart)
+    : episodeData;
+  const rewardDomain: [number, number] = rewardRange === 'live'
+    ? [rewardWindowStart, rewardWindowEnd]
+    : [0, Math.max(1, episodeData.length)];
 
   // Prepare windowed performance data
   const windowedData = useMemo(() => {
@@ -247,8 +261,8 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
               <BarChart3 className="h-16 w-16 text-muted-foreground" />
               <div>
                 <h3 className="text-lg font-semibold text-muted-foreground">No Training Data Available</h3>
-                <p className="text-sm text-muted-foreground mt-2">
-                  Start training your agent to see performance metrics and charts here.
+                <p className="text-sm text-muted-foreground mt-2" role="status">
+                  Waiting for the first completed episode. The reward chart will appear when a recorded episode is available.
                 </p>
               </div>
             </div>
@@ -259,6 +273,7 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
       {/* Show charts only when data is available */}
       {episodeData.length > 0 && (
         <>
+          <p className="sr-only" aria-live="polite">Episode reward chart for {episodeData.length} completed episodes. Best reward {stats?.bestReward.toFixed(2)}; recent average {stats?.recentAverage.toFixed(2)}.</p>
           {/* Statistics Overview */}
           {stats && (
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
@@ -368,11 +383,11 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
             <CardContent className="p-0">
               <Tabs defaultValue="rewards" className="w-full">
                 <div className="border-b">
-                  <TabsList className="grid w-full grid-cols-6">
+              <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1">
                     <TabsTrigger value="rewards">Rewards</TabsTrigger>
-                    <TabsTrigger value="performance">Performance</TabsTrigger>
-                    <TabsTrigger value="learning">Learning</TabsTrigger>
-                    <TabsTrigger value="exploration">Exploration</TabsTrigger>
+                    <TabsTrigger value="performance">Reward windows</TabsTrigger>
+                    {episodeData.some((item) => item.loss !== undefined || item.epsilon !== undefined) && <TabsTrigger value="learning">Learning</TabsTrigger>}
+                    {episodeData.some((item) => item.explorationSteps !== undefined) && <TabsTrigger value="exploration">Exploration</TabsTrigger>}
                     <TabsTrigger value="convergence">Convergence</TabsTrigger>
                     <TabsTrigger value="distribution">Distribution</TabsTrigger>
                   </TabsList>
@@ -381,21 +396,30 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                 {/* Episode Rewards Chart */}
                 <TabsContent value="rewards" className="p-6">
                   <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                     <h3 className="text-lg font-semibold flex items-center">
                       <TrendingUp className="h-5 w-5 mr-2 text-green-500" />
                       Episode Rewards Over Time
                     </h3>
+                    <div className="flex items-center gap-2" role="group" aria-label="Reward chart range">
+                      <Button size="sm" variant={rewardRange === 'live' ? 'default' : 'outline'} aria-pressed={rewardRange === 'live'} onClick={() => setRewardRange('live')}>Live · 50 episodes</Button>
+                      <Button size="sm" variant={rewardRange === 'all' ? 'default' : 'outline'} aria-pressed={rewardRange === 'all'} onClick={() => setRewardRange('all')}>All history</Button>
+                    </div>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {rewardRange === 'live' ? `Following latest episodes · fixed range ${rewardWindowStart}–${rewardWindowEnd}` : `All ${episodeData.length} episodes`}
+                    </p>
                     <div className="h-80">
                       <ResponsiveContainer width="100%" height="100%">
                         {chartStyle === 'area' ? (
-                          <AreaChart data={episodeData}>
+                          <AreaChart data={visibleRewardData}>
                             <CartesianGrid strokeDasharray="3 3" />
-                            <XAxis dataKey="episode" />
+                            <XAxis dataKey="episode" type="number" domain={rewardDomain} allowDataOverflow />
                             <YAxis />
                             <Tooltip content={<CustomTooltip />} />
                             <Legend />
                             {showIndividualEpisodes && (
-                              <Area 
+                              <Area isAnimationActive={false}
                                 type="monotone" 
                                 dataKey="reward" 
                                 stroke="#8884d8" 
@@ -405,7 +429,7 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                               />
                             )}
                             {showMovingAverage && (
-                              <Area 
+                              <Area isAnimationActive={false}
                                 type="monotone" 
                                 dataKey="movingAverage" 
                                 stroke="#82ca9d" 
@@ -416,17 +440,17 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                             )}
                           </AreaChart>
                         ) : chartStyle === 'bar' ? (
-                          <ComposedChart data={episodeData.slice(-50)}> {/* Show last 50 for readability */}
+                          <ComposedChart data={visibleRewardData}>
                             <CartesianGrid strokeDasharray="3 3" />
-                            <XAxis dataKey="episode" />
+                            <XAxis dataKey="episode" type="number" domain={rewardDomain} allowDataOverflow />
                             <YAxis />
                             <Tooltip content={<CustomTooltip />} />
                             <Legend />
                             {showIndividualEpisodes && (
-                              <Bar dataKey="reward" fill="#8884d8" name="Episode Reward" />
+                              <Bar isAnimationActive={false} dataKey="reward" fill="#8884d8" name="Episode Reward" />
                             )}
                             {showMovingAverage && (
-                              <Line
+                              <Line isAnimationActive={false}
                                 type="monotone"
                                 dataKey="movingAverage"
                                 stroke="#82ca9d"
@@ -437,14 +461,14 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                             )}
                           </ComposedChart>
                         ) : (
-                          <LineChart data={episodeData}>
+                          <LineChart data={visibleRewardData}>
                             <CartesianGrid strokeDasharray="3 3" />
-                            <XAxis dataKey="episode" />
+                            <XAxis dataKey="episode" type="number" domain={rewardDomain} allowDataOverflow />
                             <YAxis />
                             <Tooltip content={<CustomTooltip />} />
                             <Legend />
                             {showIndividualEpisodes && (
-                              <Line 
+                              <Line isAnimationActive={false}
                                 type="monotone" 
                                 dataKey="reward" 
                                 stroke="#8884d8" 
@@ -454,7 +478,7 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                               />
                             )}
                             {showMovingAverage && (
-                              <Line 
+                              <Line isAnimationActive={false}
                                 type="monotone" 
                                 dataKey="movingAverage" 
                                 stroke="#82ca9d" 
@@ -494,7 +518,7 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                 </TabsContent>
 
                 {/* Learning Progress */}
-                <TabsContent value="learning" className="p-6">
+                {episodeData.some((item) => item.loss !== undefined || item.epsilon !== undefined) && <TabsContent value="learning" className="p-6">
                   <div className="space-y-4">
                     <h3 className="text-lg font-semibold flex items-center">
                       <Brain className="h-5 w-5 mr-2 text-purple-500" />
@@ -502,23 +526,23 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                     </h3>
                     <div className="h-80">
                       <ResponsiveContainer width="100%" height="100%">
-                        <ComposedChart data={episodeData.filter(d => d.loss)}>
+                        <ComposedChart data={episodeData.filter(d => d.loss !== undefined || d.epsilon !== undefined)}>
                           <CartesianGrid strokeDasharray="3 3" />
                           <XAxis dataKey="episode" />
                           <YAxis yAxisId="left" />
                           <YAxis yAxisId="right" orientation="right" />
                           <Tooltip content={<CustomTooltip />} />
                           <Legend />
-                          <Line yAxisId="left" type="monotone" dataKey="loss" stroke="#ff7300" strokeWidth={2} name="Loss" />
-                          <Line yAxisId="right" type="monotone" dataKey="epsilon" stroke="#8884d8" strokeWidth={2} name="Epsilon (Exploration)" />
+                          {episodeData.some((item) => item.loss !== undefined) && <Line yAxisId="left" type="monotone" dataKey="loss" stroke="#ff7300" strokeWidth={2} name="Loss" connectNulls={false} />}
+                          {episodeData.some((item) => item.epsilon !== undefined) && <Line yAxisId="right" type="monotone" dataKey="epsilon" stroke="#8884d8" strokeWidth={2} name="Epsilon (Exploration)" connectNulls={false} />}
                         </ComposedChart>
                       </ResponsiveContainer>
                     </div>
                   </div>
-                </TabsContent>
+                </TabsContent>}
 
                 {/* Exploration vs Exploitation */}
-                <TabsContent value="exploration" className="p-6">
+                {episodeData.some((item) => item.explorationSteps !== undefined) && <TabsContent value="exploration" className="p-6">
                   <div className="space-y-4">
                     <h3 className="text-lg font-semibold flex items-center">
                       <Zap className="h-5 w-5 mr-2 text-yellow-500" />
@@ -552,7 +576,7 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                       </ResponsiveContainer>
                     </div>
                   </div>
-                </TabsContent>
+                </TabsContent>}
 
                 {/* Convergence Analysis */}
                 <TabsContent value="convergence" className="p-6">

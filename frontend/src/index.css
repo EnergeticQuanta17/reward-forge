@@ -112,11 +112,7 @@
   body {
     @apply min-h-screen bg-background font-inter text-foreground antialiased;
     font-feature-settings: "rlig" 1, "calt" 1;
-    background-image:
-      radial-gradient(circle at 12% -8%, hsl(var(--primary) / 0.055), transparent 28rem),
-      linear-gradient(hsl(var(--foreground) / 0.018) 1px, transparent 1px),
-      linear-gradient(90deg, hsl(var(--foreground) / 0.018) 1px, transparent 1px);
-    background-size: auto, 32px 32px, 32px 32px;
+    background-image: none;
   }
 
   h1,

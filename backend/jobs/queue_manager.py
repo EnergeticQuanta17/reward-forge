@@ -735,6 +735,14 @@ class JobQueueManager:
                 metrics = self.metrics_persistence.get_metrics(session_id)
 
             if not metrics:
+                # Redis history expires; execution metrics remain on disk.
+                from training.run_artifacts import RunArtifacts
+                artifacts = RunArtifacts().latest(job.sessionId)
+                if artifacts:
+                    import json
+                    snapshot = json.loads(RunArtifacts().file(job.sessionId, artifacts["run_id"], "metrics.json").read_text())
+                    metrics = {"episode_data": [{"episode": index + 1, "reward": reward, "length": (snapshot.get("episode_lengths") or [])[index] if index < len(snapshot.get("episode_lengths") or []) else 0} for index, reward in enumerate(snapshot.get("episode_rewards", []))]}
+            if not metrics:
                 logger.warning(f"No metrics found for session {job.sessionId}")
                 return None
 

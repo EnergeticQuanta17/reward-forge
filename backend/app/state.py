@@ -7,6 +7,8 @@ if TYPE_CHECKING:
     from jobs.queue_manager import JobQueueManager
     from app.websocket.connection_manager import ConnectionManager
     from database.session_store import SessionStore
+    from database.policy_store import PolicyStore
+    from database.lineage_store import LineageStore
     from redis import Redis
 
 # These are set by app/application.py during app creation.
@@ -16,3 +18,5 @@ job_queue_manager: "JobQueueManager" = None  # type: ignore[assignment]
 manager: "ConnectionManager" = None  # type: ignore[assignment]
 redis_conn: "Redis" = None  # type: ignore[assignment]
 session_store: "SessionStore" = None  # type: ignore[assignment]
+policy_store: "PolicyStore" = None  # type: ignore[assignment]
+lineage_store: "LineageStore" = None  # type: ignore[assignment]

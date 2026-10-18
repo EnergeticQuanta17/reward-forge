@@ -102,6 +102,14 @@ export function validateHyperparameter(
     return { valid: false, error: `Unknown hyperparameter: ${paramName}` };
   }
 
+  if (!Number.isFinite(value)) {
+    return { valid: false, error: 'Enter a finite number' };
+  }
+
+  if (config.type === 'integer' && !Number.isInteger(value)) {
+    return { valid: false, error: 'Enter a whole number' };
+  }
+
   if (value < config.min) {
     return { valid: false, error: `Value must be at least ${config.min}` };
   }

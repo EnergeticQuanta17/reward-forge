@@ -271,8 +271,9 @@ class ComprehensiveTrainingMetrics:
             
             # Episode details
             "episode_length": self.episode_data[-1].length if self.episode_data else 0,
-            "exploration_steps": self.episode_data[-1].exploration_steps if self.episode_data else 0,
-            "exploitation_steps": self.episode_data[-1].exploitation_steps if self.episode_data else 0,
+            "exploration_steps": None,
+            "action_selection_provenance": "unobserved; epsilon is a policy probability, not a measured action count",
+            "exploitation_steps": None,
             
             # Learning metrics
             "loss": self.losses.mean() if self.losses.values else 0.0,
@@ -321,7 +322,7 @@ class ComprehensiveTrainingMetrics:
                 "max_reward": stats['rewards'].max(),
                 "mean_length": stats['lengths'].mean(),
                 "mean_loss": stats['losses'].mean(),
-                "exploration_ratio": stats['exploration_ratios'].mean()
+                "exploration_ratio": None
             }
         
         return aggregated
@@ -346,8 +347,8 @@ class ComprehensiveTrainingMetrics:
                     "episode": ep.episode,
                     "reward": ep.reward,
                     "length": ep.length,
-                    "exploration_steps": ep.exploration_steps,
-                    "exploitation_steps": ep.exploitation_steps,
+                    "exploration_steps": None,
+                    "exploitation_steps": None,
                     "final_loss": ep.final_loss,
                     "epsilon": ep.epsilon,
                     "learning_rate": ep.learning_rate,

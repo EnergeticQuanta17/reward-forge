@@ -30,7 +30,7 @@ ALLOWED_ORIGINS = _allowed_origins
 # Allow all localhost ports during development (optional, safe for local use)
 ALLOWED_ORIGIN_REGEX = os.getenv(
     "ALLOWED_ORIGIN_REGEX",
-    r"http://(localhost|127\.0\.0\.1):\d+",
+    r"http://(localhost|127\.0\.0\.1|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}):\d+",
 )
 
 # Logging Configuration
@@ -82,3 +82,21 @@ SESSION_DB_PATH = os.getenv(
 # Past Experiments list.
 SESSION_GC_MAX_AGE_HOURS = int(os.getenv("SESSION_GC_MAX_AGE_HOURS", 24))
 
+# Evidence-bound policy artifact persistence. Kept separate from session
+# summaries so policy resources can evolve without coupling run retention.
+POLICY_DB_PATH = os.getenv(
+    "POLICY_DB_PATH",
+    os.path.join(_project_root, "database", "policies.db"),
+)
+
+# Experiment ancestry and ablation resources are isolated from live session
+# summaries so drafts and tombstoned provenance survive runtime cleanup.
+LINEAGE_DB_PATH = os.getenv(
+    "LINEAGE_DB_PATH",
+    os.path.join(_project_root, "database", "lineage.db"),
+)
+
+# Each training execution keeps its own model/config/metrics/demo folder.
+RUN_SAVE_PATH = os.getenv("RUN_SAVE_PATH", os.path.join(_project_root, "runs"))
+
+EVALUATION_SAVE_PATH = os.getenv("EVALUATION_SAVE_PATH", os.path.join(_project_root, "evaluations"))

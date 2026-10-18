@@ -12,6 +12,9 @@ from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, asdict
 from datetime import datetime
 import numpy as np
+import math
+import ast
+from .expression import parse_expression
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +26,9 @@ class RewardRule:
     observation: str  # Name of the observation to monitor
     condition: str    # "Increases", "Decreases", "Goes Above", "Goes Below", "Stays Stable"
     threshold: Optional[float] = None  # Required for "Goes Above" and "Goes Below"
-    reward: float = 0.0  # Reward value to apply when condition is met
+    reward: float = 0.0  # Fixed bonus/penalty, or formula scale
+    name: str = ""
+    expression: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary."""
@@ -282,6 +287,25 @@ class RewardPolicyManager:
 
         # Validate each rule
         for i, rule in enumerate(policy.rules):
+            if not math.isfinite(rule.reward):
+                errors.append(f"Rule {i+1}: Reward value must be finite")
+            if rule.condition == "Expression":
+                if not rule.name.strip():
+                    errors.append(f"Rule {i+1}: Give the custom reward a name")
+                try:
+                    tree = parse_expression(rule.expression)
+                    for node in ast.walk(tree):
+                        if isinstance(node, ast.Subscript):
+                            space = env_config.get("action_space" if node.value.id == "action" else "observation_space", {})
+                            shape = space.get("shape")
+                            size = math.prod(shape) if shape else 1 if space.get("type") == "Discrete" else None
+                            if size is not None and node.slice.value >= size:
+                                errors.append(f"Rule {i+1}: {node.value.id}[{node.slice.value}] is outside this environment's {size} values")
+                except ValueError as exc:
+                    errors.append(f"Rule {i+1}: {exc}")
+                if abs(rule.reward) > 10000:
+                    errors.append(f"Rule {i+1}: Formula scale is too large")
+                continue
             # Check if observation exists
             if rule.observation not in valid_observation_names:
                 errors.append(f"Rule {i+1}: Unknown observation '{rule.observation}'")

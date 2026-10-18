@@ -4,6 +4,7 @@ from datetime import datetime
 
 from utils.serialization import create_websocket_message
 from training.config_loader import get_config_manager
+from training.environment_reference import get_environment_reference
 from app import state
 
 logger = logging.getLogger(__name__)
@@ -118,6 +119,7 @@ async def handle_get_environment_details(connection_id: str, data: Dict[str, Any
 
         response = create_websocket_message("environment_details", {
             "environment": env_config,
+            "reference": get_environment_reference(env_id),
             "compatible_algorithms": compatible_algorithms
         })
 

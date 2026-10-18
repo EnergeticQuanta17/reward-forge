@@ -10,6 +10,7 @@ import pickle
 import logging
 from typing import Optional, Dict, Any
 import traceback
+import cloudpickle
 
 logger = logging.getLogger(__name__)
 
@@ -17,8 +18,9 @@ logger = logging.getLogger(__name__)
 class MuJoCoSubprocessRenderer:
     """Manages a subprocess for MuJoCo rendering."""
     
-    def __init__(self, env_name: str, render_mode: str = "rgb_array"):
+    def __init__(self, env_name: str, render_mode: str = "rgb_array", env_payload=None):
         self.env_name = env_name
+        self.env_payload = env_payload
         self.render_mode = render_mode
         self.process = None
         self.request_queue = None
@@ -32,13 +34,14 @@ class MuJoCoSubprocessRenderer:
             return
             
         # Create communication queues
-        self.request_queue = mp.Queue()
-        self.response_queue = mp.Queue()
+        context = mp.get_context("spawn")
+        self.request_queue = context.Queue()
+        self.response_queue = context.Queue()
         
         # Start subprocess
-        self.process = mp.Process(
+        self.process = context.Process(
             target=_render_worker,
-            args=(self.env_name, self.render_mode, self.request_queue, self.response_queue),
+            args=(self.env_name, self.render_mode, self.request_queue, self.response_queue, self.env_payload),
             daemon=False
         )
         self.process.start()
@@ -145,7 +148,7 @@ class MuJoCoSubprocessRenderer:
         self.stop()
 
 
-def _render_worker(env_name: str, render_mode: str, request_queue: mp.Queue, response_queue: mp.Queue):
+def _render_worker(env_name: str, render_mode: str, request_queue: mp.Queue, response_queue: mp.Queue, env_payload=None):
     """
     Worker function that runs in the subprocess.
     This runs on the subprocess's main thread, so MuJoCo/OpenGL works fine.
@@ -154,7 +157,7 @@ def _render_worker(env_name: str, render_mode: str, request_queue: mp.Queue, res
     
     try:
         # Create environment with rendering
-        env = gym.make(env_name, render_mode=render_mode)
+        env = cloudpickle.loads(env_payload) if env_payload is not None else gym.make(env_name, render_mode=render_mode)
         
         # Send initialization confirmation
         response_queue.put({'type': 'initialized'})
@@ -242,7 +245,7 @@ def is_mujoco_environment(env) -> bool:
 
 def should_use_subprocess_renderer(env, is_macos: bool, is_main_thread: bool) -> bool:
     """Determine if subprocess renderer should be used."""
-    return is_mujoco_environment(env) and is_macos and not is_main_thread
+    return is_macos and not is_main_thread
 
 
 def create_subprocess_renderer_if_needed(env, session_id: str) -> Optional[MuJoCoSubprocessRenderer]:
@@ -264,7 +267,8 @@ def create_subprocess_renderer_if_needed(env, session_id: str) -> Optional[MuJoC
         
         renderer = MuJoCoSubprocessRenderer(
             env_name=env_name,
-            render_mode="rgb_array"
+            render_mode="rgb_array",
+            env_payload=cloudpickle.dumps(env),
         )
         
         return renderer

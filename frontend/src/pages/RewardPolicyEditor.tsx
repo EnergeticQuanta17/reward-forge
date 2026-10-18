@@ -24,6 +24,8 @@ interface RewardRule {
   condition: string;
   threshold?: number;
   reward: number;
+  name?: string;
+  expression?: string;
 }
 
 interface RewardPolicy {
@@ -96,6 +98,7 @@ const SortableRuleItem = ({ rule, onEdit, onDelete }: { rule: RewardRule, onEdit
     };
 
     const getRuleDescription = (rule: RewardRule) => {
+        if (rule.condition === "Expression") return `${rule.name}: (${rule.expression}) × ${rule.reward}`;
         let description = `${rule.observation} ${rule.condition.toLowerCase()}`;
         if (rule.threshold !== undefined) {
           description += ` ${rule.threshold}`;
@@ -384,6 +387,7 @@ const RewardPolicyEditor = () => {
   };
 
   const handleEditRule = (rule: RewardRule) => {
+    if (rule.condition === "Expression") { toast.info("Edit custom reward formulas in the Training Studio RL Loop reward panel."); return; }
     setFormData({
       observation: rule.observation,
       condition: rule.condition,
@@ -404,6 +408,7 @@ const RewardPolicyEditor = () => {
   };
 
   const getRuleDescription = (rule: RewardRule) => {
+    if (rule.condition === "Expression") return `${rule.name}: (${rule.expression}) × ${rule.reward}`;
     let description = `${rule.observation} ${rule.condition.toLowerCase()}`;
     if (rule.threshold !== undefined) {
       description += ` ${rule.threshold}`;

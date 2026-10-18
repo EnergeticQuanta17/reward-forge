@@ -28,11 +28,13 @@ async def handle_save_model(connection_id: str, data: Dict[str, Any]):
         handle_received_session_id(session_id)
 
         filepath = state.rl_manager.save_model(session_id, model_name)
+        manifest = state.rl_manager.get_checkpoint_manifest_for_path(session_id, filepath)
 
         response = create_websocket_message("model_saved", {
             "session_id": session_id,
             "model_name": model_name,
-            "filepath": filepath
+            "filepath": filepath,
+            "checkpoint_id": manifest.get("checkpoint_id") if manifest else None,
         })
 
         await state.manager.send_message(connection_id, response)

@@ -1,0 +1,414 @@
+{
+  "BipedalWalker-v3": [
+    {
+      "name": "Hull angle speed",
+      "description": "Angular velocity of the main body",
+      "index": 0
+    },
+    {
+      "name": "Angular velocity",
+      "description": "Overall angular velocity of the walker",
+      "index": 1
+    },
+    {
+      "name": "Horizontal speed",
+      "description": "Horizontal velocity of the walker",
+      "index": 2
+    },
+    {
+      "name": "Vertical speed",
+      "description": "Vertical velocity of the walker",
+      "index": 3
+    },
+    {
+      "name": "Position of joints",
+      "description": "Joint angles and positions (20 values)",
+      "index": 4
+    }
+  ],
+  "Humanoid-v5": [
+    {
+      "name": "Joint Positions and Orientations",
+      "description": "Positions and orientations of all body parts",
+      "index": "0-23"
+    },
+    {
+      "name": "Joint Velocities",
+      "description": "Linear and angular velocities of all body parts",
+      "index": "24-46"
+    },
+    {
+      "name": "Contact Forces and Additional Physics",
+      "description": "Contact forces, center of mass data, and other physics information",
+      "index": "47-347"
+    }
+  ],
+  "HumanoidStandup-v5": [
+    {
+      "name": "Joint Positions and Orientations",
+      "description": "Positions and orientations of all body parts",
+      "index": "0-23"
+    },
+    {
+      "name": "Joint Velocities",
+      "description": "Linear and angular velocities of all body parts",
+      "index": "24-46"
+    },
+    {
+      "name": "Contact Forces and Additional Physics",
+      "description": "Contact forces, center of mass data, and other physics information",
+      "index": "47-347"
+    }
+  ],
+  "InvertedDoublePendulum-v5": [
+    {
+      "name": "Cart Position",
+      "description": "Position of the cart along the track",
+      "index": "0"
+    },
+    {
+      "name": "Pole Angles",
+      "description": "Sine and cosine of both pole angles",
+      "index": "1-4"
+    },
+    {
+      "name": "Velocities and Forces",
+      "description": "Cart velocity, pole angular velocities, and constraint forces",
+      "index": "5-8"
+    }
+  ],
+  "Taxi-v3": [
+    {
+      "name": "State Encoding",
+      "description": "Single integer encoding all state information: taxi row, taxi column, passenger location, destination"
+    }
+  ],
+  "Pusher-v5": [
+    {
+      "name": "Joint Positions",
+      "description": "Positions of all 7 joints",
+      "index": "0-6"
+    },
+    {
+      "name": "Joint Velocities",
+      "description": "Angular velocities of all 7 joints",
+      "index": "7-13"
+    },
+    {
+      "name": "Fingertip Position",
+      "description": "3D coordinates of the fingertip",
+      "index": "14-16"
+    },
+    {
+      "name": "Object Position",
+      "description": "3D coordinates of the cylinder object",
+      "index": "17-19"
+    },
+    {
+      "name": "Goal Position",
+      "description": "3D coordinates of the goal location",
+      "index": "20-22"
+    }
+  ],
+  "CliffWalking-v1": [
+    {
+      "name": "Grid Position",
+      "description": "Current position in the 4x12 grid (48 possible states)"
+    }
+  ],
+  "Pendulum-v1": [
+    {
+      "name": "Cosine of Angle",
+      "description": "Cosine of the pendulum angle from vertical",
+      "index": 0
+    },
+    {
+      "name": "Sine of Angle",
+      "description": "Sine of the pendulum angle from vertical",
+      "index": 1
+    },
+    {
+      "name": "Angular Velocity",
+      "description": "Angular velocity of the pendulum",
+      "index": 2
+    }
+  ],
+  "Ant-v5": [
+    {
+      "name": "Torso Position and Orientation",
+      "description": "3D position and orientation (quaternion) of the torso",
+      "index": "0-12"
+    },
+    {
+      "name": "Body Part Velocities",
+      "description": "Linear and angular velocities of all body parts",
+      "index": "13-26"
+    },
+    {
+      "name": "External Contact Forces",
+      "description": "Contact forces between ant body parts and ground",
+      "index": "27-104"
+    }
+  ],
+  "HalfCheetah-v5": [
+    {
+      "name": "Root Z-axis Angle",
+      "description": "Angle of the torso around the z-axis",
+      "index": "0"
+    },
+    {
+      "name": "Joint Positions",
+      "description": "Positions of all joints and body parts",
+      "index": "1-8"
+    },
+    {
+      "name": "Joint Velocities",
+      "description": "Velocities of all joints and body parts",
+      "index": "9-16"
+    }
+  ],
+  "simple_spread_v3": [
+    {
+      "name": "Agent velocity",
+      "description": "Agent's current velocity in x and y directions",
+      "index": "0-1"
+    },
+    {
+      "name": "Agent position",
+      "description": "Agent's position in the environment (normalized)",
+      "index": "2-3"
+    },
+    {
+      "name": "Landmark 1-3 relative positions",
+      "description": "Relative positions of the 3 landmarks to the agent",
+      "index": "4-9"
+    },
+    {
+      "name": "Other agents relative positions",
+      "description": "Relative positions and velocities of the other 2 agents",
+      "index": "10-17"
+    }
+  ],
+  "Blackjack-v1": [
+    {
+      "name": "Player Sum",
+      "description": "Current sum of player's hand",
+      "index": 0
+    },
+    {
+      "name": "Dealer Card",
+      "description": "Value of the dealer's face-up card",
+      "index": 1
+    },
+    {
+      "name": "Usable Ace",
+      "description": "Whether the player has a usable ace (ace counted as 11)",
+      "index": 2
+    }
+  ],
+  "Reacher-v5": [
+    {
+      "name": "Joint Angles",
+      "description": "Cosine and sine of both joint angles",
+      "index": "0-3"
+    },
+    {
+      "name": "Target Coordinates",
+      "description": "X and Y coordinates of the target",
+      "index": "4-5"
+    },
+    {
+      "name": "Angular Velocities",
+      "description": "Angular velocities of both joints",
+      "index": "6-7"
+    },
+    {
+      "name": "Fingertip to Target Vector",
+      "description": "Vector from fingertip to target position",
+      "index": "8-9"
+    }
+  ],
+  "CartPole-v1": [
+    {
+      "name": "Cart Position",
+      "description": "Position of the cart on the track",
+      "index": 0
+    },
+    {
+      "name": "Cart Velocity",
+      "description": "Velocity of the cart",
+      "index": 1
+    },
+    {
+      "name": "Pole Angle",
+      "description": "Angle of the pole from vertical",
+      "index": 2
+    },
+    {
+      "name": "Pole Angular Velocity",
+      "description": "Angular velocity of the pole",
+      "index": 3
+    }
+  ],
+  "CarRacing-v3": [
+    {
+      "name": "RGB Image",
+      "description": "Top-down view of the car and track"
+    }
+  ],
+  "Acrobot-v1": [
+    {
+      "name": "Cosine of Link 1 Angle",
+      "description": "Cosine of the angle of the first link from vertical",
+      "index": 0
+    },
+    {
+      "name": "Sine of Link 1 Angle",
+      "description": "Sine of the angle of the first link from vertical",
+      "index": 1
+    },
+    {
+      "name": "Cosine of Link 2 Angle",
+      "description": "Cosine of the angle of the second link relative to first link",
+      "index": 2
+    },
+    {
+      "name": "Sine of Link 2 Angle",
+      "description": "Sine of the angle of the second link relative to first link",
+      "index": 3
+    },
+    {
+      "name": "Angular Velocity of Link 1",
+      "description": "Angular velocity of the first link",
+      "index": 4
+    },
+    {
+      "name": "Angular Velocity of Link 2",
+      "description": "Angular velocity of the second link relative to first",
+      "index": 5
+    }
+  ],
+  "InvertedPendulum-v5": [
+    {
+      "name": "Cart Position",
+      "description": "Position of the cart along the track",
+      "index": "0"
+    },
+    {
+      "name": "Cart Velocity",
+      "description": "Velocity of the cart",
+      "index": "1"
+    },
+    {
+      "name": "Pole Angle",
+      "description": "Angle of the pole from vertical",
+      "index": "2"
+    },
+    {
+      "name": "Pole Angular Velocity",
+      "description": "Angular velocity of the pole",
+      "index": "3"
+    }
+  ],
+  "Swimmer-v5": [
+    {
+      "name": "Body Rotation",
+      "description": "Rotation angle of the body around the z-axis",
+      "index": "0-1"
+    },
+    {
+      "name": "Joint Angles",
+      "description": "Angles of the rotational joints",
+      "index": "2-4"
+    },
+    {
+      "name": "Velocities",
+      "description": "Angular velocities of body parts",
+      "index": "5-7"
+    }
+  ],
+  "Hopper-v5": [
+    {
+      "name": "Body Positions",
+      "description": "Positions of torso and leg segments",
+      "index": "0-4"
+    },
+    {
+      "name": "Body Velocities",
+      "description": "Velocities of torso and leg segments",
+      "index": "5-10"
+    }
+  ],
+  "MountainCar-v0": [
+    {
+      "name": "Car Position",
+      "description": "Position of the car along the track",
+      "index": 0
+    },
+    {
+      "name": "Car Velocity",
+      "description": "Velocity of the car",
+      "index": 1
+    }
+  ],
+  "LunarLander-v3": [
+    {
+      "name": "X Position",
+      "description": "Horizontal position of the lander",
+      "index": 0
+    },
+    {
+      "name": "Y Position",
+      "description": "Vertical position of the lander",
+      "index": 1
+    },
+    {
+      "name": "X Velocity",
+      "description": "Horizontal velocity of the lander",
+      "index": 2
+    },
+    {
+      "name": "Y Velocity",
+      "description": "Vertical velocity of the lander",
+      "index": 3
+    },
+    {
+      "name": "Angle",
+      "description": "Angle of the lander from vertical",
+      "index": 4
+    },
+    {
+      "name": "Angular Velocity",
+      "description": "Angular velocity of the lander",
+      "index": 5
+    },
+    {
+      "name": "Left Leg Contact",
+      "description": "Whether left leg is in contact with ground",
+      "index": 6
+    },
+    {
+      "name": "Right Leg Contact",
+      "description": "Whether right leg is in contact with ground",
+      "index": 7
+    }
+  ],
+  "Walker2d-v5": [
+    {
+      "name": "Body Positions",
+      "description": "Positions and angles of torso and leg segments",
+      "index": "0-8"
+    },
+    {
+      "name": "Body Velocities",
+      "description": "Velocities of torso and leg segments",
+      "index": "9-16"
+    }
+  ],
+  "FrozenLake-v1": [
+    {
+      "name": "Grid Position",
+      "description": "Current position in the 4x4 grid (16 possible states)"
+    }
+  ]
+}

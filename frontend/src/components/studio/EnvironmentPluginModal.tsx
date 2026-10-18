@@ -48,7 +48,7 @@ interface ValidationMetrics {
   render_mode_rgb: boolean;
 }
 
-interface PluginInfo {
+export interface PluginInfo {
   id: string;
   name: string;
   category: string;
@@ -67,9 +67,10 @@ interface EnvironmentPluginModalProps {
   trigger?: React.ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  onLoaded?: (plugin: PluginInfo) => void;
 }
 
-export function EnvironmentPluginModal({ trigger, open: controlledOpen, onOpenChange }: EnvironmentPluginModalProps) {
+export function EnvironmentPluginModal({ trigger, open: controlledOpen, onOpenChange, onLoaded }: EnvironmentPluginModalProps) {
   const [internalOpen, setInternalOpen] = useState(false);
   const isControlled = controlledOpen !== undefined;
   const isOpen = isControlled ? controlledOpen : internalOpen;
@@ -194,6 +195,7 @@ export function EnvironmentPluginModal({ trigger, open: controlledOpen, onOpenCh
     });
 
     setOpen(false);
+    onLoaded?.(plugin);
     navigate("/dashboard");
   };
 

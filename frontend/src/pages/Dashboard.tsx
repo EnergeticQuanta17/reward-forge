@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import type { RunArtifacts } from "./training-studio/run-artifacts";
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,10 +17,10 @@ import { useWebSocket } from "@/context/WebSocketContext";
 import { useToast } from "@/hooks/use-toast";
 import { WebSocketMessage } from "@/types/websocket";
 import PerformanceCharts from "@/components/PerformanceCharts";
-import VideoPlayer from "@/components/VideoPlayer";
 import {
   getAllDefaultHyperparameters,
   getHyperparameters,
+  validateHyperparameter,
   type AlgorithmId
 } from "@/utils/algorithmConfig";
 import {
@@ -62,11 +63,21 @@ import {
 } from "lucide-react";
 import CreateJobModal from '@/components/CreateJobModal';
 import { CreateJobRequest } from '@/types/job';
-import { PageHeader, StatusBadge, TrainingControlBar, TrainingWorkspace, EnvironmentPluginModal } from "@/components/studio";
+import { PageHeader, StatusBadge, TrainingWorkspace, EnvironmentPluginModal } from "@/components/studio";
 import { Sparkles } from "lucide-react";
 import { API_BASE } from "@/lib/backend";
+import { RunSetup } from "@/pages/training-studio/RunSetup";
+import { RunProgress } from "@/pages/training-studio/RunProgress";
+import { RunResults } from "@/pages/training-studio/RunResults";
+import { EvaluationPlayer } from "@/pages/training-studio/EvaluationPlayer";
+import { initialStudioState, isCurrentRunEvent, reduceStudioEvent, selectRunSummary } from "@/pages/training-studio/studio-state";
+
+import { useSetupMode } from "@/pages/training-studio/setup-mode";
+
+const RLCycleGraph = lazy(() => import("@/pages/training-studio/RLCycleGraph").then((module) => ({ default: module.RLCycleGraph })));
 
 const Dashboard = () => {
+  const [setupMode] = useSetupMode();
   const navigate = useNavigate();
   const {
     state: trainingState,
@@ -93,7 +104,21 @@ const Dashboard = () => {
 
   // Local state for episode controls and settings
   const [numEpisodes, setNumEpisodes] = useState(100);
-  const [successThreshold, setSuccessThreshold] = useState<number>(0);
+  const [successThreshold, setSuccessThreshold] = useState<number | null>(null);
+  const [studio, setStudio] = useState(initialStudioState);
+  const [studioError, setStudioError] = useState<string | null>(null);
+  const [runArtifacts, setRunArtifacts] = useState<RunArtifacts | null>(null);
+  const [restorableSessionId, setRestorableSessionId] = useState<string | null>(null);
+  const [recordedVideo, setRecordedVideo] = useState<string | null>(null);
+  const [rolloutOutcome, setRolloutOutcome] = useState<string | undefined>();
+  const [rolloutReturn, setRolloutReturn] = useState<number | undefined>();
+  const [rolloutRequested, setRolloutRequested] = useState(false);
+  const [checkpointId, setCheckpointId] = useState<string | null>(null);
+  const [policyCandidateId, setPolicyCandidateId] = useState<string | null>(null);
+  const [checkpointStatus, setCheckpointStatus] = useState<"not_saved" | "saving" | "saved" | "failed">("not_saved");
+  const [evaluationStatus, setEvaluationStatus] = useState("Not evaluated");
+  const completionHandledRef = useRef(false);
+  const newRunRequestedRef = useRef(false);
   const [isCreateJobOpen, setIsCreateJobOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [hasCanvasContent, setHasCanvasContent] = useState(false);
@@ -102,7 +127,7 @@ const Dashboard = () => {
   const [hasCompletedPlayback, setHasCompletedPlayback] = useState(false);
   const [isLoadingJob, setIsLoadingJob] = useState(false);
   const [jobLoadError, setJobLoadError] = useState<string | null>(null);
-  const [performanceTab, setPerformanceTab] = useState("metrics");
+  const [performanceTab, setPerformanceTab] = useState("charts");
   const demoTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -124,6 +149,8 @@ const Dashboard = () => {
   // frame sent in the same WebSocket turn is never mistaken for a stale run.
   const activeDemoRunIdRef = useRef<string | null>(null);
   const trainingStateRef = useRef(trainingState);
+  const activeTrainingSessionRef = useRef<string | null>(trainingState.sessionId);
+  const activeTrainingRunRef = useRef<string | null>(null);
   useEffect(() => {
     trainingStateRef.current = trainingState;
   }, [trainingState]);
@@ -229,40 +256,86 @@ const Dashboard = () => {
       case 'session_initialized':
         // --- Reload / reconnect UX -------------------------------------------------
         if (message.data.success) {
-          const { session_exists, status, session_id } = message.data;
+          const { session_exists, session_id } = message.data;
+          const status = typeof message.data.status === "string" ? message.data.status : message.data.status?.state;
+          setRestorableSessionId(session_exists && status !== "inactive" ? session_id : null);
           const activeStatuses = ['training', 'paused', 'initializing'];
           if (session_exists && activeStatuses.includes(status)) {
             // Session is still active — reattach and restore the training view.
             console.log('[Dashboard] Reattaching to active session:', session_id, status);
             setSessionId(session_id);
+            activeTrainingSessionRef.current = session_id;
+            activeTrainingRunRef.current = message.data.run_id || null;
             if (status === 'training') {
               startTraining();
             } else if (status === 'paused') {
               startTraining();
               pauseTraining();
             }
+            setStudio((state) => {
+              const reconciled = state.phase === "reconnecting"
+                ? reduceStudioEvent(state, { type: "RECONNECTED", reconciled: true })
+                : reduceStudioEvent(state, { type: "START_ACCEPTED", sessionId: session_id });
+              return status === "paused" ? reduceStudioEvent(reconciled, { type: "PAUSED" }) : reconciled;
+            });
             toast({
               title: "Training Session Restored",
               description: `Reconnected to ${status} session.`,
               variant: "default",
             });
           } else {
-            // Terminal or non-existent session — show default config.
-            // Do NOT clear localStorage or delete the backend record.
-            console.log('[Dashboard] Session is terminal/missing — showing default dashboard.');
+            if (newRunRequestedRef.current) break;
+            // REST recovery restores terminal metrics and artifacts. A reconnect
+            // must not masquerade as an explicit request for a new run.
             // Ensure training flags are reset.
             if (trainingState.isTraining) stopTraining();
+            if (status === "completed") setStudio((state) => reduceStudioEvent(state, { type: "COMPLETED", sessionId: session_id }));
+            else if (status === "failed") setStudio((state) => reduceStudioEvent(state, { type: "FAILED", message: "The restored run failed." }));
+            else if (status === "stopped") setStudio((state) => reduceStudioEvent(state, { type: "STOPPED" }));
+            else setStudio((state) => state.phase === "reconnecting" ? reduceStudioEvent(state, { type: "STOPPED" }) : state);
           }
         }
         break;
 
       case 'training_start_success':
+        if (!isCurrentRunEvent(activeTrainingSessionRef.current, activeTrainingRunRef.current, message.data)) break;
+        activeTrainingSessionRef.current = message.data.session_id || activeTrainingSessionRef.current;
+        setRestorableSessionId(message.data.session_id || activeTrainingSessionRef.current);
+        activeTrainingRunRef.current = message.data.run_id || activeTrainingRunRef.current;
+        setStudio((state) => reduceStudioEvent(state, { type: 'START_ACCEPTED', sessionId: message.data.session_id }));
+        if (newRunRequestedRef.current && !completionHandledRef.current) {
+          resetMetrics();
+          newRunRequestedRef.current = false;
+          setRecordedVideo(null);
+          setRolloutOutcome(undefined);
+          setRolloutReturn(undefined);
+          setHasCompletedPlayback(false);
+          setCheckpointId(null);
+          setCheckpointStatus("not_saved");
+          setEvaluationStatus("Not evaluated");
+        }
         if (message.data.session_id) {
           setSessionId(message.data.session_id);
         }
         break;
 
       case 'training_update':
+        if (!isCurrentRunEvent(activeTrainingSessionRef.current, activeTrainingRunRef.current, message.data)) break;
+        activeTrainingRunRef.current = message.data.run_id || activeTrainingRunRef.current;
+        if (newRunRequestedRef.current) {
+          resetMetrics();
+          newRunRequestedRef.current = false;
+          setRecordedVideo(null);
+          setRolloutOutcome(undefined);
+          setRolloutReturn(undefined);
+          setHasCompletedPlayback(false);
+          setCheckpointId(null);
+          setCheckpointStatus("not_saved");
+          setEvaluationStatus("Not evaluated");
+        }
+        setStudio((state) => state.phase === "starting"
+          ? reduceStudioEvent(state, { type: "START_ACCEPTED", sessionId: state.sessionId })
+          : state);
         updateMetrics({
           // A training update is also emitted while an episode is running.
           // Only completed episodes belong in the reward series.
@@ -279,8 +352,34 @@ const Dashboard = () => {
         });
         break;
 
+      case 'run_artifacts_ready':
+        if (!isCurrentRunEvent(activeTrainingSessionRef.current, null, message.data)) break;
+        setRunArtifacts(message.data.artifacts);
+        if (message.data.artifacts?.video_url) setRecordedVideo(message.data.artifacts.video_url);
+        break;
+
       case 'training_complete':
       case 'training_completed':
+        if (!isCurrentRunEvent(activeTrainingSessionRef.current, activeTrainingRunRef.current, message.data)) break;
+        if (newRunRequestedRef.current) {
+          resetMetrics();
+          newRunRequestedRef.current = false;
+          setRecordedVideo(null);
+          setRolloutOutcome(undefined);
+          setRolloutReturn(undefined);
+          setHasCompletedPlayback(false);
+          setCheckpointId(null);
+          setCheckpointStatus("not_saved");
+          setEvaluationStatus("Not evaluated");
+        }
+        if (message.data.artifacts) {
+          setRunArtifacts(message.data.artifacts);
+          if (message.data.artifacts.video_url) setRecordedVideo(message.data.artifacts.video_url);
+        }
+        if (completionHandledRef.current) break;
+        completionHandledRef.current = true;
+        newRunRequestedRef.current = false;
+        setStudio((state) => reduceStudioEvent(state, { type: 'COMPLETED', sessionId: message.data.session_id }));
         const finalMetrics = message.data.final_metrics || message.data;
         // NOTE: we intentionally do NOT pass `reward` here.  The completion
         // payload only carries an *average* reward (final_average_reward),
@@ -296,10 +395,11 @@ const Dashboard = () => {
           isComplete: true
         });
         stopTraining();
-        setPerformanceTab("charts");
         break;
 
       case 'training_paused':
+        if (!isCurrentRunEvent(activeTrainingSessionRef.current, activeTrainingRunRef.current, message.data)) break;
+        setStudio((state) => reduceStudioEvent(state, { type: 'PAUSED' }));
         // Training state is already updated by button click
         toast({
           title: "Training Paused",
@@ -309,6 +409,8 @@ const Dashboard = () => {
         break;
 
       case 'training_resumed':
+        if (!isCurrentRunEvent(activeTrainingSessionRef.current, activeTrainingRunRef.current, message.data)) break;
+        setStudio((state) => reduceStudioEvent(state, { type: 'RESUMED' }));
         // Training state is already updated by button click
         toast({
           title: "Training Resumed",
@@ -318,11 +420,17 @@ const Dashboard = () => {
         break;
 
       case 'training_pause_success':
+        if (!isCurrentRunEvent(activeTrainingSessionRef.current, activeTrainingRunRef.current, message.data)) break;
+        setStudio((state) => reduceStudioEvent(state, { type: "PAUSED" }));
         break;
 
       case 'training_resume_success':
+        if (!isCurrentRunEvent(activeTrainingSessionRef.current, activeTrainingRunRef.current, message.data)) break;
+        setStudio((state) => reduceStudioEvent(state, { type: "RESUMED" }));
         break;
       case 'training_stopped':
+        if (!isCurrentRunEvent(activeTrainingSessionRef.current, activeTrainingRunRef.current, message.data)) break;
+        setStudio((state) => reduceStudioEvent(state, { type: 'STOPPED' }));
         stopTraining();
         toast({
           title: "Training Stopped",
@@ -381,6 +489,7 @@ const Dashboard = () => {
 
       case 'demo_started':
       case 'demo_start_success':
+        setRolloutRequested(true);
         canvasInitializedRef.current = false;
         totalStepsRef.current = 0;
         activeDemoRunIdRef.current = message.data.run_id || null;
@@ -418,6 +527,9 @@ const Dashboard = () => {
 
         // Show enhanced completion message with statistics
         const completionData = message.data;
+        setRecordedVideo(typeof completionData.video_path === 'string' ? completionData.video_path : null);
+        setRolloutOutcome(completionData.outcome || 'Rollout completed');
+        setRolloutReturn(typeof completionData.total_reward === 'number' ? completionData.total_reward : undefined);
         let toastTitle = "Demo Completed";
         let toastDescription = `Final reward: ${completionData.total_reward?.toFixed(2) || 'N/A'}`;
 
@@ -484,6 +596,7 @@ const Dashboard = () => {
         }
         activeDemoRunIdRef.current = null;
         stopDemo();
+        setRolloutRequested(false);
         setHasCompletedPlayback(false);
 
         // Reset reward display
@@ -540,6 +653,17 @@ const Dashboard = () => {
             description: "Failed to download model package",
             variant: "destructive"
           });
+        }
+        break;
+
+      case 'model_saved':
+        if (message.data.session_id && message.data.session_id !== trainingStateRef.current.sessionId) break;
+        if (message.data.checkpoint_id) {
+          setCheckpointId(message.data.checkpoint_id);
+          setCheckpointStatus("saved");
+        } else {
+          setCheckpointStatus("failed");
+          setStudioError("The backend saved a model file but could not verify a durable checkpoint identity.");
         }
         break;
 
@@ -611,6 +735,7 @@ const Dashboard = () => {
         break;
 
       case 'training_failed':
+        if (!isCurrentRunEvent(activeTrainingSessionRef.current, activeTrainingRunRef.current, message.data)) break;
         // Extract error message and provide better user guidance
         const errorMessage = message.data.error || message.data.message || "Training failed due to a backend error";
         let errorTitle = "Training Failed";
@@ -642,22 +767,81 @@ const Dashboard = () => {
           variant: "destructive",
           duration: 15000, // Show for 15 seconds for important backend errors
         });
+        setStudio((state) => state.phase === "starting"
+          ? reduceStudioEvent(state, { type: "START_REJECTED", message: errorDescription })
+          : reduceStudioEvent(state, { type: 'FAILED', message: errorDescription }));
+        setStudioError(errorDescription);
         stopTraining();
         break;
 
       case 'error':
+        if (message.data.session_id && !isCurrentRunEvent(activeTrainingSessionRef.current, activeTrainingRunRef.current, message.data)) break;
+        const errorText = message.data.message || 'An error occurred during training';
+        if (errorText.startsWith("Failed to save model:")) {
+          setCheckpointStatus("failed");
+          setStudioError(errorText);
+          toast({ title: "Checkpoint save failed", description: errorText, variant: "destructive" });
+          break;
+        }
+        setStudio((state) => state.phase === "starting"
+          ? reduceStudioEvent(state, { type: "START_REJECTED", message: errorText })
+          : reduceStudioEvent(state, { type: 'FAILED', message: errorText }));
+        setStudioError(errorText);
         toast({
           title: "Training Error",
-          description: message.data.message || "An error occurred during training",
+          description: errorText,
           variant: "destructive"
         });
         break;
     }
-  }, [stopDemo, startDemo, pauseDemo, resumeDemo, setDemoSpeed, updateDemoProgress, setSelectedEpisode, updateMetrics, setSessionId, stopTraining, toast, handleDemoFrame, showOutcomeOnCanvas]); // Empty dependency array for now - will optimize later
+  }, [stopDemo, startDemo, pauseDemo, resumeDemo, setDemoSpeed, updateDemoProgress, setSelectedEpisode, updateMetrics, resetMetrics, setSessionId, stopTraining, toast, handleDemoFrame, showOutcomeOnCanvas]);
 
-  const { connectionState, sendMessage, onMessage, offMessage } = useWebSocket();
+  const { connectionState, sendMessage, onMessage, offMessage, rotateSessionId } = useWebSocket();
 
   const location = useLocation();
+  const routeParams = new URLSearchParams(location.search);
+  const requestedSessionId = routeParams.get("session_id");
+  const requestedJobId = routeParams.get("job_id");
+
+  useEffect(() => {
+    if (requestedJobId || newRunRequestedRef.current) return;
+    // A new WebSocket session has no saved run. Restore only an explicit
+    // deep link or a run acknowledged by the backend.
+    const sessionId = requestedSessionId || restorableSessionId;
+    if (!sessionId) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const restore = async () => {
+      try {
+        const response = await fetch(`${API_BASE}/sessions/${encodeURIComponent(sessionId)}`);
+        if (!response.ok || cancelled || newRunRequestedRef.current) return;
+        const saved = await response.json();
+        if (cancelled || newRunRequestedRef.current) return;
+        if (saved.state === "completed") {
+          activeTrainingSessionRef.current = sessionId;
+          setSessionId(sessionId);
+          setStudio((state) => reduceStudioEvent(state, { type: "COMPLETED", sessionId }));
+          completionHandledRef.current = true;
+          if (saved.max_episodes) setNumEpisodes(saved.max_episodes);
+          if (saved.metrics_snapshot) {
+            const snapshot = saved.metrics_snapshot;
+            initializeFromHistory({ restoreSession: saved, historicalMetrics: { episode_data: (snapshot.episode_rewards || []).map((reward: number, index: number) => ({ episode: index + 1, reward, length: snapshot.episode_lengths?.[index] })) } });
+            stopDemo();
+            updateMetrics({ trainingTime: saved.duration_seconds || 0, isComplete: true });
+          }
+          setRunArtifacts(saved.artifacts || null);
+          if (saved.artifacts?.video_url) setRecordedVideo(saved.artifacts.video_url);
+          if (saved.artifacts?.video_status === "pending") timer = setTimeout(restore, 2000);
+        } else if (["training", "initializing", "paused"].includes(saved.state)) {
+          timer = setTimeout(restore, 2000);
+        }
+      } catch (error) {
+        console.warn("Could not restore saved run", error);
+      }
+    };
+    void restore();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [requestedSessionId, requestedJobId, restorableSessionId, connectionState.isConnected, studio.phase, setSessionId, initializeFromHistory, stopDemo, updateMetrics]);
 
   // Load selected reward policy from localStorage on mount
   useEffect(() => {
@@ -672,15 +856,14 @@ const Dashboard = () => {
   }, []);
 
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const sessionId = params.get("session_id");
-    const jobId = params.get("job_id");
+    const sessionId = requestedSessionId;
+    const jobId = requestedJobId;
 
     // Validate session_id if provided directly (not from job_id)
     if (sessionId && !jobId) {
       const validateSession = async () => {
         try {
-          const response = await fetch(`${API_BASE}/sessions/${sessionId}/status`);
+          const response = await fetch(`${API_BASE}/sessions/${encodeURIComponent(sessionId)}`);
 
           if (!response.ok) {
             if (response.status === 404) {
@@ -696,7 +879,7 @@ const Dashboard = () => {
             throw new Error(`Session validation failed: HTTP ${response.status}`);
           }
 
-          const { status } = await response.json();
+          const status = await response.json();
 
           // Session exists, set it
           setSessionId(sessionId);
@@ -799,7 +982,7 @@ const Dashboard = () => {
 
       fetchJobDetails();
     }
-  }, [location.search, setSessionId, selectEnvironment, selectAlgorithm, initializeFromHistory, toast]);
+  }, [requestedSessionId, requestedJobId, setSessionId, selectEnvironment, selectAlgorithm, initializeFromHistory, toast]);
 
   // Register message handler
   useEffect(() => {
@@ -838,6 +1021,13 @@ const Dashboard = () => {
   }, [stopDemo]);
 
   const handleStartTraining = () => {
+    const parameters = getHyperparameters(trainingState.selectedAlgorithm as AlgorithmId) ?? {};
+    const invalidParameters = Object.entries(parameters).some(([key, config]) => !validateHyperparameter(trainingState.selectedAlgorithm as AlgorithmId, key, hyperparameters[trainingState.selectedAlgorithm]?.[key] ?? config.default).valid);
+    if (!Number.isInteger(numEpisodes) || numEpisodes < 1 || numEpisodes > 10000 || (successThreshold !== null && (!Number.isFinite(successThreshold) || successThreshold < 0)) || invalidParameters) {
+      setStudioError("Correct the episode budget, success target, and hyperparameters before starting training.");
+      return;
+    }
+    if (["starting", "training", "paused", "reconnecting"].includes(studio.phase) || trainingState.isTraining || trainingState.demo.isDemoActive) return;
     // Check backend connection first
     if (!checkBackendConnection()) {
       return;
@@ -846,22 +1036,31 @@ const Dashboard = () => {
     // Reset demo state when starting training
     activeDemoRunIdRef.current = null;
     stopDemo();
-    resetMetrics(); // Reset metrics to start fresh count (0/100)
-    setCurrentStepReward(0);
-    setCurrentTotalReward(0);
-    setHasCompletedPlayback(false);
+    setStudioError(null);
+    setRunArtifacts(null);
+    setRecordedVideo(null);
+    if (studio.phase !== "ready" || trainingState.metrics.episodeRewards.length > 0) newRunRequestedRef.current = true;
+    const newSessionId = newRunRequestedRef.current || ["completed", "stopped", "failed"].includes(studio.phase) || !trainingState.sessionId
+      ? rotateSessionId()
+      : trainingState.sessionId;
+    activeTrainingSessionRef.current = newSessionId;
+    activeTrainingRunRef.current = null;
+    setSessionId(newSessionId);
+    setStudio((state) => reduceStudioEvent(state, { type: 'START_REQUESTED', sessionId: newSessionId }));
+    completionHandledRef.current = false;
 
     const message = {
       type: 'start_training',
       timestamp: new Date().toISOString(),
       data: {
-        session_id: trainingState.sessionId, // Use TrainingContext sessionId, not WebSocketContext
+        session_id: newSessionId,
         environment: trainingState.selectedEnvironment,
         algorithm: trainingState.selectedAlgorithm,
         episodes: numEpisodes,
         hyperparameters: hyperparameters[trainingState.selectedAlgorithm as AlgorithmId],
         reward_policy_id: selectedRewardPolicyId || undefined, // Include custom reward policy if selected
-        success_threshold: successThreshold
+        success_threshold: successThreshold ?? undefined,
+        auto_demo: false
       }
     };
 
@@ -869,6 +1068,92 @@ const Dashboard = () => {
 
     if (success) {
       startTraining();
+    } else {
+      setStudio((state) => reduceStudioEvent(state, { type: 'START_REJECTED', message: 'The start request could not be sent. Check the backend connection and try again.' }));
+      setStudioError('The start request could not be sent. Check the backend connection and try again.');
+    }
+  };
+
+  useEffect(() => {
+    if (!connectionState.isConnected) {
+      setStudio((state) => reduceStudioEvent(state, { type: 'DISCONNECTED' }));
+      return;
+    }
+    if (studio.phase === 'reconnecting') {
+      setStudio((state) => reduceStudioEvent(state, { type: 'RECONNECTED', reconciled: false }));
+    }
+  }, [connectionState.isConnected, studio.phase]);
+
+  const runSummary = selectRunSummary(trainingState.metrics.episodeRewards, successThreshold);
+  const policyEvaluationSupported = trainingState.selectedEnvironment === "CartPole-v1" && trainingState.selectedAlgorithm === "DQN";
+  const handleWatchRollout = () => {
+    if (recordedVideo) {
+      setRolloutRequested(true);
+      return;
+    }
+    if (!checkBackendConnection() || !trainingState.sessionId) return;
+    setRecordedVideo(null);
+    setRolloutRequested(true);
+    setRolloutOutcome(undefined);
+    setRolloutReturn(undefined);
+    sendMessage({
+      type: 'run_demo',
+      timestamp: new Date().toISOString(),
+      data: { session_id: trainingState.sessionId, episodes: 1, fps: 10.0 * trainingState.demo.speed, episode_selection: trainingState.demo.selectedEpisode }
+    });
+  };
+
+  const handleNewRun = () => {
+    if (trainingState.demo.isDemoActive && trainingState.sessionId) {
+      sendMessage({ type: "stop_demo", timestamp: new Date().toISOString(), data: { session_id: trainingState.sessionId } });
+    }
+    activeDemoRunIdRef.current = null;
+    if (demoTimeoutRef.current) clearTimeout(demoTimeoutRef.current);
+    newRunRequestedRef.current = true;
+    setStudioError(null);
+    setStudio(initialStudioState);
+    setRunArtifacts(null);
+    setRecordedVideo(null);
+    setRolloutRequested(false);
+    setPolicyCandidateId(null);
+  };
+
+  const handleSaveCheckpoint = () => {
+    if (!checkBackendConnection() || !trainingState.sessionId) {
+      setCheckpointStatus("failed");
+      setStudioError("Save checkpoint requires an active backend session.");
+      return;
+    }
+    setCheckpointId(null);
+    setPolicyCandidateId(null);
+    setEvaluationStatus("Not evaluated");
+    setCheckpointStatus("saving");
+    const modelName = `${trainingState.selectedAlgorithm}_${trainingState.selectedEnvironment}_${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    const sent = sendMessage({ type: "save_model", timestamp: new Date().toISOString(), data: { session_id: trainingState.sessionId, model_name: modelName } });
+    if (!sent) {
+      setCheckpointStatus("failed");
+      setStudioError("The checkpoint request could not be sent.");
+      return;
+    }
+    window.setTimeout(() => setCheckpointStatus((status) => status === "saving" ? "failed" : status), 20000);
+  };
+
+  const handleEvaluateForPolicy = async () => {
+    if (!checkpointId) return;
+    setEvaluationStatus("Running");
+    try {
+      const response = await fetch(`${API_BASE}/api/policy-candidates`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ checkpoint_id: checkpointId, seeds: [11, 23, 37, 41, 59], threshold: successThreshold ?? 195, max_steps: 500 }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || result.message || `Evaluation request failed (${response.status})`);
+      setEvaluationStatus(result.status === "eligible" ? "Eligible" : result.status === "failed" ? "Did not pass" : result.status === "inconclusive" ? "Inconclusive" : "Running");
+      setPolicyCandidateId(typeof result.id === "string" ? result.id : null);
+    } catch (error) {
+      setEvaluationStatus("Failed");
+      setStudioError(error instanceof Error ? error.message : "Policy evaluation failed.");
     }
   };
 
@@ -1276,7 +1561,7 @@ const Dashboard = () => {
           meta={
             <>
               <StatusBadge
-                status={!connectionState.isConnected ? "offline" : trainingState.isTraining ? trainingState.isPaused ? "paused" : "running" : trainingState.metrics.isComplete ? "completed" : "ready"}
+                status={!connectionState.isConnected ? "offline" : studio.phase === "paused" ? "paused" : studio.phase === "training" || studio.phase === "starting" ? "running" : studio.phase === "completed" ? "completed" : "ready"}
                 label={!connectionState.isConnected ? connectionState.isConnecting ? "Connecting" : "Backend offline" : undefined}
               />
               <Badge variant="outline"><Gamepad2 className="mr-1 size-3" />{trainingState.selectedEnvironment}</Badge>
@@ -1286,8 +1571,62 @@ const Dashboard = () => {
           }
         />
 
-        <div className="studio-panel flex flex-wrap items-center gap-2 p-2.5">
-          <div className="flex flex-wrap items-center gap-2">
+        {setupMode === "graph" && <Suspense fallback={<p className="p-6 text-sm text-muted-foreground">Loading the learning loop…</p>}><RLCycleGraph
+          episodes={numEpisodes} target={successThreshold} phase={studio.phase}
+          connected={connectionState.isConnected}
+          hyperparameters={hyperparameters[trainingState.selectedAlgorithm] ?? {}}
+          rewardName={selectedRewardPolicyName}
+          onRewardApplied={(id, name) => { setSelectedRewardPolicyId(id); setSelectedRewardPolicyName(name); localStorage.setItem("selected_reward_policy_id", id); localStorage.setItem("selected_reward_policy_name", name); }}
+          onEpisodesChange={setNumEpisodes} onTargetChange={setSuccessThreshold}
+          onParameterChange={(name, value) => setHyperparameters((previous) => ({ ...previous, [trainingState.selectedAlgorithm]: { ...previous[trainingState.selectedAlgorithm], [name]: value } }))}
+          onResetParameters={() => setHyperparameters((previous) => ({ ...previous, [trainingState.selectedAlgorithm]: getAllDefaultHyperparameters()[trainingState.selectedAlgorithm] ?? {} }))}
+          hasModel={Boolean(recordedVideo) || (runSummary.completedEpisodes > 0 && connectionState.isConnected)} onPreview={() => { handleWatchRollout(); setTimeout(() => document.getElementById("studio-rollout-player")?.scrollIntoView({ behavior: "smooth", block: "start" }), 100); }}
+          onStart={handleStartTraining} onOpenRewards={() => navigate("/reward-policy")}
+        /></Suspense>}
+        {setupMode === "classic" && <>
+        <RunSetup
+          environment={trainingState.selectedEnvironment}
+          algorithm={trainingState.selectedAlgorithm}
+          episodes={numEpisodes}
+          target={successThreshold}
+          phase={studio.phase}
+          connected={connectionState.isConnected}
+          onEpisodesChange={setNumEpisodes}
+          onTargetChange={setSuccessThreshold}
+          onStart={handleStartTraining}
+          onOpenEnvironment={() => navigate("/environments")}
+          onOpenAlgorithm={() => navigate("/algorithms")}
+          onOpenAdvanced={() => setSettingsOpen(true)}
+          onOpenPolicies={() => navigate("/policies")}
+        />
+        </>}
+        {studioError && <Card role="alert" className="border-destructive/40 bg-destructive/5"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="font-medium text-destructive">Run needs attention</p><p className="text-sm text-muted-foreground">{studioError}</p></div><Button variant="outline" onClick={() => { setStudioError(null); if (studio.phase === "failed") setStudio((state) => reduceStudioEvent(state, { type: "STOPPED" })); }}>Dismiss</Button></CardContent></Card>}
+        {(studio.phase !== "ready" || runSummary.completedEpisodes > 0) && <RunProgress
+          phase={studio.phase}
+          summary={runSummary}
+          episodeBudget={numEpisodes}
+          elapsedSeconds={trainingState.metrics.trainingTime}
+          onPause={handlePauseTraining}
+          onResume={handleResumeTraining}
+          onStop={handleStopTraining}
+        />}
+        {studio.phase === "completed" && <RunResults
+          summary={runSummary}
+          artifacts={runArtifacts}
+          checkpointStatus={checkpointStatus}
+          evaluationStatus={evaluationStatus}
+          candidateId={policyCandidateId}
+          canEvaluate={Boolean(checkpointId) && policyEvaluationSupported && evaluationStatus === "Not evaluated"}
+          policyBlockedReason={!checkpointId ? "Save a durable checkpoint for this run before evaluating it for policy." : !policyEvaluationSupported ? "Policy evaluation currently supports CartPole-v1 with DQN." : evaluationStatus !== "Not evaluated" ? "This checkpoint already has a recorded policy evaluation." : "Policy evaluation runs on the server. Only the recorded evaluation can establish eligibility."}
+          onWatchRollout={handleWatchRollout}
+          onSaveCheckpoint={handleSaveCheckpoint}
+          onEvaluateForPolicy={handleEvaluateForPolicy}
+          onStartNewRun={handleNewRun}
+        />}
+
+        <details className="studio-panel rounded-xl p-2.5">
+          <summary className="cursor-pointer list-none px-1 py-1 text-sm font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Tools and advanced settings</summary>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             {/* Past Experiments Button */}
             <Button
               variant="outline"
@@ -1307,6 +1646,9 @@ const Dashboard = () => {
               <ListOrdered className="h-4 w-4 mr-2" />
               Job Queue
             </Button>
+
+            <Button variant="outline" size="sm" onClick={handleResetTraining}>Reset</Button>
+            <Button variant="outline" size="sm" onClick={() => setIsCreateJobOpen(true)}>Submit as Job</Button>
 
             {/* Environment Button */}
             <Button
@@ -1342,56 +1684,11 @@ const Dashboard = () => {
                 <DialogHeader>
                   <DialogTitle>Training Settings</DialogTitle>
                   <DialogDescription>
-                    Configure the reward target, episode count, and algorithm hyperparameters for the next training run.
+                    Configure algorithm hyperparameters for the next training run. Run budget and reward target are set in the setup card.
                   </DialogDescription>
                 </DialogHeader>
 
                 <div className="space-y-6">
-                  <div className="space-y-2">
-                    <Label htmlFor="success-threshold">Success Threshold (Reward)</Label>
-                    <div className="flex items-center gap-2">
-                      <Input
-                        id="success-threshold"
-                        type="number"
-                        value={successThreshold}
-                        onChange={(e) => setSuccessThreshold(Number(e.target.value))}
-                        min={0}
-                      />
-                      <TooltipProvider>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <div className="cursor-help text-zinc-400">
-                              <Lightbulb className="h-4 w-4" />
-                            </div>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <p>Reward value to consider an episode successful (e.g., 195 for CartPole)</p>
-                          </TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
-                    </div>
-                  </div>
-
-                  {/* Default Episodes */}
-                  <div className="space-y-2">
-                    <Label htmlFor="default-episodes">Default Number of Episodes</Label>
-                    <Input
-                      id="default-episodes"
-                      type="number"
-                      value={numEpisodes || ''}
-                      onChange={(e) => {
-                        const val = parseInt(e.target.value);
-                        setNumEpisodes(isNaN(val) ? 0 : val);
-                      }}
-                      onBlur={() => {
-                        if (!numEpisodes || numEpisodes < 1) setNumEpisodes(100);
-                      }}
-                      className="w-32"
-                      min="1"
-                      max="10000"
-                    />
-                  </div>
-
                   {/* Algorithm-specific Hyperparameters */}
                   {renderAlgorithmHyperparameters()}
                 </div>
@@ -1437,12 +1734,12 @@ const Dashboard = () => {
               }
             />
           </div>
-        </div>
+        </details>
 
         {/* Main Training Area */}
-        <TrainingWorkspace>
+        <TrainingWorkspace className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(300px,0.9fr)]">
           {/* Training Visualization */}
-          <Card className="overflow-hidden">
+          {(rolloutRequested || trainingState.demo.isDemoActive || hasCompletedPlayback) && <Card id="studio-rollout-player" className="min-w-0 overflow-hidden lg:col-start-2 lg:row-span-2">
             <CardHeader className="pb-3.5">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2.5">
@@ -1450,10 +1747,8 @@ const Dashboard = () => {
                     <Target className="h-4 w-4" />
                   </div>
                   <div>
-                    <CardTitle className="text-base font-semibold">Environment Viewport</CardTitle>
-                    <p className="text-xs text-muted-foreground">
-                      Real-time observation & simulation renderer
-                    </p>
+                    <CardTitle className="text-base font-semibold">Rollout viewer</CardTitle>
+                    <p className="text-xs text-muted-foreground">Qualitative inspection of one selected episode</p>
                   </div>
                 </div>
 
@@ -1472,405 +1767,50 @@ const Dashboard = () => {
                         </span>
                       )}
                     </Badge>
-                  ) : (
-                    <Badge variant="outline" className="text-xs">
-                      Training Episode {(() => {
-                        const isFinished = !trainingState.isTraining && trainingState.metrics.episodeRewards.length > 0;
-                        if (isFinished) return trainingState.metrics.episodeRewards.length;
-                        if (trainingState.isTraining) return trainingState.metrics.episode + 1;
-                        return trainingState.metrics.episode;
-                      })()}
-                      /{!trainingState.isTraining && trainingState.metrics.episodeRewards.length > 0
-                        ? trainingState.metrics.episodeRewards.length
-                        : numEpisodes
-                      }
-                    </Badge>
-                  )}
+                  ) : <Badge variant="outline" className="text-xs">One episode · qualitative only</Badge>}
                 </div>
               </div>
             </CardHeader>
             <CardContent className="space-y-3.5">
-              {/* Video Player with Timeline Controls */}
-              <VideoPlayer
+              <EvaluationPlayer
                 canvasRef={canvasRef}
-                isTraining={trainingState.isTraining}
-                isDemoActive={trainingState.demo.isDemoActive}
-                isDemoPaused={trainingState.demo.isPaused}
-                isBuffering={trainingState.demo.isBuffering}
-                currentEpisode={trainingState.demo.currentEpisode}
+                active={trainingState.demo.isDemoActive}
+                paused={trainingState.demo.isPaused}
+                hasFrame={hasCanvasContent}
+                sourceEpisode={trainingState.demo.sourceTrainingEpisode}
+                runIndex={trainingState.demo.currentEpisode}
                 currentStep={trainingState.demo.currentStep}
                 totalSteps={trainingState.demo.totalSteps}
-                progress={trainingState.demo.progress}
-                currentStepReward={currentStepReward}
-                currentTotalReward={currentTotalReward}
-                hasContent={hasCanvasContent}
-                selectedEnvironment={trainingState.selectedEnvironment}
-                selectedAlgorithm={trainingState.selectedAlgorithm}
-                currentReward={trainingState.metrics.reward}
-                onSeek={handleSeek}
-                canSeek={true}
-                onPauseResume={handlePauseResume}
-                hasCompletedPlayback={hasCompletedPlayback}
-                videoReplay={trainingState.videoReplay}
+                outcome={rolloutOutcome}
+                returnValue={rolloutReturn ?? (hasCompletedPlayback ? currentTotalReward : undefined)}
+                recordedVideo={recordedVideo}
+                speed={trainingState.demo.speed}
+                onSpeedChange={(speed) => {
+                  setDemoSpeed(speed);
+                  if (trainingState.sessionId) sendMessage({ type: "change_demo_speed", timestamp: new Date().toISOString(), data: { session_id: trainingState.sessionId, speed } });
+                }}
+                onWatch={handleWatchRollout}
+                onPauseResume={() => {
+                  if (!trainingState.sessionId) return;
+                  const type = trainingState.demo.isPaused ? "resume_demo" : "pause_demo";
+                  sendMessage({ type, timestamp: new Date().toISOString(), data: { session_id: trainingState.sessionId } });
+                  if (trainingState.demo.isPaused) resumeDemo();
+                  else pauseDemo();
+                }}
+                onStop={() => {
+                  if (trainingState.sessionId) sendMessage({ type: "stop_demo", timestamp: new Date().toISOString(), data: { session_id: trainingState.sessionId } });
+                  activeDemoRunIdRef.current = null;
+                  stopDemo();
+                  setRolloutRequested(false);
+                }}
               />
 
-              {/* Modern Structured Control Deck */}
-              <TrainingControlBar>
-                {/* Zone 1: Primary Execution Controls */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    onClick={
-                      trainingState.isTraining
-                        ? trainingState.isPaused
-                          ? handleResumeTraining
-                          : handlePauseTraining
-                        : handleStartTraining
-                    }
-                    size="default"
-                    className="gap-2 font-medium shadow-sm transition-all"
-                    disabled={!trainingState.selectedEnvironment || !trainingState.selectedAlgorithm}
-                  >
-                    {trainingState.isTraining ? (
-                      trainingState.isPaused ? (
-                        <>
-                          <Play className="h-4 w-4 fill-current" />
-                          Resume
-                        </>
-                      ) : (
-                        <>
-                          <Pause className="h-4 w-4" />
-                          Pause
-                        </>
-                      )
-                    ) : (
-                      <>
-                        <Play className="h-4 w-4 fill-current" />
-                        Start Training
-                      </>
-                    )}
-                  </Button>
 
-                  <Button
-                    variant="outline"
-                    size="default"
-                    onClick={handleResetTraining}
-                    className="gap-1.5"
-                    title="Reset simulation and training metrics"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                    Reset
-                  </Button>
-
-                  <Button
-                    variant="outline"
-                    size="default"
-                    onClick={() => setIsCreateJobOpen(true)}
-                    disabled={!trainingState.selectedEnvironment || !trainingState.selectedAlgorithm}
-                    className="gap-1.5"
-                  >
-                    <Plus className="h-4 w-4" />
-                    Submit as Job
-                  </Button>
-                </div>
-
-                {/* Zone 2: Run Config (Grouped Pill Box) */}
-                <div className="flex items-center gap-3 rounded-lg border border-border/80 bg-background/80 px-3 py-1.5 shadow-sm">
-                  {/* Episodes Input */}
-                  <div className="flex items-center gap-2">
-                    <Label htmlFor="episodes" className="whitespace-nowrap text-xs font-medium text-muted-foreground">
-                      Episodes:
-                    </Label>
-                    <Input
-                      id="episodes"
-                      type="number"
-                      value={numEpisodes || ''}
-                      onChange={(e) => {
-                        const val = parseInt(e.target.value);
-                        setNumEpisodes(isNaN(val) ? 0 : val);
-                      }}
-                      onBlur={() => {
-                        if (!numEpisodes || numEpisodes < 1) setNumEpisodes(100);
-                      }}
-                      className="h-7 w-16 border-muted bg-muted/30 text-center font-mono text-xs font-medium focus-visible:ring-1"
-                      min="1"
-                      max="10000"
-                    />
-                  </div>
-
-                  <div className="h-4 w-px bg-border" />
-
-                  {/* Success Target Input */}
-                  <div className="flex items-center gap-2">
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Label htmlFor="success-threshold-main" className="cursor-help whitespace-nowrap text-xs font-medium text-muted-foreground">
-                            Success:
-                          </Label>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <p>Reward threshold to consider episode successful (e.g. 195 for CartPole)</p>
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                    <Input
-                      id="success-threshold-main"
-                      type="number"
-                      value={successThreshold}
-                      onChange={(e) => setSuccessThreshold(Number(e.target.value))}
-                      className="h-7 w-16 border-muted bg-muted/30 text-center font-mono text-xs font-medium focus-visible:ring-1"
-                      min="0"
-                      placeholder="0"
-                    />
-                  </div>
-                </div>
-
-                {/* Zone 3: Playback & Diagnostic Tools */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* Replay Selector & Action Group */}
-                  <div className="flex items-center gap-1.5 rounded-lg border border-border/80 bg-background/80 p-1 shadow-sm">
-                    <Label className="pl-1 text-xs font-medium text-muted-foreground">Replay:</Label>
-                    <Select
-                      value={trainingState.demo.selectedEpisode.toString()}
-                      onValueChange={(value) => {
-                        if (value === 'best' || value === 'latest' || value === 'random') {
-                          setSelectedEpisode(value);
-                        } else {
-                          const episodeNumber = parseInt(value);
-                          if (!isNaN(episodeNumber)) {
-                            setSelectedEpisode(episodeNumber);
-                          }
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="h-7 w-24 border-0 bg-transparent text-xs font-medium focus:ring-0">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="best">Best</SelectItem>
-                        <SelectItem value="latest">Latest</SelectItem>
-                        <SelectItem value="random">Random</SelectItem>
-                        <SelectItem value="demo">Demo</SelectItem>
-                        {trainingState.demo.availableEpisodes.map((episode) => (
-                          <SelectItem key={episode} value={episode.toString()}>
-                            Episode {episode}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-
-                    {(trainingState.demo.isDemoActive || hasCompletedPlayback) ? (
-                      <div className="flex items-center gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            if (!checkBackendConnection()) return;
-                            if (trainingState.sessionId) {
-                              if (hasCompletedPlayback && !trainingState.demo.isDemoActive) {
-                                const selectedEp = trainingState.demo.selectedEpisode;
-                                sendMessage({
-                                  type: 'run_demo',
-                                  timestamp: new Date().toISOString(),
-                                  data: {
-                                    session_id: trainingState.sessionId,
-                                    episodes: 1,
-                                    fps: 10.0 * trainingState.demo.speed,
-                                    episode_selection: selectedEp
-                                  }
-                                });
-                              } else if (trainingState.demo.isPaused) {
-                                sendMessage({
-                                  type: 'resume_demo',
-                                  timestamp: new Date().toISOString(),
-                                  data: { session_id: trainingState.sessionId }
-                                });
-                                resumeDemo();
-                              } else {
-                                sendMessage({
-                                  type: 'pause_demo',
-                                  timestamp: new Date().toISOString(),
-                                  data: { session_id: trainingState.sessionId }
-                                });
-                                pauseDemo();
-                              }
-                            }
-                          }}
-                          className="h-7 px-2 text-xs"
-                          title={trainingState.demo.isPaused || hasCompletedPlayback ? "Resume replay" : "Pause replay"}
-                        >
-                          {(trainingState.demo.isPaused || hasCompletedPlayback) ? (
-                            <Play className="h-3.5 w-3.5 fill-current" />
-                          ) : (
-                            <Pause className="h-3.5 w-3.5" />
-                          )}
-                        </Button>
-
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            if (trainingState.sessionId) {
-                              sendMessage({
-                                type: 'stop_demo',
-                                timestamp: new Date().toISOString(),
-                                data: { session_id: trainingState.sessionId }
-                              });
-                              activeDemoRunIdRef.current = null;
-                              stopDemo();
-                              setHasCompletedPlayback(false);
-                            }
-                          }}
-                          className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          title="Stop replay"
-                        >
-                          <Square className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    ) : (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          if (!checkBackendConnection()) return;
-                          if (trainingState.sessionId) {
-                            const selectedEp = trainingState.demo.selectedEpisode;
-                            sendMessage({
-                              type: 'run_demo',
-                              timestamp: new Date().toISOString(),
-                              data: {
-                                session_id: trainingState.sessionId,
-                                episodes: 1,
-                                fps: 10.0 * trainingState.demo.speed,
-                                episode_selection: selectedEp
-                              }
-                            });
-                          } else {
-                            toast({
-                              title: "No Model Available",
-                              description: "Please upload a model or start training first to see a replay",
-                              variant: "destructive"
-                            });
-                          }
-                        }}
-                        disabled={!trainingState.sessionId}
-                        className="h-7 px-2.5 text-xs font-medium text-warning hover:bg-warning/10"
-                      >
-                        <Trophy className="mr-1 h-3.5 w-3.5" />
-                        Replay
-                      </Button>
-                    )}
-
-                    {/* Speed dropdown if demo is active */}
-                    {trainingState.demo.isDemoActive && (
-                      <Select
-                        value={trainingState.demo.speed.toString()}
-                        onValueChange={(value) => {
-                          const speed = parseFloat(value);
-                          setDemoSpeed(speed);
-                          if (trainingState.sessionId) {
-                            sendMessage({
-                              type: 'change_demo_speed',
-                              timestamp: new Date().toISOString(),
-                              data: {
-                                session_id: trainingState.sessionId,
-                                speed: speed
-                              }
-                            });
-                          }
-                        }}
-                      >
-                        <SelectTrigger className="h-7 w-16 border-0 bg-transparent text-xs font-medium">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="0.5">0.5x</SelectItem>
-                          <SelectItem value="1">1x</SelectItem>
-                          <SelectItem value="2">2x</SelectItem>
-                          <SelectItem value="4">4x</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    )}
-                  </div>
-
-                  {/* Hidden File Input for Model Upload */}
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".zip"
-                    onChange={handleFileUpload}
-                    style={{ display: 'none' }}
-                  />
-
-                  {/* Analyze Model Button */}
-                  <Button
-                    variant="outline"
-                    size="default"
-                    onClick={() => {
-                      if (trainingState.sessionId) {
-                        navigate(`/explainable-rl?session_id=${trainingState.sessionId}`);
-                      } else {
-                        toast({
-                          title: "No Model Available",
-                          description: "Please train or upload a model first to analyze it",
-                          variant: "destructive"
-                        });
-                      }
-                    }}
-                    disabled={!trainingState.sessionId}
-                    className="gap-1.5 border-violet-500/30 bg-violet-500/10 text-violet-600 hover:bg-violet-500/20 dark:text-violet-400"
-                  >
-                    <Lightbulb className="h-4 w-4" />
-                    Analyze Model
-                  </Button>
-
-                  {/* Secondary Actions Menu (Save, Upload, Clear Canvas) */}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="outline" size="icon" className="h-9 w-9">
-                        <MoreVertical className="h-4 w-4" />
-                        <span className="sr-only">More options</span>
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-48">
-                      <DropdownMenuLabel>Model & Stage</DropdownMenuLabel>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onClick={handleSaveModel}
-                        disabled={trainingState.metrics.episode === 0}
-                        className="cursor-pointer gap-2"
-                      >
-                        <Download className="h-4 w-4" />
-                        Save Model (.zip)
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={handleUploadModel}
-                        className="cursor-pointer gap-2"
-                      >
-                        <Upload className="h-4 w-4" />
-                        Upload Model (.zip)
-                      </DropdownMenuItem>
-                      {hasCanvasContent && (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            onClick={clearCanvas}
-                            className="cursor-pointer gap-2 text-destructive focus:text-destructive"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                            Clear Viewport
-                          </DropdownMenuItem>
-                        </>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              </TrainingControlBar>
             </CardContent>
-          </Card>
+          </Card>}
 
           {/* Expanded Performance Dashboard */}
-          <Card>
+          <Card className={!rolloutRequested && !trainingState.demo.isDemoActive && !hasCompletedPlayback ? "lg:col-span-2" : ""}>
             <CardHeader>
               <CardTitle className="flex items-center">
                 <BarChart3 className="h-5 w-5 mr-2 text-success" />
@@ -1880,9 +1820,8 @@ const Dashboard = () => {
             <CardContent>
               <Tabs value={performanceTab} onValueChange={setPerformanceTab} className="w-full">
                 <TabsList className="mb-5 h-9 bg-muted/70">
-                  <TabsTrigger value="metrics">Real-time Metrics</TabsTrigger>
-                  <TabsTrigger value="charts">Performance Charts</TabsTrigger>
-                  <TabsTrigger value="achievements">Achievements</TabsTrigger>
+                  <TabsTrigger value="metrics">Recorded metrics</TabsTrigger>
+                  <TabsTrigger value="charts">Episode reward chart</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="metrics">
@@ -1891,15 +1830,15 @@ const Dashboard = () => {
                       <div className="mb-4 grid size-8 place-items-center rounded-md bg-success/10">
                         <TrendingUp className="size-4 text-success" />
                       </div>
-                      <h3 className="font-mono text-xl font-semibold tabular-nums">{formatReward(trainingState.metrics.reward)}</h3>
-                      <p className="mt-1 text-xs text-muted-foreground">Current reward</p>
+                      <h3 className="font-mono text-xl font-semibold tabular-nums">{runSummary.latestReward === null ? "—" : formatReward(runSummary.latestReward)}</h3>
+                      <p className="mt-1 text-xs text-muted-foreground">Latest completed episode reward</p>
                     </div>
 
                     <div className="rounded-lg border bg-muted/20 p-4">
                       <div className="mb-4 grid size-8 place-items-center rounded-md bg-info/10">
                         <Activity className="size-4 text-info" />
                       </div>
-                      <h3 className="font-mono text-xl font-semibold tabular-nums">{trainingState.metrics.episode}</h3>
+                      <h3 className="font-mono text-xl font-semibold tabular-nums">{runSummary.completedEpisodes}</h3>
                       <p className="mt-1 text-xs text-muted-foreground">Episodes complete</p>
                     </div>
 
@@ -1907,7 +1846,7 @@ const Dashboard = () => {
                       <div className="mb-4 grid size-8 place-items-center rounded-md bg-warning/10">
                         <Clock className="size-4 text-warning" />
                       </div>
-                      <h3 className="font-mono text-xl font-semibold tabular-nums">{formatTime(trainingState.metrics.trainingTime)}</h3>
+                      <h3 className="font-mono text-xl font-semibold tabular-nums">{Number.isFinite(trainingState.metrics.trainingTime) && trainingState.metrics.trainingTime > 0 ? formatTime(trainingState.metrics.trainingTime) : "—"}</h3>
                       <p className="mt-1 text-xs text-muted-foreground">Elapsed training time</p>
                     </div>
                   </div>
@@ -1919,7 +1858,7 @@ const Dashboard = () => {
                         <div className="p-4 bg-purple-500/10 rounded-lg mb-2">
                           <FastForward className="h-8 w-8 text-purple-500 mx-auto" />
                         </div>
-                        <h3 className="font-semibold text-lg">{trainingState.metrics.episodesPerSecondCurrent.toFixed(2)}</h3>
+                        <h3 className="font-semibold text-lg">{trainingState.metrics.episodesPerSecondCurrent > 0 ? trainingState.metrics.episodesPerSecondCurrent.toFixed(2) : "—"}</h3>
                         <p className="text-sm text-muted-foreground">Eps/Sec (Current)</p>
                       </div>
 
@@ -1927,7 +1866,7 @@ const Dashboard = () => {
                         <div className="p-4 bg-blue-500/10 rounded-lg mb-2">
                           <BarChart3 className="h-8 w-8 text-blue-500 mx-auto" />
                         </div>
-                        <h3 className="font-semibold text-lg">{trainingState.metrics.episodesPerSecondAverage.toFixed(2)}</h3>
+                        <h3 className="font-semibold text-lg">{trainingState.metrics.episodesPerSecondAverage > 0 ? trainingState.metrics.episodesPerSecondAverage.toFixed(2) : "—"}</h3>
                         <p className="text-sm text-muted-foreground">Eps/Sec (Average)</p>
                       </div>
 
@@ -1959,46 +1898,10 @@ const Dashboard = () => {
                   />
                 </TabsContent>
 
-                <TabsContent value="achievements">
-                  <div className="grid md:grid-cols-3 gap-4">
-                    <div className="p-4 border rounded-lg text-center">
-                      <Award className="h-8 w-8 text-warning mx-auto mb-2" />
-                      <h4 className="font-semibold">First Success</h4>
-                      <p className="text-xs text-muted-foreground">Complete first episode</p>
-                    </div>
-                    <div className="p-4 border rounded-lg text-center opacity-50">
-                      <Target className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                      <h4 className="font-semibold">Consistency</h4>
-                      <p className="text-xs text-muted-foreground">10 successful episodes</p>
-                    </div>
-                    <div className="p-4 border rounded-lg text-center opacity-50">
-                      <Brain className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                      <h4 className="font-semibold">Algorithm Master</h4>
-                      <p className="text-xs text-muted-foreground">Try 3 different algorithms</p>
-                    </div>
-                  </div>
-                </TabsContent>
               </Tabs>
             </CardContent>
           </Card>
 
-          {/* Success Rate Metric Note */}
-          <Card className="mt-4 border-dashed border-warning/30 bg-warning/5">
-            <CardContent className="p-4">
-              <div className="flex items-start space-x-3">
-                <div className="p-2 bg-warning/10 rounded-lg">
-                  <Target className="h-4 w-4 text-warning" />
-                </div>
-                <div className="flex-1">
-                  <h4 className="font-medium text-warning mb-1">Success Rate Metric</h4>
-                  <p className="text-sm text-muted-foreground">
-                    The Success Rate metric definition should be configurable by the user.
-                    Currently, this metric has been removed to allow for custom success criteria based on your specific training objectives.
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
         </TrainingWorkspace>
       </div>
 

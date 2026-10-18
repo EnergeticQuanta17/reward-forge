@@ -1,5 +1,7 @@
+import { StudyEvidence } from "@/components/runs/StudyEvidence";
+import type { RunArtifacts } from "./training-studio/run-artifacts";
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -27,10 +29,11 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import PerformanceCharts from '@/components/PerformanceCharts';
 import {
-  Clock, ArrowLeft, FlaskConical, Cpu, CheckCircle, XCircle, Pause, Play, AlertCircle, Plus, Pencil, Trash2, Loader2
+  Clock, ArrowLeft, FlaskConical, Cpu, CheckCircle, XCircle, Pause, Play, AlertCircle, Plus, Pencil, Trash2, Loader2, Network, GitBranch
 } from 'lucide-react';
 import { EmptyState, PageHeader } from '@/components/studio';
-import { API_BASE } from '@/lib/backend';
+import { API_BASE, backendAsset } from '@/lib/backend';
+import { getLineageTree, type LineageNode } from './experiment-lineage-data';
 
 interface SessionSummary {
   session_id: string;
@@ -52,7 +55,12 @@ interface SessionSummary {
     losses?: number[];
     episode_lengths?: number[];
   } | null;
+  artifacts?: RunArtifacts | null;
   error_message?: string;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function formatDuration(seconds?: number): string {
@@ -89,6 +97,7 @@ const PastExperimentsList: React.FC = () => {
   const { toast } = useToast();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [lineageNodes, setLineageNodes] = useState<LineageNode[]>([]);
 
   // Rename state
   const [renameTarget, setRenameTarget] = useState<SessionSummary | null>(null);
@@ -106,14 +115,19 @@ const PastExperimentsList: React.FC = () => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setSessions(data.sessions || []);
-    } catch (err: any) {
-      toast({ title: 'Failed to load sessions', description: err.message, variant: 'destructive' });
+    } catch (err: unknown) {
+      toast({ title: 'Failed to load sessions', description: errorMessage(err), variant: 'destructive' });
     } finally {
       setLoading(false);
     }
   }, [toast]);
 
   useEffect(() => { fetchSessions(); }, [fetchSessions]);
+  useEffect(() => {
+    const controller = new AbortController();
+    getLineageTree(controller.signal).then((tree) => setLineageNodes(tree.nodes)).catch(() => setLineageNodes([]));
+    return () => controller.abort();
+  }, []);
 
   const handleOpenRename = (s: SessionSummary, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -137,8 +151,8 @@ const PastExperimentsList: React.FC = () => {
       );
       toast({ title: 'Experiment renamed', description: `Saved as "${renameValue.trim()}"` });
       setRenameTarget(null);
-    } catch (err: any) {
-      toast({ title: 'Rename failed', description: err.message, variant: 'destructive' });
+    } catch (err: unknown) {
+      toast({ title: 'Rename failed', description: errorMessage(err), variant: 'destructive' });
     } finally {
       setIsRenaming(false);
     }
@@ -160,8 +174,8 @@ const PastExperimentsList: React.FC = () => {
       setSessions(prev => prev.filter(s => s.session_id !== deleteTarget.session_id));
       toast({ title: 'Experiment deleted', description: `Session ${deleteTarget.session_id} was removed` });
       setDeleteTarget(null);
-    } catch (err: any) {
-      toast({ title: 'Delete failed', description: err.message, variant: 'destructive' });
+    } catch (err: unknown) {
+      toast({ title: 'Delete failed', description: errorMessage(err), variant: 'destructive' });
     } finally {
       setIsDeleting(false);
     }
@@ -183,6 +197,7 @@ const PastExperimentsList: React.FC = () => {
         meta={<Badge variant="outline" className="font-mono">{sessions.length} recorded sessions</Badge>}
         actions={<Button onClick={() => navigate('/dashboard')}><Plus /> New experiment</Button>}
       />
+      <StudyEvidence />
 
       {sessions.length === 0 ? (
         <EmptyState icon={FlaskConical} title="No experiments yet" description="Train an agent or submit a queued run to build a reproducible experiment history." action={<Button onClick={() => navigate('/dashboard')}>Open Training Studio</Button>} />
@@ -231,6 +246,11 @@ const PastExperimentsList: React.FC = () => {
 
                   {/* Actions (Rename & Delete) */}
                   <div className="flex items-center gap-1">
+                    {lineageNodes.find((node) => node.session_id === s.session_id) ? (
+                      <Button asChild variant="ghost" size="sm" className="h-8 text-muted-foreground hover:text-primary">
+                        <Link to={`/experiments/lineage?node=${lineageNodes.find((node) => node.session_id === s.session_id)!.id}`} onClick={(event) => event.stopPropagation()}><Network className="h-4 w-4" />Open in lineage</Link>
+                      </Button>
+                    ) : null}
                     <Button
                       variant="ghost"
                       size="icon"
@@ -347,6 +367,7 @@ const PastExperimentDetail: React.FC = () => {
   // Delete state
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [lineageNode, setLineageNode] = useState<LineageNode | null>(null);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -359,6 +380,15 @@ const PastExperimentDetail: React.FC = () => {
       .catch(err => toast({ title: 'Error', description: err.message, variant: 'destructive' }))
       .finally(() => setLoading(false));
   }, [sessionId, toast]);
+
+  useEffect(() => {
+    if (!sessionId) return;
+    const controller = new AbortController();
+    getLineageTree(controller.signal)
+      .then((tree) => setLineageNode(tree.nodes.find((node) => node.session_id === sessionId) ?? null))
+      .catch(() => setLineageNode(null));
+    return () => controller.abort();
+  }, [sessionId]);
 
   const handleSaveRename = async () => {
     if (!session || !renameValue.trim()) return;
@@ -373,8 +403,8 @@ const PastExperimentDetail: React.FC = () => {
       setSession(prev => prev ? { ...prev, name: renameValue.trim() } : null);
       toast({ title: 'Experiment renamed', description: `Saved as "${renameValue.trim()}"` });
       setIsRenameOpen(false);
-    } catch (err: any) {
-      toast({ title: 'Rename failed', description: err.message, variant: 'destructive' });
+    } catch (err: unknown) {
+      toast({ title: 'Rename failed', description: errorMessage(err), variant: 'destructive' });
     } finally {
       setIsRenaming(false);
     }
@@ -390,8 +420,8 @@ const PastExperimentDetail: React.FC = () => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       toast({ title: 'Experiment deleted', description: `Session ${session.session_id} was removed` });
       navigate('/past-experiments');
-    } catch (err: any) {
-      toast({ title: 'Delete failed', description: err.message, variant: 'destructive' });
+    } catch (err: unknown) {
+      toast({ title: 'Delete failed', description: errorMessage(err), variant: 'destructive' });
       setIsDeleting(false);
       setIsDeleteOpen(false);
     }
@@ -437,6 +467,12 @@ const PastExperimentDetail: React.FC = () => {
             <Button variant="outline" onClick={() => setIsRenameOpen(true)}>
               <Pencil className="h-4 w-4 mr-1.5" /> Rename
             </Button>
+            {lineageNode ? (
+              <>
+                <Button asChild variant="outline"><Link to={`/experiments/lineage?node=${lineageNode.id}`}><Network className="h-4 w-4 mr-1.5" />Open lineage</Link></Button>
+                <Button asChild variant="outline"><Link to={`/experiments/lineage?node=${lineageNode.id}&action=branch`}><GitBranch className="h-4 w-4 mr-1.5" />Branch in lineage</Link></Button>
+              </>
+            ) : null}
             <Button
               variant="outline"
               className="text-destructive border-destructive/30 hover:bg-destructive/10"
@@ -453,6 +489,18 @@ const PastExperimentDetail: React.FC = () => {
         }
       />
 
+      {status === 'completed' && <Card>
+        <CardHeader><CardTitle>Saved training result</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          {session.artifacts?.video_url ? <video aria-label="Saved trained agent video" src={backendAsset(session.artifacts.video_url)} controls playsInline className="max-h-96 w-full rounded-lg bg-black" /> : <p className="text-sm text-muted-foreground">{session.artifacts?.video_status === 'pending' ? 'The demo video is being recorded.' : session.artifacts?.video_error || 'No saved video is available for this older run.'}</p>}
+          <div className="flex flex-wrap gap-3">
+            <Button onClick={() => navigate(`/dashboard?session_id=${encodeURIComponent(session.session_id)}`)}>Open training result</Button>
+            {session.artifacts?.model_url && <Button asChild variant="outline"><a href={backendAsset(session.artifacts.model_url)}>Download trained model</a></Button>}
+            {session.artifacts?.video_url && <Button asChild variant="outline"><a href={backendAsset(session.artifacts.video_url)} download="demo.mp4">Download demo video</a></Button>}
+          </div>
+          {!session.artifacts?.model_available && <p className="text-sm text-muted-foreground">{session.artifacts?.model_error || 'This older run has no automatically saved model.'}</p>}
+        </CardContent>
+      </Card>}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <Card className="bg-muted/20">
           <CardHeader className="pb-2"><CardDescription>Environment</CardDescription></CardHeader>
@@ -608,4 +656,3 @@ const PastExperiments: React.FC = () => {
 };
 
 export default PastExperiments;
-

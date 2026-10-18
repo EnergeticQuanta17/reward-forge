@@ -247,7 +247,7 @@ class ExplainableAIHandler:
 
     def _compute_feature_attributions(self, model, observation: np.ndarray, chosen_action: int,
                                       algorithm: str, session_id: str = None) -> List[Dict[str, Any]]:
-        """Compute feature attributions / SHAP sensitivity for each observation dimension."""
+        """Compute magnitude-weighted finite differences (epsilon 0.01), not SHAP."""
         dim_names = self._get_observation_names(len(observation), session_id)
         attributions = []
         sensitivities = []
@@ -276,32 +276,32 @@ class ExplainableAIHandler:
                     p_minus = model.policy.get_distribution(t_minus).distribution.probs.detach().cpu().numpy().flatten()
                     sens = abs(p_plus[chosen_action] - p_minus[chosen_action]) / (2 * eps)
                 else:
-                    sens = abs(base_obs[i]) + 0.1
+                    return []
 
                 # Weight sensitivity by feature magnitude
                 weighted_sens = float(sens * (abs(base_obs[i]) + 0.05))
                 sensitivities.append(weighted_sens)
 
         except Exception as e:
-            logger.debug(f"Gradient sensitivity fallback: {e}")
-            sensitivities = [abs(val) + 0.1 for val in base_obs]
+            logger.debug(f"Feature sensitivity unavailable: {e}")
+            return []
 
-        total_sens = sum(sensitivities) + 1e-6
-        percentages = [int((s / total_sens) * 100) for s in sensitivities]
+        total_sens = sum(sensitivities)
+        percentages = [int((s / total_sens) * 100) if total_sens > 0 else 0 for s in sensitivities]
 
         # Normalize percentages to sum to 100
         diff = 100 - sum(percentages)
-        if percentages:
+        if percentages and total_sens > 0:
             percentages[int(np.argmax(percentages))] += diff
 
         for idx, (val, pct) in enumerate(zip(base_obs, percentages)):
             name = dim_names.get(idx, f"State Feature {idx}")
-            impact = "dominant_driver" if pct >= 40 else "stabilizing" if abs(val) < 0.5 else "accelerating"
+            impact = "dominant_driver" if pct >= 40 else "neutral"
             attributions.append({
                 "index": idx,
                 "name": name,
                 "value": round(float(val), 4),
-                "importance_pct": max(1, pct),
+                "importance_pct": pct,
                 "impact": impact
             })
 
@@ -353,20 +353,21 @@ class ExplainableAIHandler:
                     'percentage': int(confidence * 100)
                 })
 
-            chosen_action_idx = int(action) if isinstance(action, (int, np.integer)) else action
+            chosen_action_idx = int(np.asarray(action).item())
             attributions = self._compute_feature_attributions(model, observation, chosen_action_idx, "DQN", session_id)
-            is_pivotal, pivotal_type, entropy = self._detect_pivotal_moment(probs, chosen_action_idx, float(top_3_actions[0]['confidence']), attributions)
+            is_pivotal, pivotal_type, entropy = self._detect_pivotal_moment(probs, chosen_action_idx, float(probs[chosen_action_idx]), attributions)
             reasoning = self._generate_reasoning(observation, chosen_action_idx, action_names, q_values_np, attributions)
 
             return {
                 'algorithm': 'DQN',
                 'chosen_action': chosen_action_idx,
                 'chosen_action_name': action_names.get(chosen_action_idx, f'Action {chosen_action_idx}'),
-                'confidence_score': float(top_3_actions[0]['confidence']) if top_3_actions else 0.0,
+                'confidence_score': float(probs[chosen_action_idx]),
+                'confidence_semantics': 'softmax_q_score_not_calibrated',
                 'top_3_actions': top_3_actions,
                 'reasoning': reasoning,
                 'all_values': [round(float(v), 2) for v in q_values_np.tolist()],
-                'confidence_heatmap': self._generate_confidence_heatmap(observation),
+                'confidence_heatmap': [probs.tolist()],
                 'feature_attributions': attributions,
                 'is_pivotal': is_pivotal,
                 'pivotal_type': pivotal_type,
@@ -398,7 +399,7 @@ class ExplainableAIHandler:
                     'percentage': int(prob * 100)
                 })
 
-            chosen_action_idx = int(action) if isinstance(action, (int, np.integer)) else action
+            chosen_action_idx = int(np.asarray(action).item())
             attributions = self._compute_feature_attributions(model, observation, chosen_action_idx, "PPO", session_id)
             is_pivotal, pivotal_type, entropy = self._detect_pivotal_moment(action_probs, chosen_action_idx, float(action_probs[chosen_action_idx]), attributions)
             reasoning = self._generate_reasoning(observation, chosen_action_idx, action_names, action_probs, attributions)
@@ -408,10 +409,11 @@ class ExplainableAIHandler:
                 'chosen_action': chosen_action_idx,
                 'chosen_action_name': action_names.get(chosen_action_idx, f'Action {chosen_action_idx}'),
                 'confidence_score': round(float(action_probs[chosen_action_idx]), 3),
+                'confidence_semantics': 'policy_action_probability_not_calibrated',
                 'top_3_actions': top_3_actions,
                 'reasoning': reasoning,
                 'all_values': [round(float(v), 3) for v in action_probs.tolist()],
-                'confidence_heatmap': self._generate_confidence_heatmap(observation),
+                'confidence_heatmap': [action_probs.tolist()],
                 'feature_attributions': attributions,
                 'is_pivotal': is_pivotal,
                 'pivotal_type': pivotal_type,
@@ -420,7 +422,7 @@ class ExplainableAIHandler:
 
         except Exception as e:
             logger.error(f"Error explaining policy gradient action: {e}")
-            return {}
+            return self._explain_generic_action(model, observation, action, session_id)
 
     def _explain_generic_action(self, model, observation: np.ndarray, action: Any, session_id: str) -> Dict[str, Any]:
         """Generate generic explanation."""
@@ -428,14 +430,16 @@ class ExplainableAIHandler:
             'algorithm': 'Generic',
             'chosen_action': int(action) if isinstance(action, (int, np.integer)) else action,
             'chosen_action_name': f'Action {action}',
-            'confidence_score': 0.8,
+            'confidence_score': None,
+            'confidence_semantics': 'unavailable',
+            'top_3_actions': [],
             'reasoning': 'Action selected by policy based on state observations.',
             'all_values': [],
             'confidence_heatmap': [],
             'feature_attributions': [],
             'is_pivotal': False,
             'pivotal_type': 'neutral',
-            'entropy': 0.5
+            'entropy': None
         }
 
     def evaluate_counterfactual(self, session_id: str, observation_input: Any, original_action: Optional[int] = None) -> Dict[str, Any]:
@@ -449,35 +453,34 @@ class ExplainableAIHandler:
         elif isinstance(observation_input, (list, tuple)):
             obs_array = np.array(observation_input, dtype=np.float32)
         else:
-            obs_array = np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)
+            raise ValueError('Observation must be a numeric dictionary or sequence')
 
         explanation = self.explain_action(session_id, obs_array)
         if not explanation:
-            from utils.xrl_mock import evaluate_what_if_mock, WhatIfRequest
-            obs_dict = {f"obs_{i}": float(v) for i, v in enumerate(obs_array)}
-            mock_res = evaluate_what_if_mock(WhatIfRequest(session_id=session_id, observation=obs_dict, original_action=original_action))
-            return mock_res.dict()
+            raise ValueError('Trained model explanation unavailable for this session')
 
         chosen_action = explanation.get('chosen_action', 0)
         chosen_name = explanation.get('chosen_action_name', f'Action {chosen_action}')
-        confidence = explanation.get('confidence_score', 0.8)
+        confidence = explanation.get('confidence_score')
+        score_text = f"action score {confidence:.1%}" if confidence is not None else 'action score unavailable'
         top_actions = explanation.get('top_3_actions', [])
 
         decision_shifted = (original_action is not None) and (chosen_action != original_action)
         if decision_shifted:
             shift_explanation = (
-                f"Observation perturbation shifted the agent's optimal decision to '{chosen_name}' "
-                f"({int(confidence * 100)}% confidence)."
+                f"Observation perturbation shifted the model's selected action to '{chosen_name}' "
+                f"({score_text})."
             )
         else:
             shift_explanation = (
-                f"Agent maintained decision '{chosen_name}' with {int(confidence * 100)}% confidence under this perturbation."
+                f"Agent maintained decision '{chosen_name}' under this perturbation ({score_text})."
             )
 
         return {
             'chosen_action': chosen_action,
             'chosen_action_name': chosen_name,
             'confidence_score': confidence,
+            'confidence_semantics': explanation.get('confidence_semantics', 'unavailable'),
             'top_3_actions': top_actions,
             'decision_shifted': decision_shifted,
             'shift_explanation': shift_explanation,
@@ -547,22 +550,8 @@ class ExplainableAIHandler:
         """Generate context-rich reasoning for action choice."""
         action_name = action_names.get(action, f'Action {action}')
         dominant_str = ""
-        if attributions:
+        if attributions and max(a.get("importance_pct", 0) for a in attributions) > 0:
             dominant = max(attributions, key=lambda a: a.get("importance_pct", 0))
-            dominant_str = f" {dominant['name']} was the primary attribution driver ({dominant['importance_pct']}% impact)."
+            dominant_str = f" {dominant['name']} had the largest measured sensitivity share ({dominant['importance_pct']}% of normalized sensitivity)."
 
         return f"Agent selected '{action_name}' to optimize expected future reward.{dominant_str}"
-
-    def _generate_confidence_heatmap(self, observation: np.ndarray, size: int = 4) -> List[List[float]]:
-        """Generate a confidence heatmap for visualization."""
-        if not isinstance(observation, np.ndarray) or len(observation) < 2:
-            return [[0.5 for _ in range(size)] for _ in range(size)]
-
-        heatmap = []
-        for i in range(size):
-            row = []
-            for j in range(size):
-                value = (np.sin(observation[0] * (i + 1)) + np.cos(observation[1] * (j + 1))) / 2 + 0.5
-                row.append(round(float(np.clip(value, 0, 1)), 3))
-            heatmap.append(row)
-        return heatmap

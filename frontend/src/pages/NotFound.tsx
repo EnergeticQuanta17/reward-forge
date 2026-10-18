@@ -11,8 +11,8 @@ const NotFound = () => {
       <EmptyState
         icon={SearchX}
         title="Workspace not found"
-        description={`There is no RL Studio route at ${location.pathname}. Return to the research workspace to continue.`}
-        action={<Button asChild><Link to="/overview">Return to research home</Link></Button>}
+        description={`There is no RL Studio route at ${location.pathname}. Return to your projects to continue.`}
+        action={<Button asChild><Link to="/overview">Return to projects</Link></Button>}
       />
     </div>
   );

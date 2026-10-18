@@ -62,7 +62,8 @@ interface ExplanationData {
   algorithm: string;
   chosen_action: number | number[];
   chosen_action_name: string;
-  confidence_score: number;
+  confidence_score: number | null;
+  confidence_semantics?: string;
   top_3_actions: ActionRanking[];
   reasoning: string;
   all_values: number[];
@@ -70,7 +71,7 @@ interface ExplanationData {
   feature_attributions?: FeatureAttribution[];
   is_pivotal?: boolean;
   pivotal_type?: string;
-  entropy?: number;
+  entropy?: number | null;
 }
 
 interface ObservationData {
@@ -130,7 +131,8 @@ interface EpisodeData {
 interface WhatIfResponse {
   chosen_action: number;
   chosen_action_name: string;
-  confidence_score: number;
+  confidence_score: number | null;
+  confidence_semantics?: string;
   top_3_actions: ActionRanking[];
   decision_shifted: boolean;
   shift_explanation: string;
@@ -326,17 +328,9 @@ const ExplainableRL: React.FC = () => {
       if (connectionState.isConnected) {
         fetchEpisodeData();
       } else {
-        fetch(`${API_BASE}/xrl/episodes/1`)
-          .then((res) => res.json())
-          .then((data) => {
-            if (data && data.steps) {
-              setEpisodeData(data);
-              setMaxAvailableStep(data.total_steps);
-              setIsLoading(false);
-              setHasError(false);
-            }
-          })
-          .catch((_) => {});
+        setIsLoading(false);
+        setHasError(true);
+        setErrorMessage('Live connection unavailable. Reconnect to inspect recorded learner data.');
       }
     }
   }, [sessionId, connectionState.isConnected, fetchEpisodeData]);
@@ -383,10 +377,10 @@ const ExplainableRL: React.FC = () => {
       } else {
         throw new Error(data.detail || "What-if evaluation failed");
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: "Evaluation Failed",
-        description: err.message,
+        description: err instanceof Error ? err.message : 'Evaluation failed',
         variant: "destructive",
       });
     } finally {
@@ -421,7 +415,7 @@ const ExplainableRL: React.FC = () => {
     }
   };
 
-  const HeatmapCell: React.FC<{ value: number; x: number; y: number }> = ({ value, x, y }) => {
+  const HeatmapCell: React.FC<{ value: number; x: number; y: number }> = ({ value, x }) => {
     const getColor = (val: number) => {
       const red = Math.round(255 * (1 - val));
       const green = Math.round(255 * val);
@@ -440,7 +434,7 @@ const ExplainableRL: React.FC = () => {
           </div>
         </TooltipTrigger>
         <TooltipContent side="top" className="text-xs">
-          <p>Cell ({x}, {y}) - Confidence: {(value * 100).toFixed(1)}%</p>
+          <p>Action {x} - Score: {(value * 100).toFixed(1)}%</p>
         </TooltipContent>
       </Tooltip>
     );
@@ -452,7 +446,7 @@ const ExplainableRL: React.FC = () => {
         <PageHeader
           eyebrow="Analyze / Explainability"
           title="Decision trace & Counterfactual Sandbox"
-          description="Deconstruct policy motives frame-by-frame with SHAP sensitivity attributions, pivotal moment detection, and live 'What-If' state perturbations."
+          description="Deconstruct policy motives frame-by-frame with finite-difference feature sensitivity, pivotal moment detection, and live 'What-If' state perturbations."
           meta={<StatusBadge status="completed" label={modelInfo ? `${modelInfo.environment} · ${modelInfo.algorithm}` : `Session ${sessionId?.slice(0, 8) || 'active'}`} />}
           actions={
             <Button variant="outline" size="sm" onClick={() => navigate('/dashboard')} className="gap-2">
@@ -597,7 +591,7 @@ const ExplainableRL: React.FC = () => {
                     <CardHeader className="pb-3">
                       <CardTitle className="text-sm font-semibold flex items-center justify-between">
                         <span className="flex items-center gap-2">
-                          <Sparkles className="w-4 h-4 text-amber-500" /> Feature Attribution (SHAP Sensitivity)
+                          <Sparkles className="w-4 h-4 text-amber-500" /> Feature sensitivity (finite differences)
                         </span>
                       </CardTitle>
                       <CardDescription className="text-xs">
@@ -657,10 +651,10 @@ const ExplainableRL: React.FC = () => {
                           >
                             <Zap className="size-3.5 fill-current" />
                             {explanationData.pivotal_type === 'critical_recovery'
-                              ? 'Critical Recovery Maneuver'
+                              ? 'Concentrated feature sensitivity'
                               : explanationData.pivotal_type === 'high_uncertainty'
-                              ? 'High Decision Uncertainty'
-                              : 'Optimal Execution'}
+                              ? 'Diffuse action scores'
+                              : 'Concentrated action scores'}
                           </Badge>
                         )}
                       </div>
@@ -678,14 +672,14 @@ const ExplainableRL: React.FC = () => {
                               {explanationData.chosen_action_name}
                             </div>
                             <div className="flex items-center justify-center gap-2 text-xs">
-                              <span className="text-muted-foreground font-medium">Confidence:</span>
+                              <span className="text-muted-foreground font-medium">Action score:</span>
                               <span className="font-bold text-foreground">
-                                {(explanationData.confidence_score * 100).toFixed(0)}%
+                                {explanationData.confidence_score == null ? 'Unavailable' : `${(explanationData.confidence_score * 100).toFixed(0)}%`}
                               </span>
                               <div className="w-28">
-                                <Progress value={explanationData.confidence_score * 100} className="h-2" />
+                                <Progress value={(explanationData.confidence_score ?? 0) * 100} className="h-2" />
                               </div>
-                              {explanationData.entropy !== undefined && (
+                              {explanationData.entropy != null && (
                                 <span className="text-[0.65rem] font-mono text-muted-foreground ml-2">
                                   Entropy: {explanationData.entropy}
                                 </span>
@@ -853,7 +847,7 @@ const ExplainableRL: React.FC = () => {
                               </span>
                             </div>
                             <Badge variant="outline" className="text-[0.65rem] font-mono">
-                              Confidence: {(whatIfResult.confidence_score * 100).toFixed(0)}%
+                              Action score: {whatIfResult.confidence_score == null ? 'Unavailable' : `${(whatIfResult.confidence_score * 100).toFixed(0)}%`}
                             </Badge>
                           </div>
 
@@ -888,7 +882,7 @@ const ExplainableRL: React.FC = () => {
                   <CardTitle className="flex items-center justify-between text-sm">
                     <div className="flex items-center gap-2">
                       <Flame className="w-4 h-4 text-orange-500" />
-                      Observation Space Confidence Heatmap
+                      Measured action scores
                     </div>
                     <Button
                       variant="outline"
@@ -901,22 +895,23 @@ const ExplainableRL: React.FC = () => {
                     </Button>
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    Confidence distribution across state spatial coordinates
+                    Each cell represents one action at the selected observation. DQN uses softmax Q scores; PPO/A2C use policy probabilities. Neither is calibrated confidence or a spatial map.
                   </CardDescription>
                 </CardHeader>
                 {showHeatmap && explanationData && (
                   <CardContent className="space-y-4">
-                    <div className="grid grid-cols-4 gap-2 justify-center max-w-sm mx-auto">
+                    <div className="flex flex-wrap gap-2 justify-center max-w-sm mx-auto">
                       {explanationData.confidence_heatmap.map((row, y) =>
                         row.map((value, x) => (
                           <HeatmapCell key={`${x}-${y}`} value={value} x={x} y={y} />
                         ))
                       )}
                     </div>
+                    {explanationData.confidence_heatmap.length === 0 && <p className="text-sm text-muted-foreground">Action scores unavailable for this policy.</p>}
                     <div className="flex items-center justify-center gap-4 text-xs text-muted-foreground">
                       <div className="flex items-center gap-1.5">
                         <div className="w-3 h-3 bg-red-500 rounded"></div>
-                        <span>Low Confidence</span>
+                        <span>Low score</span>
                       </div>
                       <div className="flex items-center gap-1.5">
                         <div className="w-3 h-3 bg-yellow-500 rounded"></div>
@@ -924,7 +919,7 @@ const ExplainableRL: React.FC = () => {
                       </div>
                       <div className="flex items-center gap-1.5">
                         <div className="w-3 h-3 bg-green-500 rounded"></div>
-                        <span>High Confidence</span>
+                        <span>High score</span>
                       </div>
                     </div>
                   </CardContent>

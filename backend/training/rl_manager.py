@@ -2,12 +2,16 @@ import asyncio
 import logging
 import uuid
 import traceback
+import hashlib
+import json
+import os
 from typing import Dict, Any, Optional, Callable, List, Union
 from concurrent.futures import ThreadPoolExecutor, Future
 import threading
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
+from pathlib import Path
 
 from training.environment_manager import EnvironmentManager
 from training.algorithm_manager import AlgorithmManager
@@ -19,6 +23,9 @@ from rewards.policy_manager import get_reward_policy_manager
 from rewards.env_wrapper import wrap_environment_with_custom_reward
 from training.config_loader import get_config_manager
 from core.config import SESSION_GC_MAX_AGE_HOURS
+from core.config import MODEL_SAVE_PATH
+from training.run_artifacts import RunArtifacts
+from training.provenance import execution_start, learner_identity
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +59,9 @@ class TrainingSession:
     performance_tracker: Optional['PerformanceTracker'] = None
     reward_policy_id: Optional[str] = None  # Custom reward policy ID
     success_threshold: Optional[float] = None  # Threshold for success calculation
+    auto_demo: bool = True  # Legacy request flag; all finished learners now get a saved recording.
+    run_id: Optional[str] = None
+    execution_start: Optional[Dict[str, Any]] = None
 
     # Multi-agent fields (Stage 1 - Foundation)
     mode: str = 'single-agent'  # 'single-agent', 'multi-agent', 'population'
@@ -206,13 +216,16 @@ class RLManager:
 
             return session_id
     
-    async def start_training(self, session_id: str, websocket_handler: Callable, max_episodes: Optional[int] = None) -> bool:
+    async def start_training(self, session_id: str, websocket_handler: Callable, max_episodes: Optional[int] = None,
+                             auto_demo: bool = True) -> bool:
         """Start training for a session."""
         logger.info(f"[start_training] Entry: session_id={session_id}, max_episodes={max_episodes}")
         if session_id not in self.active_sessions:
             logger.error(f"[start_training] Session {session_id} not found")
             raise ValueError(f"Session {session_id} not found")
         session = self.active_sessions[session_id]
+        if not isinstance(auto_demo, bool):
+            raise ValueError("auto_demo must be a boolean")
 
         # A completed session can be trained again with the same model.  The
         # episode limit belongs to the *current run*, though, not to the
@@ -248,6 +261,14 @@ class RLManager:
         
         # Update session state
         session.state = TrainingState.INITIALIZING
+        session.auto_demo = auto_demo
+        previous_run_id = session.run_id
+        session.run_id = uuid.uuid4().hex
+        session.execution_start = execution_start()
+        existing = self.algorithm_manager.get_model(session_id)
+        session.execution_start['initialization'] = 'checkpoint_continuation' if existing is not None else 'fresh_training'
+        session.execution_start['parent_run_id'] = previous_run_id if existing is not None else None
+        session.execution_start['initial_learner'] = learner_identity(existing)
         session.started_at = datetime.utcnow()
         # Persist started_at / status to SQLite for Past Experiments.
         self._persist_start(session)
@@ -370,10 +391,10 @@ class RLManager:
                         )
                         logger.info(f"[_run_training] Successfully applied custom reward policy")
                     else:
-                        logger.warning(f"[_run_training] Reward policy {session.reward_policy_id} not found, continuing without custom rewards")
+                        raise ValueError(f"Declared reward policy {session.reward_policy_id} was not found")
                 except Exception as e:
                     logger.error(f"[_run_training] Failed to apply custom reward policy: {e}")
-                    logger.warning(f"[_run_training] Continuing training without custom rewards")
+                    raise ValueError(f"Could not apply declared reward policy {session.reward_policy_id}: {e}") from e
 
             # Check if the algorithm is multi-agent
             is_multi_agent = session.algorithm_name.upper() in self.multi_agent_algorithm_manager.get_supported_algorithms()
@@ -458,13 +479,17 @@ class RLManager:
                     max_episodes=session.max_episodes,
                     pause_event=self.training_pause_events.get(session_id),
                     stop_event=self.training_stop_events.get(session_id),
-                    success_threshold=session.success_threshold
+                    success_threshold=session.success_threshold,
+                    run_id=session.run_id, environment_id=session.environment_id
                 )
 
             # Check if training was stopped
             stop_evt = self.training_stop_events.get(session_id)
             if (stop_evt and stop_evt.is_set()) or session.state == TrainingState.STOPPED:
-                logger.info(f"Training for session {session_id} was stopped; skipping completion handling.")
+                logger.info(f"Training for session {session_id} was stopped; saving partial model.")
+                self._persist_terminal(session_id, "stopped", performance_tracker, final_metrics)
+                partial = self.persist_run(session_id, trainer if is_multi_agent else None)
+                RunArtifacts().record_video(session_id, partial["run_id"], None, "Training stopped before automatic recording")
                 return
 
             # Training completed successfully
@@ -474,32 +499,33 @@ class RLManager:
             # Persist terminal-state summary + metrics snapshot for Past Experiments.
             self._persist_terminal(session_id, "completed", performance_tracker, final_metrics)
 
-            # Run demo of trained agent
-            video_path = None
-            try:
-                logger.info(f"Starting demo for session {session_id}")
-                demo_results = self.algorithm_manager.run_demo(
-                    session_id=session_id,
-                    environment_wrapper=env,
-                    websocket_handler=self._get_websocket_handler(session_id),
-                    episodes=10,  # Run 10 demo episodes
-                    fps=20.0     # 20 FPS streaming
-                )
-                logger.info(f"Demo completed for session {session_id}: {demo_results}")
-                video_path = demo_results.get("video_path")
-                
-            except Exception as demo_error:
-                logger.error(f"Demo failed for session {session_id}: {demo_error}")
-                logger.error(f"Demo error traceback:\n{traceback.format_exc()}")
-                # Don't fail the entire training if demo fails
-
+            # Completion is published after the model is durable; recording follows
+            # independently and never changes a successful training outcome.
+            if not session.run_id:
+                session.run_id = uuid.uuid4().hex
+            artifacts = self.persist_run(session_id, trainer if is_multi_agent else None)
             self._send_websocket_message(session_id, "training_completed", {
                 "session_id": session_id,
                 "final_metrics": final_metrics,
                 "total_time": (session.completed_at - session.started_at).total_seconds(),
-                "video_path": video_path
+                "artifacts": artifacts,
+                "video_path": None,
             })
-            
+            if not is_multi_agent and artifacts.get("model_available"):
+                try:
+                    demo_results = self.algorithm_manager.run_demo(
+                        session_id=session_id, environment_wrapper=env,
+                        websocket_handler=lambda message: None,
+                        episodes=1, fps=30.0, realtime=False,
+                    )
+                    artifacts = RunArtifacts().record_video(session_id, session.run_id, demo_results.get("video_path"))
+                except Exception as demo_error:
+                    logger.exception("Automatic recording failed for %s", session_id)
+                    artifacts = RunArtifacts().record_video(session_id, session.run_id, None, str(demo_error))
+            else:
+                artifacts = RunArtifacts().record_video(session_id, session.run_id, None, "Automatic recording is unavailable for this trainer or model")
+            self._send_websocket_message(session_id, "run_artifacts_ready", {"session_id": session_id, "artifacts": artifacts})
+
             logger.info(f"Training completed for session {session_id}")
             
         except Exception as e:
@@ -515,6 +541,9 @@ class RLManager:
             
             # Persist terminal-state with error.
             self._persist_terminal(session_id, "failed", performance_tracker, error=str(e))
+            if self.algorithm_manager.get_model(session_id) is not None:
+                partial = self.persist_run(session_id)
+                RunArtifacts().record_video(session_id, partial["run_id"], None, "Training failed before automatic recording")
             
             self._send_websocket_message(session_id, "training_failed", {
                 "session_id": session_id,
@@ -555,9 +584,13 @@ class RLManager:
             "stopped_at": session.completed_at.isoformat()
         })
         
-        # Clean up
-        self._cleanup_session(session_id)
-        
+        # The worker owns its model/environment until its final artifact save.
+        future = self.training_futures.get(session_id)
+        if future is not None and not future.done():
+            future.add_done_callback(lambda _: self._cleanup_session(session_id))
+        else:
+            self._cleanup_session(session_id)
+
         logger.info(f"Stopped training for session {session_id}")
         return True
     
@@ -703,6 +736,8 @@ class RLManager:
             export_data["session_metadata"] = {
                 "session_id": session_id,
                 "created_at": session.created_at.isoformat(),
+                "execution_start": getattr(session, "execution_start", None),
+                "execution_identity": learner_identity(self.algorithm_manager.get_model(session_id)),
                 "started_at": session.started_at.isoformat() if session.started_at else None,
                 "completed_at": session.completed_at.isoformat() if session.completed_at else None,
                 "state": session.state.value,
@@ -795,7 +830,8 @@ class RLManager:
             "started_at": session.started_at.isoformat() if session.started_at else None,
             "completed_at": session.completed_at.isoformat() if session.completed_at else None,
             "error_message": session.error_message,
-            "success_threshold": session.success_threshold
+            "success_threshold": session.success_threshold,
+            "artifacts": RunArtifacts().latest(session_id),
         }
         
         # Add progress percentage
@@ -931,6 +967,7 @@ class RLManager:
             "duration_seconds": row.get("duration_seconds"),
             "episodes_completed": row.get("episodes_completed"),
             "metrics_snapshot": row.get("metrics_snapshot"),
+            "artifacts": RunArtifacts().latest(row["session_id"]),
         }
 
     def _get_persisted_summary(self, session_id: str) -> Optional[Dict[str, Any]]:
@@ -1088,12 +1125,152 @@ class RLManager:
             logger.warning(f"Failed to persist terminal state for {session_id}: {e}")
 
 
+    def persist_run(self, session_id: str, trainer=None) -> Dict[str, Any]:
+        """Save this execution without requiring an explicit checkpoint action."""
+        session = self.active_sessions[session_id]
+        summary = self.get_session_summary(session_id) or {}
+        config = {
+            "environment_id": session.environment_id, "algorithm_name": session.algorithm_name,
+            "hyperparameters": session.hyperparameters, "total_timesteps": session.total_timesteps,
+            "max_episodes": session.max_episodes, "reward_policy_id": session.reward_policy_id,
+            "success_threshold": session.success_threshold, "state": session.state.value,
+            "created_at": session.created_at.isoformat(),
+            "execution_start": getattr(session, "execution_start", None),
+            "execution_identity": learner_identity(self.algorithm_manager.get_model(session_id)) if trainer is None else {"scope": "multi-agent identity unavailable"},
+        }
+        metrics = summary.get("metrics_snapshot") or {}
+        history = self.algorithm_manager.session_training_data.get(session_id)
+        if history and history.episode_data:
+            metrics = dict(metrics, episode_rewards=[float(ep.reward) for ep in history.episode_data], episode_lengths=[int(ep.length) for ep in history.episode_data])
+        model = trainer or self.algorithm_manager.get_model(session_id)
+        def save(path):
+            if model is None:
+                raise ValueError("No trained model is available")
+            if trainer is not None:
+                # Multi-agent trainers emit one file per agent; retain them together.
+                import tempfile
+                import shutil
+                with tempfile.TemporaryDirectory() as temporary:
+                    trainer.save(str(Path(temporary) / "agents"))
+                    shutil.make_archive(path, "zip", temporary)
+            else:
+                model.save(path)
+        callback = self.algorithm_manager.get_callback(session_id) if trainer is None else None
+        trace = callback.loop_trace.snapshot() if callback and callback.loop_trace.metadata["run_id"] == session.run_id else None
+        return RunArtifacts().save(session_id, session.run_id or "legacy", save, config, metrics, trace=trace)
+
+    def restore_run(self, session_id: str) -> None:
+        """Load the persisted learner under its original session identity."""
+        if session_id in self.active_sessions and self.algorithm_manager.get_model(session_id) is not None:
+            return
+        artifacts = RunArtifacts().latest(session_id)
+        if not artifacts or not artifacts.get("model_available"):
+            raise ValueError("This run has no persisted model. Older unsaved models cannot be recovered after restart.")
+        path = RunArtifacts().file(session_id, artifacts["run_id"], "model.zip")
+        if hashlib.sha256(path.read_bytes()).hexdigest() != artifacts.get("model_sha256"):
+            raise ValueError("Persisted model checksum does not match")
+        algorithm = self.algorithm_manager.algorithm_classes.get(artifacts["algorithm_name"])
+        if algorithm is None:
+            raise ValueError("Replay loading is unavailable for this trainer; its saved model can be downloaded.")
+        model = algorithm.load(str(path))
+        self.algorithm_manager.active_models[session_id] = model
+        self.algorithm_manager.model_configs[session_id] = artifacts
+        self.active_sessions[session_id] = TrainingSession(
+            session_id=session_id, environment_id=artifacts["environment_id"],
+            algorithm_name=artifacts["algorithm_name"], hyperparameters=artifacts.get("hyperparameters", {}),
+            total_timesteps=artifacts.get("total_timesteps", 0), state=TrainingState.COMPLETED,
+            created_at=datetime.fromisoformat(artifacts["created_at"]) if artifacts.get("created_at") else datetime.utcnow(),
+            run_id=artifacts["run_id"], execution_start=artifacts.get("execution_start"),
+        )
+
     def save_model(self, session_id: str, model_name: str) -> str:
-        """Save trained model for a session."""
+        """Save trained model for a session, including one restored after restart."""
         if session_id not in self.active_sessions:
-            raise ValueError(f"Session {session_id} not found")
-        
-        return self.algorithm_manager.save_model(session_id, model_name)
+            self.restore_run(session_id)
+        if (
+            not isinstance(model_name, str)
+            or not model_name.strip()
+            or Path(model_name).name != model_name
+            or "/" in model_name
+            or "\\" in model_name
+            or model_name in {".", ".."}
+        ):
+            raise ValueError("model_name must be a filename, not a path")
+
+        filepath = self.algorithm_manager.save_model(session_id, model_name)
+        self._write_checkpoint_manifest(session_id, filepath)
+        return filepath
+
+    def _write_checkpoint_manifest(self, session_id: str, filepath: str) -> Dict[str, Any]:
+        """Persist a content-addressed manifest for a checkpoint explicitly saved by its owner."""
+        session = self.active_sessions[session_id]
+        checkpoint = Path(filepath).resolve()
+        model_root = Path(MODEL_SAVE_PATH).resolve()
+        if not checkpoint.is_file() and Path(str(checkpoint) + ".zip").is_file():
+            checkpoint = Path(str(checkpoint) + ".zip")
+        if not checkpoint.is_relative_to(model_root) or not checkpoint.is_file():
+            raise ValueError("Saved checkpoint must be a file inside MODEL_SAVE_PATH")
+        digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+        manifest = {
+            "checkpoint_id": "ckpt-" + hashlib.sha256(
+                f"{session.session_id}:{session.run_id}:{digest}".encode("utf-8")
+            ).hexdigest()[:24],
+            "checkpoint_path": checkpoint.name,
+            "execution_start": getattr(session, "execution_start", None),
+            "execution_identity": learner_identity(self.algorithm_manager.get_model(session_id)),
+            "checkpoint_sha256": digest,
+            "session_id": session.session_id,
+            "run_id": session.run_id,
+            "source_run_id": session.session_id,
+            "environment_id": session.environment_id,
+            "algorithm_name": session.algorithm_name,
+            "hyperparameters": session.hyperparameters,
+            "total_timesteps": session.total_timesteps,
+            "max_episodes": session.max_episodes,
+            "reward_policy_id": session.reward_policy_id,
+            "success_threshold": session.success_threshold,
+        }
+        manifest_path = checkpoint.with_name(checkpoint.name + ".manifest.json")
+        manifest_path.write_text(json.dumps(manifest, sort_keys=True), encoding="utf-8")
+        return manifest
+
+    def get_checkpoint_manifest(self, checkpoint_id: str) -> Optional[Dict[str, Any]]:
+        """Return a manifest only while its checkpoint remains under the model root and unchanged."""
+        model_root = Path(MODEL_SAVE_PATH).resolve()
+        if not model_root.is_dir() or not checkpoint_id:
+            return None
+        for manifest_path in model_root.glob("*.manifest.json"):
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if manifest.get("checkpoint_id") != checkpoint_id:
+                    continue
+                checkpoint_name = manifest.get("checkpoint_path")
+                if not checkpoint_name or Path(checkpoint_name).name != checkpoint_name:
+                    return None
+                checkpoint = (model_root / checkpoint_name).resolve()
+                if not checkpoint.is_relative_to(model_root) or not checkpoint.is_file():
+                    return None
+                digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+                if digest != manifest.get("checkpoint_sha256"):
+                    return None
+                return manifest
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                continue
+        return None
+
+    def get_checkpoint_manifest_for_path(self, session_id: str, filepath: str) -> Optional[Dict[str, Any]]:
+        """Resolve the trusted manifest for a path just returned by save_model."""
+        checkpoint = Path(filepath).resolve()
+        if not checkpoint.is_file() and Path(str(checkpoint) + ".zip").is_file():
+            checkpoint = Path(str(checkpoint) + ".zip")
+        manifest_path = checkpoint.with_name(checkpoint.name + ".manifest.json")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return None
+        if manifest.get("session_id") != session_id or manifest.get("checkpoint_path") != checkpoint.name:
+            return None
+        return self.get_checkpoint_manifest(manifest.get("checkpoint_id"))
     
     def save_model_package(self, session_id: str, model_name: str) -> str:
         """Save complete model package as ZIP file."""
@@ -1212,6 +1389,7 @@ class RLManager:
                       episodes: int = 10, fps: float = 20.0, 
                       episode_selection: Union[str, int] = 'latest') -> bool:
         """Run a demo of the trained agent with episode selection."""
+        self.restore_run(session_id)
         if session_id not in self.active_sessions:
             raise ValueError(f"Session {session_id} not found")
         
@@ -1289,7 +1467,11 @@ class RLManager:
             # Add callback to clean up when demo completes naturally
             def demo_completion_callback(fut):
                 try:
-                    fut.result()  # Get result to catch any exceptions
+                    result = fut.result()
+                    artifacts = RunArtifacts().latest(session_id)
+                    if artifacts:
+                        saved = RunArtifacts().record_video(session_id, artifacts["run_id"], result.get("video_path"))
+                        self._send_websocket_message(session_id, "run_artifacts_ready", {"session_id": session_id, "artifacts": saved})
                     logger.info(f"Demo thread completed for session {session_id}")
                     # Clean up demo tracking when thread finishes
                     if session_id in self.active_demos:
@@ -1407,9 +1589,14 @@ class RLManager:
         
         # Stop all training sessions
         for session_id in list(self.active_sessions.keys()):
-            if self.active_sessions[session_id].state in [TrainingState.TRAINING, TrainingState.INITIALIZING]:
+            if self.active_sessions[session_id].state in [TrainingState.TRAINING, TrainingState.INITIALIZING, TrainingState.PAUSED]:
                 self.stop_training(session_id)
         
+        # Unblock paused demos before joining worker threads.
+        for event in self.active_demos.values():
+            event.set()
+        for event in self.demo_pause_events.values():
+            event.clear()
         # Shutdown executor
         self.executor.shutdown(wait=True)
         

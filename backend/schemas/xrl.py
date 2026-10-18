@@ -25,7 +25,8 @@ class ExplanationData(BaseModel):
     algorithm: str
     chosen_action: int
     chosen_action_name: str
-    confidence_score: float = Field(ge=0.0, le=1.0)
+    confidence_score: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    confidence_semantics: str = "synthetic_demo"
     top_3_actions: List[ActionRanking]
     reasoning: str
     all_values: List[float]
@@ -44,6 +45,7 @@ class ObservationData(BaseModel):
 
 
 class TimelineStep(BaseModel):
+    evidence_source: str = "synthetic_demo"
     step: int
     observation: ObservationData
     action: int
@@ -52,6 +54,7 @@ class TimelineStep(BaseModel):
 
 
 class EpisodeData(BaseModel):
+    evidence_source: str = "synthetic_demo"
     episode_id: int
     total_steps: int
     total_reward: float
@@ -59,6 +62,7 @@ class EpisodeData(BaseModel):
 
 
 class EpisodeSummary(BaseModel):
+    evidence_source: str = "synthetic_demo"
     episode_id: int
     total_steps: int
     total_reward: float
@@ -74,7 +78,8 @@ class WhatIfRequest(BaseModel):
 class WhatIfResponse(BaseModel):
     chosen_action: int
     chosen_action_name: str
-    confidence_score: float
+    confidence_score: Optional[float] = None
+    confidence_semantics: str = "unavailable"
     top_3_actions: List[ActionRanking]
     decision_shifted: bool
     shift_explanation: str

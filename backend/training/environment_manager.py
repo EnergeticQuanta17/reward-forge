@@ -130,16 +130,8 @@ class EnvironmentWrapper:
                 os.environ['SDL_VIDEODRIVER'] = 'dummy'
                 os.environ['SDL_AUDIODRIVER'] = 'dummy'
 
-                # Pre-initialize pygame in headless mode if available
-                try:
-                    import pygame
-                    if not pygame.get_init():
-                        pygame.init()
-                        logger.info("Pre-initialized pygame in headless mode")
-                except ImportError:
-                    pass  # pygame not available, that's fine
-                except Exception as pygame_error:
-                    logger.debug(f"Could not pre-initialize pygame: {pygame_error}")
+                # Gym creates its renderer lazily. Eager pygame.init() on a training
+                # worker initializes SDL on the wrong macOS thread and traps at exit.
 
                 # Create environment with rgb_array render mode
                 render_kwargs = self.kwargs.copy()

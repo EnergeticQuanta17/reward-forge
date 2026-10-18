@@ -12,6 +12,7 @@ from core.config import (
     ALLOWED_ORIGIN_REGEX,
     MAX_CONCURRENT_SESSIONS,
     VIDEO_SAVE_PATH,
+    EVALUATION_SAVE_PATH,
     REDIS_HOST,
     REDIS_PORT,
     REDIS_DB,
@@ -23,6 +24,8 @@ from jobs.queue_manager import JobQueueManager
 from app import state
 from app.websocket.connection_manager import ConnectionManager
 from database.session_store import get_session_store
+from database.policy_store import get_policy_store
+from database.lineage_store import get_lineage_store
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +54,8 @@ def create_app() -> FastAPI:
     logger.info(f"VIDEO SAVE_PATH: {VIDEO_SAVE_PATH}")
     os.makedirs(VIDEO_SAVE_PATH, exist_ok=True)
     os.makedirs("./metrics", exist_ok=True)
+    os.makedirs(EVALUATION_SAVE_PATH, exist_ok=True)
+    app.mount("/evaluations", StaticFiles(directory=EVALUATION_SAVE_PATH), name="evaluations")
     app.mount("/videos", StaticFiles(directory=VIDEO_SAVE_PATH), name="videos")
     app.mount("/metrics", StaticFiles(directory="./metrics"), name="metrics")
 
@@ -58,6 +63,8 @@ def create_app() -> FastAPI:
     state.manager = ConnectionManager()
     state.rl_manager = RLManager(max_concurrent_sessions=MAX_CONCURRENT_SESSIONS)
     state.session_store = get_session_store()
+    state.policy_store = get_policy_store()
+    state.lineage_store = get_lineage_store()
     logger.info("SQLite session store initialized for Past Experiments feature")
     state.explainable_ai_handler = ExplainableAIHandler(state.rl_manager)
     state.redis_conn = Redis(host=REDIS_HOST, port=REDIS_PORT, db=REDIS_DB, password=REDIS_PASSWORD, decode_responses=False)
@@ -74,7 +81,7 @@ def create_app() -> FastAPI:
     app.websocket("/ws")(websocket_endpoint)
 
     # --- REST routers ---
-    from app.api import health, sessions, environments, algorithms, models, xrl, jobs
+    from app.api import health, sessions, environments, algorithms, models, xrl, jobs, policies, lineage, studies
     for router in [
         health.router,
         sessions.router,
@@ -83,6 +90,9 @@ def create_app() -> FastAPI:
         models.router,
         xrl.router,
         jobs.router,
+        policies.router,
+        lineage.router,
+        studies.router,
     ]:
         app.include_router(router)
 

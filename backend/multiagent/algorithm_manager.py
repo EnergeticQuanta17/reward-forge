@@ -20,6 +20,9 @@ from typing import Any, Callable, Dict, List, Optional, Union
 
 import gymnasium as gym
 import numpy as np
+import torch
+from stable_baselines3.common.logger import configure
+from stable_baselines3.common.buffers import RolloutBuffer
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
 
@@ -136,8 +139,7 @@ class IndependentPPOTrainer:
             obs_space = self.env.observation_spaces[agent_id]
             action_space = self.env.action_spaces[agent_id]
 
-            # Create a dummy Gym environment for this agent
-            # (SB3 requires Gym environments, not just spaces)
+            # SB3 uses this adapter only to construct the policy and buffer.
             agent_env = self._create_agent_env(agent_id, obs_space, action_space)
 
             # Create PPO policy
@@ -151,9 +153,12 @@ class IndependentPPOTrainer:
                 gamma=self.hyperparameters.get('gamma', 0.99),
                 gae_lambda=self.hyperparameters.get('gae_lambda', 0.95),
                 clip_range=self.hyperparameters.get('clip_range', 0.2),
+                seed=self.hyperparameters.get('seed'),
+                device=self.hyperparameters.get('device', 'cpu'),
                 verbose=0
             )
 
+            policy.set_logger(configure(folder=None, format_strings=[]))
             self.policies[agent_id] = policy
 
             # Create callback
@@ -167,28 +172,22 @@ class IndependentPPOTrainer:
             logger.info(f"Created PPO policy for agent {agent_id}")
 
     def _create_agent_env(self, agent_id: str, obs_space, action_space):
-        """Create a dummy Gym environment for a single agent."""
+        """Space-only adapter. Rollouts always come from the joint environment."""
+        if not isinstance(obs_space, gym.spaces.Box):
+            raise NotImplementedError('IPPO currently requires Box observations')
 
-        class AgentEnv(gym.Env):
-            """Dummy environment for single agent (for SB3 compatibility)."""
-
-            def __init__(self, obs_space, action_space):
-                super().__init__()
+        class AgentSpaces(gym.Env):
+            def __init__(self):
                 self.observation_space = obs_space
                 self.action_space = action_space
 
-            def reset(self, seed=None, options=None):
-                return self.observation_space.sample(), {}
+            def reset(self, **kwargs):
+                raise RuntimeError('Use the joint environment for IPPO rollouts')
 
             def step(self, action):
-                obs = self.observation_space.sample()
-                reward = 0.0
-                done = False
-                truncated = False
-                info = {}
-                return obs, reward, done, truncated, info
+                raise RuntimeError('Use the joint environment for IPPO rollouts')
 
-        return AgentEnv(obs_space, action_space)
+        return AgentSpaces()
 
     def train(
         self,
@@ -204,8 +203,15 @@ class IndependentPPOTrainer:
         """
         logger.info(f"Starting IPPO training for {total_timesteps} timesteps")
 
-        # Training loop
-        obs_dict, info_dict = self.env.reset()
+        if not isinstance(total_timesteps, int) or total_timesteps < 2:
+            raise ValueError('IPPO requires at least two joint timesteps')
+        # Keep final rollouts at least two samples for advantage normalization.
+        rollout_size = min(self.hyperparameters.get('n_steps', 2048), total_timesteps)
+        if total_timesteps - rollout_size == 1:
+            rollout_size += 1
+        episode_starts = {agent: True for agent in self.env.agent_ids}
+        self._reset_rollout_buffers(rollout_size)
+        obs_dict, info_dict = self.env.reset(seed=self.hyperparameters.get('seed'))
         episode = 0
         timestep = 0
 
@@ -213,15 +219,44 @@ class IndependentPPOTrainer:
         episode_lengths = {agent_id: 0 for agent_id in self.env.agent_ids}
 
         while timestep < total_timesteps:
-            # Get actions from each agent's policy
-            actions = {}
-            for agent_id in self.env.agent_ids:
-                obs = obs_dict[agent_id]
-                action, _ = self.policies[agent_id].predict(obs, deterministic=False)
+            # Sample actions, values and their log probabilities before stepping.
+            actions, samples = {}, {}
+            for agent_id, model in self.policies.items():
+                model.policy.set_training_mode(False)
+                tensor = model.policy.obs_to_tensor(obs_dict[agent_id])[0]
+                with torch.no_grad():
+                    sampled, values, log_probs = model.policy(tensor)
+                raw_action = sampled.cpu().numpy()
+                action = raw_action[0]
+                if isinstance(model.action_space, gym.spaces.Box):
+                    action = np.clip(action, model.action_space.low, model.action_space.high)
                 actions[agent_id] = action
+                samples[agent_id] = (raw_action, values, log_probs)
 
-            # Step environment
             next_obs_dict, rewards_dict, dones_dict, truncated_dict, infos_dict = self.env.step(actions)
+            ended = {agent: bool(dones_dict[agent] or truncated_dict[agent]) for agent in self.env.agent_ids}
+            if any(ended.values()) and not all(ended.values()):
+                raise NotImplementedError('IPPO currently requires synchronized agent episode endings')
+            for agent_id, model in self.policies.items():
+                action, values, log_probs = samples[agent_id]
+                reward = float(rewards_dict[agent_id])
+                # Time limits bootstrap the terminal value; true termination does not.
+                if truncated_dict[agent_id] and not dones_dict[agent_id]:
+                    terminal_obs = next_obs_dict.get(agent_id)
+                    if terminal_obs is None:
+                        terminal_obs = infos_dict[agent_id].get('terminal_observation')
+                    if terminal_obs is None:
+                        raise ValueError('Truncated IPPO transitions require terminal observations')
+                    with torch.no_grad():
+                        terminal_value = model.policy.predict_values(model.policy.obs_to_tensor(terminal_obs)[0])
+                    reward += model.gamma * float(terminal_value.item())
+                model.rollout_buffer.add(
+                    np.asarray(obs_dict[agent_id]).reshape((1, *model.observation_space.shape)),
+                    action.reshape((1, -1)), np.array([reward]),
+                    np.array([episode_starts[agent_id]]), values, log_probs,
+                )
+                model.num_timesteps += 1
+                episode_starts[agent_id] = ended[agent_id]
 
             # Update per-agent metrics
             for agent_id in self.env.agent_ids:
@@ -229,7 +264,7 @@ class IndependentPPOTrainer:
                 episode_lengths[agent_id] += 1
 
             # Check if episode ended (all agents done)
-            all_done = all(dones_dict.values()) or all(truncated_dict.values())
+            all_done = all(ended.values())
 
             if all_done:
                 episode += 1
@@ -282,20 +317,33 @@ class IndependentPPOTrainer:
 
             timestep += 1
 
-            # Train each agent's policy periodically
-            if timestep % self.hyperparameters.get('train_freq', 2048) == 0:
-                self._train_policies()
+            if next(iter(self.policies.values())).rollout_buffer.full:
+                self._train_policies(obs_dict, episode_starts, timestep / total_timesteps)
+                remaining = total_timesteps - timestep
+                if remaining:
+                    size = min(self.hyperparameters.get('n_steps', 2048), remaining)
+                    # Include a would-be single tail transition in the preceding rollout.
+                    if remaining - size == 1:
+                        size += 1
+                    self._reset_rollout_buffers(size)
 
         logger.info(f"IPPO training completed. {episode} episodes, {timestep} timesteps")
 
-    def _train_policies(self):
-        """Train each agent's policy on collected experience."""
-        # Note: This is a simplified version
-        # In practice, we'd collect experience from actual environment interactions
-        # and train policies using that data
-        for agent_id, policy in self.policies.items():
-            # SB3's PPO.learn() handles this internally during training
-            pass
+    def _reset_rollout_buffers(self, size):
+        for model in self.policies.values():
+            model.rollout_buffer = RolloutBuffer(
+                size, model.observation_space, model.action_space, model.device,
+                gamma=model.gamma, gae_lambda=model.gae_lambda, n_envs=1,
+            )
+
+    def _train_policies(self, observations, episode_starts, progress):
+        """Compute GAE on actual joint transitions and update each PPO policy."""
+        for agent_id, model in self.policies.items():
+            with torch.no_grad():
+                values = model.policy.predict_values(model.policy.obs_to_tensor(observations[agent_id])[0])
+            model.rollout_buffer.compute_returns_and_advantage(values, np.array([episode_starts[agent_id]]))
+            model._current_progress_remaining = max(0., 1. - progress)
+            model.train()
 
     def predict(self, observations: Dict[str, Any], deterministic: bool = True) -> Dict[str, Any]:
         """
@@ -327,7 +375,10 @@ class IndependentPPOTrainer:
         """Load all agent policies."""
         for agent_id in self.env.agent_ids:
             agent_path = f"{path}_{agent_id}"
-            self.policies[agent_id] = PPO.load(agent_path)
+            policy = PPO.load(agent_path, env=self.policies[agent_id].get_env(),
+                              device=self.hyperparameters.get('device', 'cpu'))
+            policy.set_logger(configure(folder=None, format_strings=[]))
+            self.policies[agent_id] = policy
             logger.info(f"Loaded policy for {agent_id} from {agent_path}")
 
 

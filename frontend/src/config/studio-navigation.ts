@@ -1,18 +1,18 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
-  Archive,
   Beaker,
-  Blocks,
-  Bot,
   BrainCircuit,
-  ChartNoAxesCombined,
-  CircleGauge,
+  Boxes,
+  FileChartColumn,
   FlaskConical,
+  FolderKanban,
   Gamepad2,
   GitCompareArrows,
   ListOrdered,
+  Network,
   Puzzle,
+  PackageCheck,
   SearchCode,
   SlidersHorizontal,
   Sparkles,
@@ -27,52 +27,68 @@ export type NavigationItem = {
 };
 
 export type NavigationGroup = {
-  label: "Overview" | "Build" | "Run" | "Analyze" | "Compete";
+  label: "Workspace" | "Operations" | "Resources" | "Compute" | "Test";
   items: NavigationItem[];
 };
 
 export const studioNavigation: NavigationGroup[] = [
   {
-    label: "Overview",
+    label: "Workspace",
     items: [
       {
-        label: "Research home",
-        description: "System readiness and recent work",
+        label: "Policy Library",
+        description: "Find and reuse evaluated policies",
+        to: "/policies",
+        icon: PackageCheck,
+      },
+      {
+        label: "Projects",
+        description: "Organize related hypotheses",
         to: "/overview",
-        icon: CircleGauge,
+        icon: FolderKanban,
         end: true,
+      },
+      {
+        label: "Experiments",
+        description: "Define a hypothesis and plan seeds",
+        to: "/experiments",
+        icon: FlaskConical,
+      },
+      {
+        label: "Lineage",
+        description: "Branch experiments and run ablations",
+        to: "/experiments/lineage",
+        icon: Network,
       },
     ],
   },
   {
-    label: "Build",
+    label: "Operations",
     items: [
-      { label: "Environments", description: "Choose the world", to: "/environments", icon: Gamepad2 },
-      { label: "Algorithms", description: "Choose the learner", to: "/algorithms", icon: BrainCircuit },
-      { label: "Reward design", description: "Shape the objective", to: "/reward-policy", icon: Sparkles },
-      { label: "Customize env", description: "Bring local environments", to: "/environment-customization", icon: SlidersHorizontal },
-      { label: "Custom algorithm", description: "Import an implementation", to: "/custom-algorithm-upload", icon: Puzzle },
+      { label: "Training Studio", description: "Control one live learner in detail", to: "/dashboard", icon: Activity },
+      { label: "Runs", description: "Monitor execution, queues, and incidents", to: "/experiment-queue", icon: ListOrdered },
+      { label: "Compare", description: "Test variants across seeds and gates", to: "/past-experiments", icon: GitCompareArrows },
     ],
   },
   {
-    label: "Run",
+    label: "Resources",
     items: [
-      { label: "Training Studio", description: "Train and monitor agents", to: "/dashboard", icon: Bot },
-      { label: "Experiment queue", description: "Schedule research runs", to: "/experiment-queue", icon: ListOrdered },
-      { label: "Hyperparameter search", description: "Search the parameter space", to: "/hyperparameter-optimization", icon: FlaskConical },
+      { label: "Environments", description: "Select or customize the task world", to: "/environments", icon: Gamepad2 },
+      { label: "Algorithms", description: "Select or import a learning method", to: "/algorithms", icon: BrainCircuit },
+      { label: "Reward library", description: "Version the behavior objective", to: "/reward-policy", icon: Sparkles },
+      { label: "Explainability", description: "Inspect decisions and pivotal steps", to: "/explainable-rl", icon: SearchCode },
     ],
   },
   {
-    label: "Analyze",
+    label: "Compute",
     items: [
-      { label: "Past experiments", description: "Review and reproduce runs", to: "/past-experiments", icon: Archive },
-      { label: "Explainability", description: "Inspect agent decisions", to: "/explainable-rl", icon: SearchCode },
+      { label: "Custom algorithm", description: "Import a local implementation", to: "/custom-algorithm-upload", icon: Puzzle },
     ],
   },
   {
-    label: "Compete",
+    label: "Test",
     items: [
-      { label: "Playground", description: "Compare agents in arenas", to: "/playground", icon: Beaker },
+      { label: "Playground", description: "Stress-test policies in controlled arenas", to: "/playground", icon: Beaker },
     ],
   },
 ];
@@ -80,12 +96,13 @@ export const studioNavigation: NavigationGroup[] = [
 export function findNavigationItem(pathname: string): NavigationItem | undefined {
   return studioNavigation
     .flatMap((group) => group.items)
-    .find((item) => item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`));
+    .filter((item) => item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`))
+    .sort((left, right) => right.to.length - left.to.length)[0];
 }
 
 export const studioUtilityLinks = [
   { label: "Live run", to: "/dashboard", icon: Activity },
   { label: "Compare", to: "/past-experiments", icon: GitCompareArrows },
-  { label: "Metrics", to: "/dashboard", icon: ChartNoAxesCombined },
-  { label: "Components", to: "/algorithms", icon: Blocks },
+  { label: "Evidence", to: "/explainable-rl", icon: FileChartColumn },
+  { label: "Resources", to: "/algorithms", icon: Boxes },
 ] as const;

@@ -37,8 +37,9 @@ async def handle_initialize_session(connection_id: str, data: Dict[str, Any]):
         handle_received_session_id(session_id)
         state.manager.associate_session(session_id, connection_id)
 
-        session_exists = state.rl_manager.session_exists(session_id)
-        session_status = state.rl_manager.get_session_status(session_id) if session_exists else "inactive"
+        summary = state.rl_manager.get_session_summary(session_id)
+        session_exists = summary is not None
+        session_status = summary.get("state", "inactive") if summary else "inactive"
 
         logger.info(f"Session initialization: {session_id}, exists: {session_exists}, status: {session_status}")
 
@@ -122,6 +123,16 @@ async def handle_start_training(connection_id: str, data: Dict[str, Any]):
     environment_id = data.get("environment") or data.get("environment_id")
     algorithm_name = data.get("algorithm") or data.get("algorithm_name")
     hyperparameters = data.get("hyperparameters") or {}
+    auto_demo = data.get("auto_demo", True)
+
+    if not isinstance(auto_demo, bool):
+        error_response = create_error_message(
+            session_id=session_id or "unknown",
+            error_code="INVALID_AUTO_DEMO",
+            message="auto_demo must be a boolean",
+        )
+        await state.manager.send_message(connection_id, error_response)
+        return
     success_threshold = data.get("success_threshold")
 
     if success_threshold is not None:
@@ -214,7 +225,9 @@ async def handle_start_training(connection_id: str, data: Dict[str, Any]):
             logger.error(f"CRITICAL ERROR: Session {session_id} still doesn't exist after creation attempt")
             raise ValueError(f"Failed to create or find session {session_id}")
 
-        success = await state.rl_manager.start_training(session_id, websocket_handler, max_episodes=max_episodes)
+        success = await state.rl_manager.start_training(
+            session_id, websocket_handler, max_episodes=max_episodes, auto_demo=auto_demo
+        )
         logger.info(f"rl_manager.start_training returned {success} for session_id={session_id}")
 
         if success:

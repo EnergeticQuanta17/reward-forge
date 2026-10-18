@@ -8,6 +8,7 @@ from PIL import Image
 import logging
 from datetime import datetime
 import math
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -220,7 +221,8 @@ def create_demo_completed(session_id: str, run_id: str, total_episodes: int,
                          selected_episode: Union[str, int] = None,
                          training_comparison: Dict[str, Any] = None,
                          outcome: str = None,
-                         outcome_reason: str = None) -> str:
+                         outcome_reason: str = None,
+                         video_path: str = None) -> str:
     """Create demo completed message with enhanced statistics."""
     data = {
         "session_id": session_id,
@@ -228,7 +230,10 @@ def create_demo_completed(session_id: str, run_id: str, total_episodes: int,
         "total_episodes": total_episodes,
         "average_reward": average_reward,
         "best_reward": best_reward,
-        "total_reward": episode_rewards[-1] if episode_rewards else average_reward
+        "total_reward": episode_rewards[-1] if episode_rewards else average_reward,
+        # The client adds the configured /videos mount to this basename.
+        # Paths are intentionally not serialized to avoid duplicate mount segments.
+        "video_path": os.path.basename(video_path) if video_path else None,
     }
     
     if episode_rewards:
@@ -298,8 +303,9 @@ def create_enhanced_training_update(session_id: str, metrics: Dict[str, Any]) ->
         "cumulative_reward": metrics.get("cumulative_reward", 0.0),
         "moving_average_reward": metrics.get("moving_average_reward", 0.0),
         "episode_length": metrics.get("episode_length", 0),
-        "exploration_steps": metrics.get("exploration_steps", 0),
-        "exploitation_steps": metrics.get("exploitation_steps", 0),
+        "exploration_steps": metrics.get("exploration_steps"),
+        "action_selection_provenance": metrics.get("action_selection_provenance", "unobserved"),
+        "exploitation_steps": metrics.get("exploitation_steps"),
         
         # Episodes per second metrics
         "episodes_per_second_current": metrics.get("episodes_per_second_current", 0.0),
@@ -500,7 +506,19 @@ def validate_hyperparameters(algorithm: str, hyperparams: Dict[str, Any]) -> Dic
     
     # Validate and convert each parameter
     for param, value in normalized_hyperparams.items():
-        if param in defaults:
+        if param == 'seed':
+            # SB3 accepts a seed even though it is absent from algorithm presets.
+            if value is None:
+                validated[param] = None
+                continue
+            try:
+                seed = int(value)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError('seed must be an integer in [0, 2**32) or None') from exc
+            if isinstance(value, (bool, np.bool_)) or (not isinstance(value, str) and seed != value) or not 0 <= seed < 2**32:
+                raise ValueError('seed must be an integer in [0, 2**32) or None')
+            validated[param] = seed
+        elif param in defaults:
             default_value = defaults[param]
             
             # Type conversion based on default value type

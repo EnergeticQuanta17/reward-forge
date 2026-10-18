@@ -389,6 +389,13 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
 
     setState(prev => ({
       ...prev,
+      ...(historicalData.restoreSession ? {
+        sessionId: historicalData.restoreSession.session_id,
+        selectedEnvironment: historicalData.restoreSession.environment_id,
+        selectedAlgorithm: historicalData.restoreSession.algorithm_name,
+        isTraining: false,
+        isPaused: false,
+      } : {}),
       metrics: {
         ...initialMetrics,
         episodeRewards,
@@ -402,7 +409,7 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
       },
       demo: {
         ...prev.demo,
-        isDemoActive: true, // To enable the video player
+        isDemoActive: !historicalData.restoreSession, // Saved results do not imply a live demo.
         availableEpisodes: episodeData.map((d: any) => d.episode),
       },
       videoReplay: historicalData.videoReplay

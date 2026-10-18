@@ -141,12 +141,40 @@ test.describe("CartPole RL Studio & Explainability E2E Tests", () => {
     await page.keyboard.press("Escape");
 
     // Verify Training Workspace subpanels
-    await expect(page.getByRole("tab", { name: /Real-time Metrics/i })).toBeVisible();
-    await expect(page.getByRole("tab", { name: /Performance Charts/i })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /Recorded metrics/i })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /Episode reward chart/i })).toBeVisible();
 
-    // Verify Reset and Submit as Job buttons
+    // Secondary tools stay reachable after the primary training setup.
+    await page.locator("summary").filter({ hasText: "Tools and advanced settings" }).click();
     await expect(page.getByRole("button", { name: /Reset/i }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: /Submit as Job/i }).first()).toBeVisible();
+  });
+
+  test("Past Experiments links runs into lineage and offers a branch deep link", async ({ page }) => {
+    const session = {
+      session_id: "session_root",
+      name: "CartPole DQN baseline",
+      environment_id: "CartPole-v1",
+      algorithm_name: "DQN",
+      status: "completed",
+      created_at: "2026-09-28T09:00:00Z",
+      final_reward: 56.8,
+    };
+    await page.route("**/sessions", (route) => route.fulfill({ json: { sessions: [session] } }));
+    await page.route("**/sessions/session_root", (route) => route.fulfill({ json: session }));
+    await page.route("**/api/experiment-lineage", (route) => route.fulfill({ json: { nodes: [{
+      id: "lin_root", parent_id: null, root_id: "lin_root", relation: "root", legacy: false,
+      session_id: "session_root", name: session.name, hypothesis: "Baseline control.", environment_id: "CartPole-v1",
+      algorithm_id: "DQN", config_snapshot: {}, config_hash: "cfg_root", change_set: [], status: "completed",
+      evaluation: null, created_at: session.created_at, updated_at: session.created_at,
+    }], studies: [] } }));
+
+    await page.goto("/past-experiments");
+    await expect(page.getByRole("link", { name: "Open in lineage" })).toHaveAttribute("href", "/experiments/lineage?node=lin_root");
+
+    await page.goto("/past-experiments/session_root");
+    await expect(page.getByRole("link", { name: "Open lineage" })).toHaveAttribute("href", "/experiments/lineage?node=lin_root");
+    await expect(page.getByRole("link", { name: "Branch in lineage" })).toHaveAttribute("href", "/experiments/lineage?node=lin_root&action=branch");
   });
 
   test("Explainable RL page reconstructs CartPole decision trace, feature attributions, and What-If sandbox", async ({ page }) => {

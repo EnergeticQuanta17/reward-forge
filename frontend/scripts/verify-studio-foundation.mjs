@@ -44,7 +44,7 @@ async function verify() {
   assert.match(app, /StudioShell/, "research routes must use the studio shell");
   assert.match(shell, /<Outlet\s*\/>/, "studio shell must render nested routes");
 
-  for (const group of ["Overview", "Build", "Run", "Analyze", "Compete"]) {
+  for (const group of ["Workspace", "Operations", "Resources", "Compute", "Test"]) {
     assert.match(navigation, new RegExp(`label: ["']${group}["']`), `${group} navigation group is required`);
   }
 
@@ -71,13 +71,15 @@ async function verify() {
   assert.match(customization, /PageHeader/, "environment customization must use the shared page header");
   assert.match(customAlgorithm, /ValidationSummary/, "custom algorithm import must expose persistent validation");
   assert.match(dashboard, /PageHeader/, "training dashboard must use the shared page header");
-  assert.match(dashboard, /TrainingControlBar/, "training controls must use the shared control surface");
+  assert.match(dashboard, /RunSetup/, "training dashboard must expose the run setup surface");
+  assert.match(dashboard, /RunProgress/, "training dashboard must expose run progress");
+  assert.match(dashboard, /RunResults/, "training dashboard must expose run results");
   assert.match(dashboard, /TrainingWorkspace/, "training dashboard must use the shared workspace layout");
   assert.match(queue, /PageHeader/, "experiment queue must use the shared page header");
   assert.match(hpo, /PageHeader/, "hyperparameter search must use the shared page header");
   assert.match(history, /PageHeader/, "experiment history must use the shared page header");
   assert.match(explainability, /PageHeader/, "explainability must use the shared page header");
-  assert.match(explainability, /Analysis workspace/, "explainability must identify the analysis workspace");
+  assert.match(explainability, /Decision trace/, "explainability must identify the decision-trace workspace");
   assert.match(playground, /PageHeader/, "playground must use the shared page header");
   assert.match(sandbox, /PageHeader/, "playground sandbox must use the shared page header");
   assert.match(challenge, /PageHeader/, "challenge builder must use the shared page header");

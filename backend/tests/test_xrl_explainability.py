@@ -46,15 +46,8 @@ class TestXrlExplainability(unittest.TestCase):
             "algorithm": "DQN",
         }
         response = self.client.post("/xrl/what-if", json=req_payload)
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertIn("chosen_action", data)
-        self.assertIn("chosen_action_name", data)
-        self.assertIn("confidence_score", data)
-        self.assertIn("decision_shifted", data)
-        self.assertIn("shift_explanation", data)
-        self.assertIn("feature_attributions", data)
-        self.assertEqual(len(data["feature_attributions"]), 4)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("trained", response.json()["detail"])
 
     def test_xrl_what_if_mock_direct(self):
         req = WhatIfRequest(

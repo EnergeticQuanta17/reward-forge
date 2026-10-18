@@ -137,17 +137,6 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           console.error(`[WebSocket ${sessionIdRef.current}] Failed to send session initialization:`, error);
         }
         
-        // Show connection success toast only if we had previous connection issues
-        // or it's been more than 10 seconds since last toast
-        const timeSinceLastToast = Date.now() - lastToastTimeRef.current;
-        if (reconnectAttemptsRef.current > 0 || timeSinceLastToast > 10000) {
-          toast({
-            title: "Connected to RLPlayground Backend",
-            description: `Session: ${sessionIdRef.current}`,
-            variant: "default"
-          });
-          lastToastTimeRef.current = Date.now();
-        }
       };
 
       ws.onmessage = (event) => {
@@ -160,16 +149,10 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           const message: WebSocketMessage = JSON.parse(event.data);
           console.log(`[WebSocket ${sessionIdRef.current}] Parsed message:`, message);
           
-          // Handle session_initialized message specially
+          // Connection status is already shown in the shell; keep successful
+          // session setup silent so it does not cover the primary run action.
           if (message.type === 'session_initialized') {
             console.log(`[WebSocket ${sessionIdRef.current}] Session initialized:`, message.data);
-            if (message.data.success) {
-              toast({
-                title: "Session Initialized",
-                description: `Session ${message.data.session_id} ${message.data.session_exists ? 'restored' : 'created'}`,
-                variant: "default"
-              });
-            }
           }
           
           // Notify all registered callbacks

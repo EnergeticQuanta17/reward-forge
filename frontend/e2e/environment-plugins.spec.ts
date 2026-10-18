@@ -44,7 +44,7 @@ test.describe("Environment Plugin System ('Paste & Play') E2E Tests", () => {
     };
 
     // Intercept template and plugin APIs
-    await page.route(/.*:8000\/environments\/templates.*/, async (route) => {
+    await page.route(/.*\/backend\/environments\/templates.*/, async (route) => {
       await route.fulfill({
         status: 200,
         headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" },
@@ -52,7 +52,7 @@ test.describe("Environment Plugin System ('Paste & Play') E2E Tests", () => {
       });
     });
 
-    await page.route(/.*:8000\/environments\/plugin.*/, async (route) => {
+    await page.route(/.*\/backend\/environments\/plugin.*/, async (route) => {
       await route.fulfill({
         status: 200,
         headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" },
@@ -91,7 +91,7 @@ test.describe("Environment Plugin System ('Paste & Play') E2E Tests", () => {
   });
 
   test("Dashboard has one-click Paste Env modal trigger", async ({ page }) => {
-    await page.route(/.*:8000\/environments\/templates.*/, async (route) => {
+    await page.route(/.*\/backend\/environments\/templates.*/, async (route) => {
       await route.fulfill({
         status: 200,
         headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" },
@@ -101,7 +101,8 @@ test.describe("Environment Plugin System ('Paste & Play') E2E Tests", () => {
 
     await page.goto("/dashboard", { waitUntil: "domcontentloaded" });
 
-    // Verify Paste Env button is visible in header
+    // Paste Env stays available among secondary tools.
+    await page.locator("summary").filter({ hasText: "Tools and advanced settings" }).click();
     const pasteEnvBtn = page.getByRole("button", { name: /Paste Env/i }).first();
     await expect(pasteEnvBtn).toBeVisible();
     await pasteEnvBtn.click();

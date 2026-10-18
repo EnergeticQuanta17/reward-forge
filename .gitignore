@@ -17,6 +17,7 @@ backend/tensorboard/
 backend/videos/
 backend/metrics/
 backend/data/
+backend/database/policies.db
 
 # ===== Node / Frontend =====
 frontend/node_modules/
@@ -42,3 +43,19 @@ Thumbs.db
 # ===== Test / Artifacts =====
 output/
 .playwright-cli/
+.playwright-mcp/
+frontend/test-results/
+:memory:.ses
+*.ses
+__pycache__/
+**/__pycache__/
+
+# Durable local training artifacts
+backend/runs/
+
+# Recorded checkpoint evaluation transitions
+backend/evaluations/
+
+# SQLite databases
+backend/database/forge.db
+backend/database/lineage.db

@@ -2,7 +2,10 @@ import { expect, test } from "@playwright/test";
 
 const routes = [
   ["/", /RL research, finally in one place/i, false],
-  ["/overview", /Research home/i, false],
+  ["/overview", /^Projects$/i, false],
+  ["/experiments", /^Experiments$/i, false],
+  ["/research-workspace-preview", /CartPole target-network ablation/i, false],
+  ["/experiments/lineage", /Experiment Lineage/i, false],
   ["/dashboard", /Training Studio/i, false],
   ["/environments", /Choose an environment/i, false],
   ["/algorithms", /Choose a learning algorithm/i, false],
@@ -46,18 +49,37 @@ test("mobile navigation exposes the complete workspace", async ({ page }) => {
 
   await page.getByRole("button", { name: "Toggle Sidebar" }).first().click();
   await expect(page.getByRole("link", { name: "Environments" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Training Studio" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Experiments.*Define a hypothesis/i })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });
 
+test("collapsed desktop sidebar centers its logo and navigation icons", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/overview");
+  await page.getByRole("button", { name: "Toggle Sidebar" }).last().click();
+
+  const collapsed = page.locator('[data-state="collapsed"][data-collapsible="icon"]');
+  await expect(collapsed).toBeVisible();
+  await expect.poll(() => page.evaluate(() => {
+    const sidebar = document.querySelector<HTMLElement>('[data-sidebar="sidebar"]');
+    const icons = document.querySelectorAll<HTMLElement>('[data-sidebar="header"] a > span:first-child, [data-sidebar="menu-button"] svg');
+    if (!sidebar || icons.length === 0) return Infinity;
+    const rail = sidebar.getBoundingClientRect();
+    const center = rail.left + rail.width / 2;
+    return Math.max(...Array.from(icons, (icon) => {
+      const rect = icon.getBoundingClientRect();
+      return Math.abs(rect.left + rect.width / 2 - center);
+    }));
+  })).toBeLessThanOrEqual(1);
+});
+
 test("theme control supports dark mode and returns to light", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("rl-studio-theme", "light"));
   await page.goto("/overview");
 
-  await page.getByRole("button", { name: "Change color theme" }).click();
-  await page.getByRole("menuitem", { name: "Dark" }).click();
+  await page.getByRole("button", { name: "Switch to dark mode" }).click();
   await expect(page.locator("html")).toHaveClass(/dark/);
 
-  await page.getByRole("button", { name: "Change color theme" }).click();
-  await page.getByRole("menuitem", { name: "Light" }).click();
+  await page.getByRole("button", { name: "Switch to light mode" }).click();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
 });

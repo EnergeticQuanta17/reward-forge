@@ -66,4 +66,5 @@ echo "LAN URL:  http://${lan_ip}:${frontend_port}"
 echo "Press Ctrl-C to stop the frontend and backend. Redis remains managed by Homebrew."
 
 cd "$repo_root/frontend"
-VITE_PORT="$frontend_port" VITE_ALLOWED_HOSTS="$lan_ip" npm run dev -- --host 0.0.0.0
+RL_STUDIO_BACKEND_URL="${RL_STUDIO_BACKEND_URL:-http://127.0.0.1:${backend_port}}" \
+  VITE_PORT="$frontend_port" VITE_ALLOWED_HOSTS="$lan_ip" npm run dev -- --host 0.0.0.0

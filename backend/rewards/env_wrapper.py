@@ -11,6 +11,8 @@ import logging
 from typing import Dict, Any, List, Optional, Tuple
 from rewards.policy_manager import RewardPolicy, RewardRule
 
+from .expression import evaluate_expression
+
 logger = logging.getLogger(__name__)
 
 
@@ -71,7 +73,7 @@ class CustomRewardWrapper(gym.Wrapper):
         observation, original_reward, terminated, truncated, info = self.env.step(action)
 
         # Calculate custom reward
-        custom_reward = self._calculate_custom_reward(observation)
+        custom_reward = self._calculate_custom_reward(observation, action, original_reward)
 
         # Combine original and custom rewards
         total_reward = original_reward + custom_reward
@@ -93,7 +95,7 @@ class CustomRewardWrapper(gym.Wrapper):
 
         return observation, total_reward, terminated, truncated, info
 
-    def _calculate_custom_reward(self, observation: np.ndarray) -> float:
+    def _calculate_custom_reward(self, observation: np.ndarray, action=None, original_reward=0.0) -> float:
         """
         Calculate custom reward based on rules.
 
@@ -106,6 +108,21 @@ class CustomRewardWrapper(gym.Wrapper):
         custom_reward = 0.0
 
         for rule in self.reward_policy.rules:
+            if rule.condition == "Expression":
+                try:
+                    contribution = rule.reward * evaluate_expression(rule.expression, {
+                        "obs": np.asarray(observation).reshape(-1),
+                        "prev_obs": np.asarray(self.prev_observation if self.prev_observation is not None else observation).reshape(-1),
+                        "action": np.asarray(action if action is not None else 0).reshape(-1),
+                        "original_reward": float(original_reward),
+                    })
+                    if not np.isfinite(contribution):
+                        raise ValueError("Custom reward must be finite")
+                    custom_reward += contribution
+                    self.rule_activation_counts[rule.id] += int(contribution != 0)
+                except ValueError as exc:
+                    logger.warning("Custom reward '%s' skipped: %s", rule.name, exc)
+                continue
             if self._evaluate_rule(rule, observation):
                 custom_reward += rule.reward
                 self.rule_activation_counts[rule.id] += 1

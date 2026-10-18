@@ -4,7 +4,6 @@ from utils.xrl_mock import (
     list_episodes as xrl_list_episodes,
     generate_episode as xrl_generate_episode,
     generate_timeline_step as xrl_generate_timeline_step,
-    evaluate_what_if_mock,
 )
 from app import state
 
@@ -16,7 +15,7 @@ async def xrl_get_episodes(
     count: int = Query(default=5, ge=1, le=100),
     total_steps: int = Query(default=500, ge=1, le=5000)
 ):
-    """List episode summaries for Explainable RL page."""
+    """List synthetic demonstration episode summaries; these are not learner evidence."""
     try:
         return xrl_list_episodes(count=count, total_steps=total_steps)
     except Exception as e:
@@ -29,7 +28,7 @@ async def xrl_get_episode(
     total_steps: int = Query(default=500, ge=1, le=5000),
     include_explanations: bool = True
 ):
-    """Get a full episode including timeline steps, feature attributions, and explanations."""
+    """Get a synthetic demonstration episode; this endpoint does not replay a learner."""
     try:
         return xrl_generate_episode(episode_id=episode_id, total_steps=total_steps, include_explanations=include_explanations)
     except Exception as e:
@@ -42,7 +41,7 @@ async def xrl_get_episode_step(
     step: int = Path(..., ge=1, le=5000),
     include_explanation: bool = True
 ):
-    """Get a single timeline step for an episode."""
+    """Get a synthetic demonstration timeline step, not a measured learner transition."""
     try:
         if step < 1:
             raise HTTPException(status_code=400, detail="step must be >= 1")
@@ -61,7 +60,7 @@ async def xrl_evaluate_what_if(req: WhatIfRequest):
     """
     try:
         # Check if live session is available in state
-        if req.session_id and state.explainable_ai_handler and req.session_id in state.rl_manager.active_sessions:
+        if req.session_id and state.rl_manager and state.explainable_ai_handler and req.session_id in state.rl_manager.active_sessions:
             result = state.explainable_ai_handler.evaluate_counterfactual(
                 session_id=req.session_id,
                 observation_input=req.observation,
@@ -69,7 +68,10 @@ async def xrl_evaluate_what_if(req: WhatIfRequest):
             )
             return WhatIfResponse(**result)
 
-        # Fallback to mock counterfactual evaluation engine
-        return evaluate_what_if_mock(req)
+        raise HTTPException(status_code=409, detail="A live session with a trained model is required for counterfactual evaluation")
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Counterfactual evaluation failed: {str(e)}")
