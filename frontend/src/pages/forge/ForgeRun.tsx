@@ -81,10 +81,12 @@ export default function ForgeRun({
     isCompleted || isValidating ? "report" : "candidates"
   );
 
+  const candidates = forge.candidates || [];
+
   // Compute status summary counts
-  const runningCount = forge.candidates.filter((c) => c.status === "training").length;
-  const queuedCount = forge.candidates.filter((c) => c.status === "queued" || c.status === "draft").length;
-  const evaluatedCount = forge.candidates.filter((c) => c.status === "evaluated").length;
+  const runningCount = candidates.filter((c) => c.status === "training").length;
+  const queuedCount = candidates.filter((c) => c.status === "queued" || c.status === "draft").length;
+  const evaluatedCount = candidates.filter((c) => c.status === "evaluated").length;
 
   const handlePause = () => pauseMutation.mutate();
   const handleResume = () => resumeMutation.mutate();
@@ -209,7 +211,7 @@ export default function ForgeRun({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <TabsList className="bg-muted/80 p-1">
                 <TabsTrigger value="candidates" className="gap-1.5 text-xs">
-                  <LayoutGrid className="size-3.5" /> Candidates ({forge.candidates.length})
+                  <LayoutGrid className="size-3.5" /> Candidates ({candidates.length})
                 </TabsTrigger>
                 <TabsTrigger value="tree" className="gap-1.5 text-xs">
                   <Network className="size-3.5" /> Evolution Tree
@@ -229,7 +231,7 @@ export default function ForgeRun({
 
             <TabsContent value="candidates" className="space-y-4 mt-0">
               <CandidateGrid
-                candidates={forge.candidates}
+                candidates={candidates}
                 direction={forge.contract?.fitness?.direction ?? "maximize"}
                 onSelectCandidate={(c) => setSelectedCandidate(c)}
               />
@@ -237,7 +239,7 @@ export default function ForgeRun({
 
             <TabsContent value="tree" className="mt-0">
               <EvolutionTree
-                candidates={forge.candidates}
+                candidates={candidates}
                 direction={forge.contract?.fitness?.direction ?? "maximize"}
                 onSelectCandidate={(c) => setSelectedCandidate(c)}
               />

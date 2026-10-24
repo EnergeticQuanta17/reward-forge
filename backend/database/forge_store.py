@@ -269,7 +269,16 @@ class ForgeStore:
             conn = self._connect()
             try:
                 rows = conn.execute(
-                    "SELECT id, goal, environment_id, algorithm_id, preset, status, error, created_at, updated_at FROM forges ORDER BY created_at DESC"
+                    """
+                    SELECT f.id, f.goal, f.environment_id, f.algorithm_id, f.preset, f.status, f.error, f.created_at, f.updated_at,
+                           COUNT(c.id) as candidate_count,
+                           MAX(c.score) as best_score,
+                           COALESCE(MAX(c.generation), 0) as current_generation
+                    FROM forges f
+                    LEFT JOIN forge_candidates c ON f.id = c.forge_id
+                    GROUP BY f.id
+                    ORDER BY f.created_at DESC
+                    """
                 ).fetchall()
                 results = []
                 for r in rows:

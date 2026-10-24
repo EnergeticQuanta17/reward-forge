@@ -387,10 +387,18 @@ export default function ForgeHome() {
           />
         ) : (
           <div className="divide-y divide-border/60 rounded-xl border border-border bg-card">
-            {forges.map((f) => {
-              const bestScore = f.candidates
-                .filter((c) => c.score != null)
-                .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0]?.score;
+            {forges.map((f: any) => {
+              const candidates = f.candidates || [];
+              const bestScore = f.best_score ?? (
+                candidates.length > 0
+                  ? candidates
+                      .filter((c: any) => c.score != null)
+                      .sort((a: any, b: any) => (b.score ?? 0) - (a.score ?? 0))[0]?.score
+                  : null
+              );
+              const candidateCount = f.candidate_count ?? candidates.length;
+              const curGen = f.current_generation ?? 0;
+              const totalGen = f.total_generations ?? 3;
 
               return (
                 <Link
@@ -409,17 +417,17 @@ export default function ForgeHome() {
                       <span>{f.preset}</span>
                       <span>·</span>
                       <span>
-                        Gen {f.current_generation} / {f.total_generations}
+                        Gen {curGen} / {totalGen}
                       </span>
                       <span>·</span>
-                      <span>{f.candidates.length} candidates</span>
+                      <span>{candidateCount} candidates</span>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-6 shrink-0">
                     <div className="text-right">
                       <span className="block font-mono text-sm font-semibold">
-                        {bestScore != null ? bestScore.toFixed(2) : "—"}
+                        {bestScore != null ? Number(bestScore).toFixed(2) : "—"}
                       </span>
                       <span className="block text-[0.65rem] text-muted-foreground uppercase">
                         Best Fitness
