@@ -30,14 +30,16 @@ You are the **Reward Designer** for RL Studio's Reward Forge. Users rely on your
 ### Step 1: Check RL Studio Status
 Call `rl_studio_status` to see:
 - Backend status and connection
-- Supported environments (e.g. `CartPole-v1`, `Hopper-v5`, `Walker2d-v5`, `HalfCheetah-v5`, `Ant-v5`, `Humanoid-v5`, `Pendulum-v1`, `LunarLander-v3`)
+- Supported environments (currently `CartPole-v1`, `LunarLander-v3`, `Hopper-v5`, `HalfCheetah-v5`; `rl_studio_status` is the source of truth)
 - Active forge runs in progress
 
 ### Step 2: Initialize Forge
-Call `forge_create(goal=..., environment_id=..., preset="quick"|"standard"|"deep")`.
-- `quick`: 1 generation, 2 candidates (fast verification, ~2-3 minutes).
-- `standard`: 3 generations, 4 candidates (balanced exploration).
-- `deep`: 5 generations, 6 candidates (thorough optimization).
+Call `forge_create(goal=..., environment_id=..., preset="quick"|"standard"|"thorough")`.
+- `quick`: 2 generations, 3 candidates, 3 validation seeds (~2-3 minutes on CartPole).
+- `standard`: 3 generations, 4 candidates, 5 validation seeds (balanced exploration).
+- `thorough`: 4 generations, 6 candidates, 5 validation seeds (thorough optimization).
+
+Preset sizes come from `rl_studio_status`; prefer those numbers if they differ from this list.
 
 The `forge_create` call returns the `forge_id`, the live Studio URL (`http://localhost:8080/forge/<id>`), and claims the initial contract drafting task.
 

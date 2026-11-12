@@ -16,7 +16,8 @@ RL_STUDIO_URL = os.getenv("RL_STUDIO_URL", "http://localhost:8000").rstrip("/")
 RL_STUDIO_STUDIO_URL = os.getenv("RL_STUDIO_STUDIO_URL", "http://localhost:8080").rstrip("/")
 RL_STUDIO_AGENT_TOKEN = os.getenv("RL_STUDIO_AGENT_TOKEN", "")
 
-_client_info = {"name": "claude-code", "version": "2.0.0"}
+# Real values come from the MCP `initialize` clientInfo, captured on the first tool call.
+_client_info = {"name": "unknown-mcp-client", "version": ""}
 _client_factory = None
 
 
@@ -33,20 +34,25 @@ def _get_http_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(base_url=RL_STUDIO_URL, headers=_get_headers(), timeout=60.0)
 
 
+def _client_label() -> str:
+    return f"{_client_info['name']} {_client_info['version']}".strip()
+
+
+async def _send_heartbeat() -> None:
+    try:
+        async with httpx.AsyncClient(base_url=RL_STUDIO_URL, headers=_get_headers(), timeout=10.0) as client:
+            await client.post(
+                "/api/agent/heartbeat",
+                json={"client_name": _client_info["name"], "client_version": _client_info["version"]},
+            )
+    except Exception as e:
+        logger.debug("Heartbeat ping failed: %s", e)
+
+
 async def _heartbeat_loop():
     """Periodic heartbeat to keep backend agent capability indicator green."""
     while True:
-        try:
-            async with httpx.AsyncClient(base_url=RL_STUDIO_URL, headers=_get_headers(), timeout=10.0) as client:
-                await client.post(
-                    "/api/agent/heartbeat",
-                    json={
-                        "client_name": _client_info.get("name", "claude-code"),
-                        "client_version": _client_info.get("version", "2.0.0"),
-                    },
-                )
-        except Exception as e:
-            logger.debug("Heartbeat ping failed: %s", e)
+        await _send_heartbeat()
         await asyncio.sleep(20.0)
 
 
@@ -77,8 +83,16 @@ def _record_client_info(ctx: Optional[Context]) -> None:
             params = getattr(session, "client_params", None)
             if params and getattr(params, "clientInfo", None):
                 info = params.clientInfo
-                _client_info["name"] = getattr(info, "name", "claude-code") or "claude-code"
-                _client_info["version"] = getattr(info, "version", "2.0.0") or "2.0.0"
+                name = getattr(info, "name", None) or "unknown-mcp-client"
+                version = getattr(info, "version", None) or ""
+                if (name, version) != (_client_info["name"], _client_info["version"]):
+                    _client_info["name"] = name
+                    _client_info["version"] = version
+                    # Push the real identity right away instead of waiting for the next periodic ping.
+                    try:
+                        asyncio.get_running_loop().create_task(_send_heartbeat())
+                    except RuntimeError:
+                        pass
 
 
 # ---------------------------------------------------------------------------
@@ -160,7 +174,7 @@ async def forge_create(
                 if tasks:
                     claim_res = await client.post(
                         f"/api/agent/tasks/{tasks[0]['id']}/claim",
-                        json={"claimed_by": f"{_client_info['name']} {_client_info['version']}"},
+                        json={"claimed_by": _client_label()},
                     )
                     if claim_res.status_code == 200:
                         claimed_task = claim_res.json()
@@ -215,7 +229,7 @@ async def forge_next_task(forge_id: str, ctx: Context = None) -> list:
 
         claim_res = await client.post(
             f"/api/agent/tasks/{task_id}/claim",
-            json={"claimed_by": f"{_client_info['name']} {_client_info['version']}"},
+            json={"claimed_by": _client_label()},
         )
         if claim_res.status_code != 200:
             return [f"Failed to claim task `{task_id}`: HTTP {claim_res.status_code} - {claim_res.text}"]
@@ -261,7 +275,7 @@ async def forge_submit(
     On 422 errors, relays itemized error messages so you can fix and resubmit without losing the claim.
     """
     _record_client_info(ctx)
-    payload: Dict[str, Any] = {"result": result}
+    payload: Dict[str, Any] = {"result": result, "claimed_by": _client_label()}
     if model:
         payload["model"] = model
 
@@ -402,7 +416,7 @@ async def forge_candidate(forge_id: str, candidate_id: str, ctx: Context = None)
 
     diag = cand.get("diagnostics") or {}
     flags = cand.get("flags") or []
-    flags_fmt = "\n".join(f"- **{f.get('code')}** ({f.get('severity')}): {f.get('explanation')}" for f in flags) if flags else "None detected."
+    flags_fmt = "\n".join(f"- **{f.get('code')}** ({f.get('severity')}): {f.get('evidence')}" for f in flags) if flags else "None detected."
 
     text = (
         f"## Candidate: {cand.get('label')} (`{cand.get('id')}`)\n"
@@ -410,9 +424,9 @@ async def forge_candidate(forge_id: str, candidate_id: str, ctx: Context = None)
         f"**Status:** {cand.get('status')} | **Score:** {cand.get('score')}\n\n"
         f"### Reward Terms\n{terms_fmt}\n\n"
         f"### Diagnostics\n"
-        f"- Mean Fitness: {diag.get('fitness_mean', 0.0):.2f}\n"
-        f"- Mean Environment Return: {diag.get('env_return_mean', 0.0):.2f}\n"
-        f"- Episode Length: {diag.get('episode_length_mean', 0.0):.1f}\n\n"
+        f"- Mean Fitness: {(diag.get('fitness_mean') or 0.0):.2f}\n"
+        f"- Mean Environment Return: {(diag.get('env_return_mean') or 0.0):.2f}\n"
+        f"- Episode Length: {(diag.get('episode_length_mean') or 0.0):.1f}\n\n"
         f"### Reward Hacking Flags\n{flags_fmt}"
     )
 

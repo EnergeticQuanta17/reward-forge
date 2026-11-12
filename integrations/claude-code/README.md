@@ -4,14 +4,18 @@ Drive [RL Studio](https://github.com/your-repo/rl-studio)'s **Reward Forge** aut
 
 ## Installation Options
 
-### Option A: Install as Claude Code Plugin (Recommended)
+### Option A: Load the plugin from this repo checkout (Recommended)
 
-From within your repository or Claude Code session:
+Run Claude Code with the plugin directory pointing into this repository:
 ```bash
-claude plugin add ./integrations/claude-code
+claude --plugin-dir ./integrations/claude-code
 ```
 
-This automatically registers the `rl-studio` MCP server and the `/forge` skill.
+This registers the `rl-studio` MCP server and the `/forge` skill.
+
+> The plugin's `.mcp.json` launches the server from `../mcp` relative to the plugin, so it only works
+> when the plugin is loaded in place with `--plugin-dir`. Installing it via a marketplace copies the
+> plugin into a cache directory where `../mcp` does not exist. In that case use Option B.
 
 ### Option B: Direct MCP Server Setup (No Plugin)
 
