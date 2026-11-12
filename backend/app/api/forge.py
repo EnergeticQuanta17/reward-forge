@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import os
+import sqlite3
 import threading
 import uuid
 import zipfile
@@ -23,10 +24,13 @@ from forge.config import (
     FORGE_SUPPORTED_ENVS,
     PRESETS,
     PROMPT_VERSION,
+    SEARCH_TIMESTEPS,
 )
 from forge.designer import draft_contract
 from forge.models import (
     DraftForgeRequest,
+    GoalContractDraft,
+    RewardCandidateDraft,
     PatchContractRequest,
     ForgeRecord,
     RewardCandidate,
@@ -49,27 +53,44 @@ def _check_provider_ready(engine: Optional[str] = None) -> bool:
 
 
 def _broadcast_forge(event_type: str, data: Dict[str, Any]) -> None:
+    from app.websocket.broadcast import broadcast_event
+    broadcast_event(event_type, data)
+
+
+def _random_baseline(environment_id: str, contract: Optional[GoalContractDraft]) -> Optional[float]:
+    if not contract:
+        return None
     try:
-        from app import state
-        manager = getattr(state, "manager", None)
-        if manager and hasattr(manager, "broadcast_to_all"):
-            msg = json.dumps({"type": event_type, "data": data})
-            loop = getattr(state, "main_loop", None)
-            if loop and loop.is_running():
-                asyncio.run_coroutine_threadsafe(manager.broadcast_to_all(msg), loop)
-            else:
-                try:
-                    cur_loop = asyncio.get_running_loop()
-                    if cur_loop.is_running():
-                        asyncio.create_task(manager.broadcast_to_all(msg))
-                except Exception:
-                    pass
-    except Exception:
-        pass
+        from forge.validator import estimate_random_fitness
+        return estimate_random_fitness(environment_id, contract.fitness)
+    except Exception as e:
+        logger.debug(f"Random baseline estimate failed: {e}")
+        return None
+
+
+def _validate_contract_candidates(candidates: List[RewardCandidateDraft], environment_id: str, fitness) -> List[Dict[str, Any]]:
+    """Static DSL checks + random-action dry run. Returns FastAPI-style error items."""
+    from forge.validator import validate_candidate_static, validate_candidate_dry_run
+
+    items: List[Dict[str, Any]] = []
+    for idx, cand in enumerate(candidates):
+        static_errs = validate_candidate_static(cand, environment_id)
+        for e in static_errs:
+            items.append({"loc": ["candidates", idx], "msg": f"'{cand.label}': {e}"})
+        if static_errs:
+            continue
+        try:
+            dry_errs, _warns, _rf = validate_candidate_dry_run(cand, environment_id, fitness)
+        except Exception as e:
+            dry_errs = [f"dry run failed: {e}"]
+        for e in dry_errs:
+            items.append({"loc": ["candidates", idx], "msg": f"'{cand.label}': {e}"})
+    return items
 
 
 def _run_draft_in_thread(forge_id: str, goal: str, environment_id: str, candidate_count: int, engine: str):
-    store = get_forge_store()
+    from app import state
+    store = getattr(state, "forge_store", None) or get_forge_store()
     try:
         provider = get_llm_provider(engine, forge_id=forge_id)
         contract, usage = draft_contract(
@@ -86,6 +107,7 @@ def _run_draft_in_thread(forge_id: str, goal: str, environment_id: str, candidat
             return
 
         forge.contract = contract
+        forge.settings = {**(forge.settings or {}), "random_baseline_fitness": _random_baseline(environment_id, contract)}
         forge.status = "awaiting_approval"
         forge.usage.prompt_tokens += usage.prompt_tokens
         forge.usage.completion_tokens += usage.completion_tokens
@@ -97,14 +119,49 @@ def _run_draft_in_thread(forge_id: str, goal: str, environment_id: str, candidat
 
         store.update_forge(forge)
         _broadcast_forge("forge_updated", forge.model_dump())
+    except sqlite3.OperationalError:
+        # DB connection may have closed if running inside a temporary test harness
+        pass
     except Exception as e:
         logger.error(f"Async drafting failed for {forge_id}: {e}", exc_info=True)
-        forge = store.get_forge(forge_id, include_children=False)
-        if forge and forge.status != "cancelled":
+        try:
+            forge = store.get_forge(forge_id, include_children=False)
+            if forge and forge.status != "cancelled":
+                forge.status = "failed"
+                forge.error = f"Drafting failed: {e}"
+                store.update_forge(forge)
+                _broadcast_forge("forge_updated", forge.model_dump())
+        except Exception:
+            pass
+
+
+def resume_interrupted_drafts() -> int:
+    """Re-launch drafting for forges orphaned by a server restart (B25). Returns count relaunched."""
+    store = get_forge_store()
+    relaunched = 0
+    for summary in store.list_forges():
+        if summary.get("status") != "drafting":
+            continue
+        forge = store.get_forge(summary["id"], include_children=False)
+        if not forge:
+            continue
+        try:
+            # Old waiter threads died with the process; their tasks can never be delivered.
+            store.cancel_agent_tasks_for_forge(forge.id)
+            count = (forge.settings or {}).get("candidate_count") or PRESETS.get(forge.preset, PRESETS["standard"])["candidates"]
+            threading.Thread(
+                target=_run_draft_in_thread,
+                args=(forge.id, forge.goal, forge.environment_id, count, forge.engine),
+                daemon=True,
+            ).start()
+            relaunched += 1
+            logger.info(f"Re-launched interrupted draft for {forge.id}")
+        except Exception as e:
+            logger.warning(f"Could not resume draft {forge.id}: {e}")
             forge.status = "failed"
-            forge.error = f"Drafting failed: {e}"
+            forge.error = "Drafting was interrupted by a server restart"
             store.update_forge(forge)
-            _broadcast_forge("forge_updated", forge.model_dump())
+    return relaunched
 
 
 @router.get("/capabilities")
@@ -150,6 +207,10 @@ async def get_capabilities():
         "presets": PRESETS,
         "provider_ready": ready,
         "engines": engines,
+        "anthropic_model": os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL),
+        "search_timesteps": SEARCH_TIMESTEPS,
+        # Absolute path so the UI can show a copy-pasteable `claude mcp add` command.
+        "mcp_server_dir": str(Path(__file__).resolve().parents[3] / "integrations" / "mcp"),
     }
 
 
@@ -232,10 +293,19 @@ async def patch_contract(forge_id: str, req: PatchContractRequest):
     if not forge.contract:
         raise HTTPException(status_code=400, detail="Contract is empty")
 
-    if req.fitness is not None:
-        forge.contract.fitness = req.fitness
-    if req.candidates is not None:
-        forge.contract.candidates = req.candidates
+    fitness = req.fitness if req.fitness is not None else forge.contract.fitness
+    candidates = req.candidates if req.candidates is not None else forge.contract.candidates
+
+    errors = await asyncio.to_thread(_validate_contract_candidates, candidates, forge.environment_id, fitness)
+    if errors:
+        raise HTTPException(status_code=422, detail=errors)
+
+    fitness_changed = req.fitness is not None and req.fitness.model_dump() != forge.contract.fitness.model_dump()
+    forge.contract.fitness = fitness
+    forge.contract.candidates = candidates
+    if fitness_changed or "random_baseline_fitness" not in (forge.settings or {}):
+        baseline = await asyncio.to_thread(_random_baseline, forge.environment_id, forge.contract)
+        forge.settings = {**(forge.settings or {}), "random_baseline_fitness": baseline}
 
     store.update_forge(forge)
     return forge.model_dump()
@@ -248,8 +318,15 @@ async def start_forge(forge_id: str):
     forge = store.get_forge(forge_id)
     if not forge:
         raise HTTPException(status_code=404, detail="Forge not found")
+    if forge.status != "awaiting_approval":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Forge is '{forge.status}'; only a forge awaiting approval can be started (use resume for paused forges).",
+        )
 
     orchestrator = get_forge_orchestrator()
+    if orchestrator.is_active(forge_id):
+        raise HTTPException(status_code=409, detail="Forge search loop is already running")
     await orchestrator.start(forge_id)
     updated = store.get_forge(forge_id)
     return updated.model_dump() if updated else forge.model_dump()
@@ -262,6 +339,9 @@ async def pause_forge(forge_id: str):
     forge = store.get_forge(forge_id)
     if not forge:
         raise HTTPException(status_code=404, detail="Forge not found")
+
+    if forge.status not in ("running", "validating"):
+        raise HTTPException(status_code=409, detail=f"Forge is '{forge.status}'; only running forges can be paused")
 
     orchestrator = get_forge_orchestrator()
     orchestrator.pause(forge_id)
@@ -276,6 +356,9 @@ async def resume_forge(forge_id: str):
     forge = store.get_forge(forge_id)
     if not forge:
         raise HTTPException(status_code=404, detail="Forge not found")
+
+    if forge.status != "paused":
+        raise HTTPException(status_code=409, detail=f"Forge is '{forge.status}'; only paused forges can be resumed")
 
     orchestrator = get_forge_orchestrator()
     orchestrator.resume(forge_id)
@@ -325,6 +408,21 @@ async def get_candidate_detail(forge_id: str, candidate_id: str):
     return cand.model_dump()
 
 
+def _verification_status(forge: ForgeRecord) -> str:
+    """'verified' only for a real (non-fixture) design engine whose multi-seed validation is
+    claim-ready and whose improvement CI excludes zero; everything else is 'exploratory'."""
+    if forge.engine == "fake" or forge.llm_model == "fake-fixture":
+        return "exploratory"
+    if forge.status != "completed":
+        return "exploratory"
+    comparison = (forge.validation or {}).get("comparison") or {}
+    claim_ready = bool(comparison.get("claim_ready"))
+    ci = comparison.get("confidence_interval") or {}
+    lower = ci.get("lower") if isinstance(ci, dict) else None
+    significant = lower is not None and lower > 0
+    return "verified" if claim_ready and significant else "exploratory"
+
+
 @router.post("/{forge_id}/candidates/{candidate_id}/promote")
 async def promote_candidate(forge_id: str, candidate_id: str):
     """Promote an evaluated candidate to the RL Studio Policy Library."""
@@ -339,10 +437,46 @@ async def promote_candidate(forge_id: str, candidate_id: str):
 
     if cand.status != "evaluated":
         raise HTTPException(status_code=400, detail="Only evaluated candidates can be promoted")
+    if forge.status == "validating":
+        raise HTTPException(status_code=409, detail="Wait for multi-seed validation to finish before promoting")
+
+    verification_status = _verification_status(forge)
 
     now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     slug = f"forge-{cand.label.lower().replace(' ', '-')[:24]}-{cand.id[:6]}"
     policy_id = f"pol_{uuid.uuid4().hex[:12]}"
+
+    # Only report numbers that were actually measured. Multi-seed validation was run for the
+    # report winner only; any other candidate carries just its single-seed search evaluation.
+    val = forge.validation or {}
+    treat = val.get("treatment") or {}
+    report_best = (build_report_data(forge).get("best_candidate") or {}).get("id")
+    fitness_spec = forge.contract.fitness if forge.contract else None
+    threshold = fitness_spec.success_threshold if fitness_spec else None
+    if report_best == cand.id and treat.get("estimate") is not None:
+        evaluation_dict = {
+            "estimate": float(treat["estimate"]),
+            "primary_metric": fitness_spec.description if fitness_spec else "fitness",
+            "threshold": threshold,
+            "gate_decision": None,
+            "completed_seeds": treat.get("independent_training_runs"),
+            "planned_seeds": treat.get("planned_training_runs"),
+            "protocol_revision": "forge-validation-v1",
+            "confidence_interval": treat.get("confidence_interval"),
+        }
+    else:
+        search_seeds = (cand.evaluation or {}).get("seeds") or []
+        evaluation_dict = {
+            "estimate": float(cand.score) if cand.score is not None else None,
+            "primary_metric": fitness_spec.description if fitness_spec else "fitness",
+            "threshold": threshold,
+            "gate_decision": None,
+            "completed_seeds": 1,
+            "planned_seeds": 1,
+            "evaluation_episodes": len(search_seeds) or None,
+            "protocol_revision": "forge-search-v1",
+            "confidence_interval": None,
+        }
 
     artifact = {
         "id": policy_id,
@@ -358,18 +492,24 @@ async def promote_candidate(forge_id: str, candidate_id: str):
             "revision": "sb3-2.7.0",
         },
         "visibility": "private",
-        "verification_status": "verified",
+        "verification_status": verification_status,
         "created_at": now,
         "updated_at": now,
         "latest_revision": {
             "id": f"rev_{uuid.uuid4().hex[:8]}",
             "version": 1,
             "promoted_at": now,
+            "seed_set": [0],
+            "source": {
+                "checkpoint_digest": None,
+                "study_id": None,
+                "notes": f"Promoted from Reward Forge run {forge.id}",
+            },
             "reward_terms": [t.model_dump() if hasattr(t, "model_dump") else t for t in cand.terms],
             "base_reward_mode": cand.base_reward_mode,
             "fitness": forge.contract.fitness.model_dump() if forge.contract else None,
             "score": cand.score,
-            "evaluation": cand.evaluation,
+            "evaluation": evaluation_dict,
             "validation_summary": forge.validation,
             "provenance": {
                 "forge_id": forge.id,

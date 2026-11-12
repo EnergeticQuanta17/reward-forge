@@ -1,5 +1,6 @@
 """Shared application state — initialized once in application.py, imported everywhere."""
-from typing import TYPE_CHECKING
+import asyncio
+from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
     from training.rl_manager import RLManager
@@ -24,3 +25,6 @@ policy_store: "PolicyStore" = None  # type: ignore[assignment]
 lineage_store: "LineageStore" = None  # type: ignore[assignment]
 forge_store: "ForgeStore" = None  # type: ignore[assignment]
 forge_orchestrator: "ForgeOrchestrator" = None  # type: ignore[assignment]
+
+# Main asyncio loop, captured at startup so worker threads can schedule broadcasts.
+main_loop: Optional[asyncio.AbstractEventLoop] = None

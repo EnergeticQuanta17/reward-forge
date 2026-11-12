@@ -16,7 +16,7 @@ class RewardTerm(BaseModel):
     name: str = Field(pattern=r"^[a-z][a-z0-9_]{1,31}$")
     expression: str = Field(max_length=400)
     weight: float = Field(ge=-1000, le=1000)
-    intent: str = Field(max_length=200)
+    intent: str = Field(default="", max_length=200)
 
 
 class RewardCandidateDraft(BaseModel):

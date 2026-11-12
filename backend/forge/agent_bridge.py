@@ -42,25 +42,8 @@ def notify_task_completed(task_id: str) -> None:
 
 def broadcast_agent_event(event_type: str, data: Dict[str, Any]) -> None:
     """Send real-time event to connected frontend WebSockets."""
-    try:
-        from app import state
-        manager = getattr(state, "manager", None)
-        if manager and hasattr(manager, "broadcast_to_all"):
-            msg = json.dumps({"type": event_type, "data": data})
-            try:
-                loop = asyncio.get_running_loop()
-                if loop.is_running():
-                    asyncio.create_task(manager.broadcast_to_all(msg))
-                    return
-            except RuntimeError:
-                pass
-
-            # Not on event loop thread, try main_loop if available
-            loop = getattr(state, "main_loop", None)
-            if loop and loop.is_running():
-                asyncio.run_coroutine_threadsafe(manager.broadcast_to_all(msg), loop)
-    except Exception as e:
-        logger.debug(f"Could not broadcast agent event {event_type}: {e}")
+    from app.websocket.broadcast import broadcast_event
+    broadcast_event(event_type, data)
 
 
 class AgentBridgeProvider:
@@ -123,7 +106,8 @@ class AgentBridgeProvider:
         user_prompt = "\n\n".join(user_parts) if user_parts else "Please produce structured output for the task."
 
         task_id = f"task_{uuid.uuid4().hex[:12]}"
-        store = get_forge_store()
+        from app import state
+        store = getattr(state, "forge_store", None) or get_forge_store()
 
         task = AgentTask(
             id=task_id,

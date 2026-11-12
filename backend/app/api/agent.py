@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from app import state
 from database.forge_store import get_forge_store
 from forge.config import RL_STUDIO_AGENT_TOKEN
 from forge.models import (
@@ -21,6 +22,10 @@ from forge.validator import validate_candidate_static
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/agent", tags=["agent-bridge"])
+
+
+def _get_store():
+    return getattr(state, "forge_store", None) or get_forge_store()
 
 
 def _check_agent_auth(request: Request):
@@ -43,13 +48,17 @@ class ClaimTaskRequest(BaseModel):
 class SubmitTaskRequest(BaseModel):
     result: Any
     model: Optional[str] = None
+    claimed_by: Optional[str] = None
+
+
+MAX_SUBMIT_ATTEMPTS = 5
 
 
 @router.post("/heartbeat")
 async def agent_heartbeat(req: HeartbeatRequest, request: Request):
     """Register agent client heartbeat to keep capability status green."""
     _check_agent_auth(request)
-    store = get_forge_store()
+    store = _get_store()
     store.record_agent_heartbeat(req.client_name, req.client_version)
     return {"ok": True, "connected": True}
 
@@ -62,7 +71,7 @@ async def list_agent_tasks(
 ):
     """List pending or active tasks for MCP clients."""
     _check_agent_auth(request)
-    store = get_forge_store()
+    store = _get_store()
     tasks = store.list_agent_tasks(forge_id=forge_id, status=status)
     return [t.model_dump() for t in tasks]
 
@@ -75,7 +84,7 @@ async def claim_agent_task(
 ):
     """Claim a pending task. Returns prompts, json_schema, image paths, and instructions."""
     _check_agent_auth(request)
-    store = get_forge_store()
+    store = _get_store()
     claimed_by = req.claimed_by if req and req.claimed_by else "mcp-agent"
     task = store.claim_agent_task(task_id, claimed_by=claimed_by)
     if not task:
@@ -108,12 +117,17 @@ async def submit_agent_task(
     Returns 422 with itemized error list if invalid; keeps task claimed for re-try.
     """
     _check_agent_auth(request)
-    store = get_forge_store()
+    store = _get_store()
     task = store.get_agent_task(task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
-    if task.status not in ("claimed", "pending"):
-        raise HTTPException(status_code=400, detail=f"Task is in '{task.status}' state, not claimed")
+    if task.status != "claimed":
+        raise HTTPException(
+            status_code=409 if task.status == "pending" else 400,
+            detail=f"Task is in '{task.status}' state; claim it before submitting",
+        )
+    if req.claimed_by and task.claimed_by and req.claimed_by != task.claimed_by:
+        raise HTTPException(status_code=409, detail=f"Task is claimed by '{task.claimed_by}', not '{req.claimed_by}'")
 
     attempts = store.increment_agent_task_attempts(task_id)
 
@@ -130,10 +144,13 @@ async def submit_agent_task(
         elif task.kind == "reflection":
             parsed_obj = ReflectionDraft.model_validate_json(result_str)
         elif task.kind == "judge":
+            # Validate against the exact schema the task was created with (no silent fallback).
             try:
-                parsed_obj = JudgeBatchVerdict.model_validate_json(result_str)
+                schema_title = json.loads(task.json_schema or "{}").get("title")
             except Exception:
-                parsed_obj = JudgeVerdict.model_validate_json(result_str)
+                schema_title = None
+            judge_schema = JudgeVerdict if schema_title == "JudgeVerdict" else JudgeBatchVerdict
+            parsed_obj = judge_schema.model_validate_json(result_str)
         elif task.kind == "repair":
             parsed_obj = RewardCandidateDraft.model_validate_json(result_str)
         else:
@@ -159,6 +176,17 @@ async def submit_agent_task(
             errs = validate_candidate_static(parsed_obj, env_id)
             errors.extend(errs)
 
+    if errors and attempts >= MAX_SUBMIT_ATTEMPTS:
+        msg = f"Gave up after {attempts} invalid submissions: " + "; ".join(errors[:5])
+        store.fail_agent_task(task_id, msg)
+        from forge.agent_bridge import notify_task_completed, broadcast_agent_event
+        notify_task_completed(task_id)
+        broadcast_agent_event("forge_task_expired", {"forge_id": task.forge_id, "task_id": task_id})
+        return JSONResponse(
+            status_code=422,
+            content={"detail": msg, "errors": errors, "attempts": attempts, "final": True},
+        )
+
     if errors:
         return JSONResponse(
             status_code=422,
@@ -175,10 +203,13 @@ async def submit_agent_task(
     # Update forge provenance if model provided
     forge = store.get_forge(task.forge_id)
     if forge:
-        heartbeat = store.get_agent_heartbeat()
-        client_name = heartbeat["client_name"] if heartbeat else "MCP client"
-        client_ver = heartbeat.get("client_version", "") if heartbeat else ""
-        client_str = f"{client_name} {client_ver}".strip()
+        # Provenance comes from the client that actually claimed this task, not the latest heartbeat.
+        client_str = task.claimed_by or req.claimed_by
+        if not client_str:
+            heartbeat = store.get_agent_heartbeat()
+            client_str = (
+                f"{heartbeat['client_name']} {heartbeat.get('client_version', '')}".strip() if heartbeat else "unknown-mcp-client"
+            )
 
         forge.llm_provider = "mcp-agent"
         if req.model:
@@ -208,7 +239,7 @@ async def wait_forge_agent(
     forge status changes, or forge reaches completed/failed/cancelled.
     """
     _check_agent_auth(request)
-    store = get_forge_store()
+    store = _get_store()
     forge = store.get_forge(forge_id)
     if not forge:
         raise HTTPException(status_code=404, detail="Forge not found")

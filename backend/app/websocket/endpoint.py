@@ -134,11 +134,12 @@ def start_redis_pubsub_listener(loop: asyncio.AbstractEventLoop) -> threading.Th
                             loop
                         )
                     elif event_type == 'job_updated':
-                        metrics = data.get('metrics', {})
-                        asyncio.run_coroutine_threadsafe(
-                            state.job_queue_manager.on_training_update(job_id, metrics),
-                            loop
-                        )
+                        if state.job_queue_manager and job_id in state.job_queue_manager.jobs:
+                            metrics = data.get('metrics', {})
+                            asyncio.run_coroutine_threadsafe(
+                                state.job_queue_manager.on_training_update(job_id, metrics),
+                                loop
+                            )
                     elif event_type == 'job_completed':
                         final_metrics = data.get('final_metrics', {})
                         video_path = data.get('video_path')

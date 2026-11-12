@@ -104,7 +104,7 @@ def compute_diagnostics(
                 "length": entry.get("length", 0),
             })
         training_shaped = [float(e.get("reward", e.get("shaped_return", 0.0))) for e in training_history]
-        training_fitness = [float(e["fitness"]) for e in training_history if "fitness" in entry and e.get("fitness") is not None]
+        training_fitness = [float(e["fitness"]) for e in training_history if e.get("fitness") is not None]
 
     flags: List[HackingFlag] = []
 
@@ -124,16 +124,29 @@ def compute_diagnostics(
                 values={"spearman_rho": round(rho, 3), "shaped_trend": round(shaped_trend, 3)},
             ))
 
-    # 2. Single term dominance (> 80% of |reward| and term intent != fitness description)
-    for name, share in term_share.items():
-        if share > 0.80:
-            term_intent = next((t.intent for t in candidate.terms if t.name == name), "")
-            flags.append(HackingFlag(
-                code="single_term_dominance",
-                severity="high",
-                evidence=f"Term '{name}' consumed {share*100:.1f}% of total shaped reward, dominating all other objective components.",
-                values={"term": name, "share": share, "intent": term_intent},
-            ))
+    # 2. Single term dominance (> 80% of |reward|).
+    # A dominant term is only evidence of hacking when the ground-truth fitness also looks bad:
+    # shaped/fitness divergence, or fitness no better than a random policy. Otherwise it is
+    # informational ("warn") so it does not knock a well-performing candidate out of the ranking.
+    diverged = any(f.code == "reward_fitness_divergence" for f in flags)
+    oriented_gain = (fitness_mean - random_fitness) if fitness_spec.direction == "maximize" else (random_fitness - fitness_mean)
+    weak_fitness = oriented_gain <= max(1.0, abs(random_fitness) * 0.10)
+    if len(candidate.terms) > 1:
+        for name, share in term_share.items():
+            if share > 0.80:
+                term_intent = next((t.intent for t in candidate.terms if t.name == name), "")
+                severe = diverged or weak_fitness
+                flags.append(HackingFlag(
+                    code="single_term_dominance",
+                    severity="high" if severe else "warn",
+                    evidence=(
+                        f"Term '{name}' consumed {share*100:.1f}% of total shaped reward"
+                        + (", and fitness did not improve meaningfully over a random policy." if weak_fitness and not diverged
+                           else ", while shaped reward diverged from fitness." if diverged
+                           else "; fitness still improved, so this is informational.")
+                    ),
+                    values={"term": name, "share": share, "intent": term_intent},
+                ))
 
     # 3. Early termination exploit (length < 20% max steps while shaped return > random baseline)
     if episode_length_mean < (0.20 * max_steps) and shaped_return_mean > random_shaped_return:

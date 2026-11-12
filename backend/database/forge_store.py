@@ -154,9 +154,61 @@ class ForgeStore:
                     except sqlite3.OperationalError:
                         pass
 
+                self._backfill_provenance(conn)
                 conn.commit()
             finally:
                 conn.close()
+
+    @staticmethod
+    def _backfill_provenance(conn: sqlite3.Connection) -> None:
+        """Repair engine/provider columns written by older migrations (idempotent).
+
+        - Offline fixture runs are recognised by llm_model='fake-fixture' / llm_provider='fake', or, for
+          pre-engine rows mislabelled 'anthropic', by the FakeProvider's fixed per-call usage signature
+          (150 prompt / 120 completion tokens) together with a fixture contract interpretation.
+        - Fake runs never called an LLM, so their usage is reset to zero.
+        - Remaining rows get engine derived from llm_provider.
+        """
+        try:
+            rows = conn.execute(
+                "SELECT id, engine, llm_provider, llm_model, usage_json, contract_json FROM forges"
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return
+        fixture_interpretations = set()
+        try:
+            from pathlib import Path
+            fx = json.loads((Path(__file__).resolve().parent.parent / "forge" / "fixtures" / "fake_responses.json").read_text())
+            fixture_interpretations = {v["contract"]["interpretation"] for v in fx.values() if "contract" in v}
+        except Exception:
+            pass
+
+        zero_usage = json.dumps({"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0})
+        for r in rows:
+            fid, engine, provider, model = r[0], r[1], r[2], r[3]
+            try:
+                usage = json.loads(r[4]) if r[4] else {}
+            except Exception:
+                usage = {}
+            try:
+                interp = (json.loads(r[5]) or {}).get("interpretation") if r[5] else None
+            except Exception:
+                interp = None
+            pt, ct = usage.get("prompt_tokens") or 0, usage.get("completion_tokens") or 0
+            fake_signature = pt > 0 and pt % 150 == 0 and ct % 120 == 0 and pt // 150 == ct // 120
+            is_fake = provider == "fake" or model == "fake-fixture" or (
+                provider == "anthropic" and fake_signature and interp in fixture_interpretations
+            )
+            if is_fake:
+                if (engine, provider, model) != ("fake", "fake", "fake-fixture") or usage.get("cost_usd"):
+                    conn.execute(
+                        "UPDATE forges SET engine='fake', llm_provider='fake', llm_model='fake-fixture', usage_json=? WHERE id=?",
+                        (zero_usage, fid),
+                    )
+            elif provider == "mcp-agent" and engine != "agent":
+                conn.execute("UPDATE forges SET engine='agent' WHERE id=?", (fid,))
+            elif provider == "anthropic" and engine != "anthropic":
+                conn.execute("UPDATE forges SET engine='anthropic' WHERE id=?", (fid,))
 
     def create_forge(self, forge: ForgeRecord) -> ForgeRecord:
         now = utc_now()
@@ -705,6 +757,9 @@ class ForgeStore:
                 self._reclaim_expired_claims(conn)
                 row = conn.execute("SELECT * FROM agent_tasks WHERE id = ?", (task_id,)).fetchone()
                 if not row or row["status"] not in ("pending", "claimed"):
+                    return None
+                # A claimed task can only be re-claimed by the same client (no mid-work theft).
+                if row["status"] == "claimed" and row["claimed_by"] and row["claimed_by"] != claimed_by:
                     return None
                 conn.execute(
                     "UPDATE agent_tasks SET status = 'claimed', claimed_at = ?, claimed_by = ? WHERE id = ?",

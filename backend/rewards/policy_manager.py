@@ -355,5 +355,6 @@ def get_reward_policy_manager() -> RewardPolicyManager:
     """Get the global reward policy manager instance."""
     global _reward_policy_manager
     if _reward_policy_manager is None:
-        _reward_policy_manager = RewardPolicyManager()
+        # REWARD_POLICY_DIR lets tests keep their generated policies out of the dev directory.
+        _reward_policy_manager = RewardPolicyManager(os.environ.get("REWARD_POLICY_DIR", "./reward_policies"))
     return _reward_policy_manager

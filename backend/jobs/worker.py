@@ -69,9 +69,21 @@ class JobExecutor:
     5. Clean up resources
     """
 
-    def __init__(self):
+    def __init__(self, redis_conn=None):
         """Initialize job executor with RLManager instance."""
-        self.redis = Redis(host='localhost', port=6379, db=0)
+        if redis_conn is not None:
+            self.redis = redis_conn
+        else:
+            try:
+                from rq import get_current_connection
+                self.redis = get_current_connection()
+            except Exception:
+                self.redis = None
+            if self.redis is None:
+                redis_host = os.environ.get('REDIS_HOST', 'localhost')
+                redis_port = int(os.environ.get('REDIS_PORT', 6379))
+                redis_db = int(os.environ.get('REDIS_DB', 0))
+                self.redis = Redis(host=redis_host, port=redis_port, db=redis_db)
         app_state.session_store = get_session_store()
         self.rl_manager = RLManager(max_concurrent_sessions=MAX_CONCURRENT_SESSIONS)
         self.loop = self._get_or_create_event_loop()
@@ -82,7 +94,6 @@ class JobExecutor:
         self.video_generator = get_video_generator()
 
         # Ensure directories exist
-        import os
         os.makedirs(MODEL_SAVE_PATH, exist_ok=True)
         os.makedirs(VIDEO_SAVE_PATH, exist_ok=True)
 
@@ -384,7 +395,15 @@ def execute_training_job(job_id: str, **kwargs):
                         fitness_spec = reward_policy.metadata.get("fitness_spec")
                     
                     role = job.tags.get("role", "search")
-                    eval_seeds = [11, 23, 37, 41, 59] if role in ("validation", "baseline") else [42]
+                    if role in ("validation", "baseline"):
+                        eval_seeds = [11, 23, 37, 41, 59]
+                    else:
+                        # Rank search candidates on the preset's eval_episodes, not a single rollout.
+                        try:
+                            n_eval = max(1, int(job.tags.get("eval_episodes", 5)))
+                        except (TypeError, ValueError):
+                            n_eval = 5
+                        eval_seeds = [42 + i for i in range(n_eval)]
                     video_stem = f"forge-eval-{job.id}"
                     
                     eval_result = evaluate_generic(

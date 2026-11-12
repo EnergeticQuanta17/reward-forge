@@ -37,6 +37,10 @@ if __name__ == "__main__":
         host=WEBSOCKET_HOST,
         port=WEBSOCKET_PORT,
         reload=True,
-        reload_excludes=["logs/*", "rl_backend.log*", "*db"],
+        reload_excludes=["logs/*", "rl_backend.log*", "*db", "tests/*", "runs/*", "reward_policies/*"],
+        # Without a bound, a reload waits forever for open WebSocket / long-poll clients to
+        # disconnect: the old worker never exits, the reloader blocks in waitpid, and port 8000
+        # accepts connections that are never served (the "backend hung" incident in the UX audit).
+        timeout_graceful_shutdown=5,
         log_level="info",
     )

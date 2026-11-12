@@ -371,18 +371,37 @@ class JobQueueManager:
             logger.warning(f"Cannot stop job {job_id}: not found")
             return False
 
-        if job.status not in [JobStatus.RUNNING, JobStatus.PAUSED]:
-            logger.warning(f"Cannot stop job {job_id}: not running or paused")
+        if job.status not in [JobStatus.RUNNING, JobStatus.PAUSED, JobStatus.QUEUED]:
+            logger.warning(f"Cannot stop job {job_id}: already {job.status.value}")
             return False
 
-        # Cancel RQ job
+        was_queued = job.status == JobStatus.QUEUED
+
+        # Cancel / stop the RQ job. cancel() only dequeues; a started job needs a stop command.
         if job.rqJobId:
             try:
                 rq_job = RQJob.fetch(job.rqJobId, connection=self.redis)
-                rq_job.cancel()
-                logger.info(f"Cancelled RQ job {job.rqJobId}")
+                rq_status = rq_job.get_status(refresh=True)
+                rq_status = getattr(rq_status, "value", rq_status)
+                if rq_status == "started":
+                    from rq.command import send_stop_job_command
+                    send_stop_job_command(self.redis, job.rqJobId)
+                    logger.info(f"Sent stop command to RQ job {job.rqJobId}")
+                else:
+                    rq_job.cancel()
+                    logger.info(f"Cancelled RQ job {job.rqJobId}")
+            except NoSuchJobError:
+                logger.debug(f"RQ job {job.rqJobId} not found (already finished)")
             except Exception as e:
                 logger.error(f"Error cancelling RQ job: {e}")
+
+        if was_queued:
+            job.status = JobStatus.FAILED
+            job.completedAt = datetime.utcnow().isoformat()
+            job.errorMessage = "Cancelled before start"
+            self._save_job_to_redis(job)
+            logger.info(f"Cancelled queued job {job_id}")
+            return True
 
         # Stop RLManager session
         if job.sessionId:
@@ -603,7 +622,7 @@ class JobQueueManager:
         """
         job = self.jobs.get(job_id)
         if not job:
-            logger.warning(f"Received update for unknown job {job_id}")
+            logger.debug(f"Received update for unknown job {job_id}")
             return
 
         # Update job progress safely handling null values

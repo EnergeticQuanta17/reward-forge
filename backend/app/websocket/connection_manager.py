@@ -43,5 +43,14 @@ class ConnectionManager:
             websocket = self.active_connections[connection_id]
             await websocket.send_text(message)
 
+    async def broadcast_to_all(self, message: str):
+        """Send a text message to every connected client, dropping dead sockets."""
+        for connection_id, websocket in list(self.active_connections.items()):
+            try:
+                await websocket.send_text(message)
+            except Exception as e:
+                logger.debug(f"Broadcast to {connection_id} failed, disconnecting: {e}")
+                self.disconnect(connection_id)
+
     def associate_session(self, session_id: str, connection_id: str):
         self.session_connections[session_id] = connection_id

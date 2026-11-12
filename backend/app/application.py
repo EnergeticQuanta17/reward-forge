@@ -102,11 +102,15 @@ def create_app() -> FastAPI:
     ]:
         app.include_router(router)
 
+    # Direct route alias for forge capabilities without /api
+    app.get("/forge/capabilities")(forge.get_capabilities)
+
     # --- Lifecycle events ---
     @app.on_event("startup")
     async def startup_event():
         logger.info("RL Playground Backend starting up...")
         loop = asyncio.get_running_loop()
+        state.main_loop = loop
         state.rl_manager.set_main_event_loop(loop)
         from app.websocket.endpoint import start_redis_pubsub_listener
         start_redis_pubsub_listener(loop)
@@ -114,6 +118,11 @@ def create_app() -> FastAPI:
             await state.forge_orchestrator.resume_all()
         except Exception as e:
             logger.warning(f"Could not resume active forges on startup: {e}")
+        try:
+            from app.api.forge import resume_interrupted_drafts
+            resume_interrupted_drafts()
+        except Exception as e:
+            logger.warning(f"Could not resume interrupted drafts on startup: {e}")
         logger.info("All systems initialized successfully")
 
     @app.on_event("shutdown")
@@ -128,8 +137,4 @@ def create_app() -> FastAPI:
 
 async def _broadcast_job_message(message: str):
     """Broadcast a message to all connected WebSocket clients."""
-    for connection_id in list(state.manager.active_connections.keys()):
-        try:
-            await state.manager.send_message(connection_id, message)
-        except Exception as e:
-            logger.error(f"Error broadcasting to {connection_id}: {e}")
+    await state.manager.broadcast_to_all(message)

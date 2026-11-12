@@ -75,12 +75,14 @@ class FakeProvider:
         environment_id: str = "CartPole-v1",
     ) -> Tuple[T, Usage]:
         env_data = self._get_env_fixtures(environment_id)
-        usage = Usage(prompt_tokens=150, completion_tokens=120, total_tokens=270, cost_usd=0.001)
+        # Offline fixtures make no LLM calls: report zero usage and zero cost.
+        usage = Usage(prompt_tokens=0, completion_tokens=0, total_tokens=0, cost_usd=0.0)
 
         if schema is GoalContractDraft:
             return schema.model_validate(env_data["contract"]), usage
         elif schema is ReflectionDraft:
-            return schema.model_validate(env_data["reflection"]), usage
+            reflection = self._bind_candidate_ids(env_data["reflection"], messages)
+            return schema.model_validate(reflection), usage
         elif schema is RewardCandidateDraft:
             cand_dict = env_data["contract"]["candidates"][0]
             return schema.model_validate(cand_dict), usage
@@ -96,6 +98,47 @@ class FakeProvider:
             )
         else:
             raise ValueError(f"FakeProvider has no mock data for schema: {schema}")
+
+    @staticmethod
+    def _bind_candidate_ids(reflection: Dict[str, Any], messages: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Replace fixture placeholders (cand_0, cand_1, …) with the real candidate ids from the prompt,
+        so verdict chips and lineage point at candidates that actually exist."""
+        import copy
+        import re
+
+        text = " ".join(
+            m.get("content", "") if isinstance(m.get("content"), str)
+            else " ".join(p.get("text", "") for p in m.get("content", []) if isinstance(p, dict))
+            for m in messages
+        )
+        real_ids: List[str] = []
+        for match in re.findall(r"\bforge_[0-9a-zA-Z]+_c_g\d+_\d+\b", text):
+            if match not in real_ids:
+                real_ids.append(match)
+
+        if not real_ids:
+            return reflection  # no candidate context in the prompt (e.g. unit tests): leave as-is
+
+        def resolve(placeholder: Optional[str]) -> Optional[str]:
+            if not placeholder:
+                return placeholder
+            m = re.fullmatch(r"cand_(\d+)", placeholder)
+            if not m:
+                return placeholder
+            idx = int(m.group(1))
+            return real_ids[idx] if idx < len(real_ids) else None
+
+        out = copy.deepcopy(reflection)
+        per_candidate = []
+        for v in out.get("per_candidate", []):
+            cid = v.get("candidate_id")
+            rid = resolve(cid) or cid
+            if rid:
+                per_candidate.append({**v, "candidate_id": rid})
+        out["per_candidate"] = per_candidate or out.get("per_candidate", [])
+        for c in out.get("next_candidates", []):
+            c["parent_candidate_id"] = resolve(c.get("parent_candidate_id"))
+        return out
 
     def structured_with_images(
         self,

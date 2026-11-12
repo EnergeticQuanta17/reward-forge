@@ -259,3 +259,23 @@ def persist_candidate_policy(
     policy_mgr = get_reward_policy_manager()
     policy_mgr.save_policy(policy)
     return policy_id
+
+
+def estimate_random_fitness(environment_id: str, fitness_spec: FitnessSpec) -> Optional[float]:
+    """Mean fitness of a uniform-random policy over the dry-run episodes (None if it can't be computed)."""
+    probe = [{"name": "zero_probe", "expression": "0.0", "weight": 0.0}]
+    fitness_dict = fitness_spec.model_dump()
+    is_mujoco = "Hopper" in environment_id or "HalfCheetah" in environment_id or "Humanoid" in environment_id
+    try:
+        if is_mujoco:
+            with concurrent.futures.ProcessPoolExecutor(max_workers=1) as executor:
+                errors, _w, rand_fit = executor.submit(
+                    _run_dry_run_worker, probe, environment_id, fitness_dict, num_episodes=5, max_steps=1000
+                ).result(timeout=30)
+        else:
+            errors, _w, rand_fit = _run_dry_run_worker(probe, environment_id, fitness_dict, num_episodes=5, max_steps=1000)
+    except Exception:
+        return None
+    if errors:
+        return None
+    return float(rand_fit)

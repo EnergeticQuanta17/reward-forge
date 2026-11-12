@@ -99,19 +99,14 @@ class ForgeOrchestrator:
             event.set()
 
     def _broadcast(self, event_type: str, data: Dict[str, Any]) -> None:
-        """Broadcast real-time WebSocket update to UI."""
-        from app import state
-        manager = getattr(state, "manager", None)
-        if manager and hasattr(manager, "broadcast_to_all"):
-            try:
-                loop = asyncio.get_event_loop()
-                msg = json.dumps({"type": event_type, "data": data})
-                if loop.is_running():
-                    asyncio.create_task(manager.broadcast_to_all(msg))
-                else:
-                    loop.run_until_complete(manager.broadcast_to_all(msg))
-            except Exception as e:
-                logger.debug(f"Broadcast error (ignored): {e}")
+        """Broadcast real-time WebSocket update to UI (safe from loop or worker threads)."""
+        from app.websocket.broadcast import broadcast_event
+        broadcast_event(event_type, data)
+
+    def is_active(self, forge_id: str) -> bool:
+        """True while a generation loop task for this forge is alive."""
+        task = self.tasks.get(forge_id)
+        return bool(task and not task.done())
 
     async def start(self, forge_id: str) -> None:
         """Start or resume the generation loop for a Forge."""
@@ -155,14 +150,29 @@ class ForgeOrchestrator:
         if task and not task.done():
             task.cancel()
 
-        # Stop candidate jobs
+        # Stop candidate jobs (queued and running) and mark unfinished candidates.
         candidates = self.forge_store.list_candidates(forge_id)
         for cand in candidates:
             for jid in cand.job_ids:
                 try:
-                    self.queue_manager.stop_job(jid)
-                except Exception:
-                    pass
+                    await self.queue_manager.stop_job(jid)
+                except Exception as e:
+                    logger.debug(f"Could not stop job {jid}: {e}")
+            if cand.status in ("draft", "validating", "queued", "training"):
+                cand.status = "failed"
+                cand.failure_reason = "Cancelled by user"
+                try:
+                    self.forge_store.save_candidate(cand)
+                except Exception as e:
+                    logger.debug(f"Could not mark candidate {cand.id} cancelled: {e}")
+
+        # Validation-phase jobs are not attached to candidates; stop them via tags.
+        try:
+            for job in list(self.queue_manager.jobs.values()):
+                if (job.tags or {}).get("forge_id") == forge_id:
+                    await self.queue_manager.stop_job(job.id)
+        except Exception as e:
+            logger.debug(f"Could not stop validation jobs for {forge_id}: {e}")
 
         self.forge_store.update_forge_status(forge_id, "cancelled")
         forge = self.forge_store.get_forge(forge_id, include_children=False)
@@ -177,6 +187,11 @@ class ForgeOrchestrator:
             if f.get("status") in ("running", "validating"):
                 fid = f["id"]
                 logger.info(f"Resuming active Forge {fid} on startup")
+                # Agent tasks from the previous process have no live waiter anymore.
+                try:
+                    self.forge_store.cancel_agent_tasks_for_forge(fid)
+                except Exception:
+                    pass
                 await self.start(fid)
 
     def _find_candidate_for_job(self, job_id: str) -> Optional[RewardCandidate]:
@@ -354,7 +369,9 @@ class ForgeOrchestrator:
                         repair_round = 0
                         while static_errs and repair_round < MAX_REPAIR_ROUNDS:
                             try:
-                                draft, usage = repair(draft, static_errs, forge.environment_id, provider=provider)
+                                draft, usage = await asyncio.to_thread(
+                                    repair, draft, static_errs, forge.environment_id, provider=provider
+                                )
                                 forge.usage.prompt_tokens += usage.prompt_tokens
                                 forge.usage.completion_tokens += usage.completion_tokens
                                 forge.usage.total_tokens += usage.total_tokens
@@ -373,7 +390,8 @@ class ForgeOrchestrator:
                             continue
 
                         # Dry-run validation
-                        dry_errs, dry_warns, rand_fit = validate_candidate_dry_run(
+                        dry_errs, dry_warns, rand_fit = await asyncio.to_thread(
+                            validate_candidate_dry_run,
                             draft,
                             forge.environment_id,
                             forge.contract.fitness if forge.contract else None,
@@ -443,6 +461,7 @@ class ForgeOrchestrator:
                                 "candidate_id": cand.id,
                                 "role": "search",
                                 "evaluate": "forge",
+                                "eval_episodes": str(preset_cfg.get("eval_episodes", 5)),
                             },
                         )
                         job = self.queue_manager.create_job(req)
@@ -462,6 +481,7 @@ class ForgeOrchestrator:
 
                 # Step 2c: Ingest results, run visual judge, and compute diagnostics
                 # Pre-collect completed jobs and evaluation artifacts
+                training_history_by_cand: Dict[str, List[Dict[str, Any]]] = {}
                 for cand in candidates:
                     if cand.status in ("queued", "training"):
                         job_id = cand.job_ids[0] if cand.job_ids else None
@@ -482,6 +502,7 @@ class ForgeOrchestrator:
                                 pass
 
                         eval_data = None
+                        training_history: List[Dict[str, Any]] = []
                         if job.sessionId:
                             try:
                                 artifacts = RunArtifacts().latest(job.sessionId)
@@ -492,29 +513,29 @@ class ForgeOrchestrator:
                                             eval_data = json.loads(eval_file.read_text())
                                     except (FileNotFoundError, ValueError):
                                         pass
+                                    # Per-episode training log (shaped reward, fitness, length) feeds the
+                                    # train curve and the reward/fitness divergence detector.
+                                    try:
+                                        terms_file = RunArtifacts().file(job.sessionId, artifacts["run_id"], "episode_terms.jsonl")
+                                        if terms_file.is_file():
+                                            for line in terms_file.read_text().splitlines():
+                                                if line.strip():
+                                                    training_history.append(json.loads(line))
+                                    except (FileNotFoundError, ValueError):
+                                        pass
                             except Exception:
                                 pass
 
                         if not eval_data:
-                            eval_data = {
-                                "episodes": [
-                                    {
-                                        "return_env": job.averageReward,
-                                        "return_shaped": job.averageReward,
-                                        "fitness": job.averageReward,
-                                        "length": 100,
-                                        "terminated": False,
-                                        "term_sums": {},
-                                    }
-                                ],
-                                "fitness_mean": job.averageReward,
-                                "fitness_std": 0.0,
-                                "env_return_mean": job.averageReward,
-                                "shaped_return_mean": job.averageReward,
-                                "episode_length_mean": 100.0,
-                                "termination_rate": 0.0,
-                            }
+                            # Never substitute training reward for fitness: without the evaluation
+                            # artifact there is no measured fitness for this candidate.
+                            cand.status = "failed"
+                            cand.failure_reason = "Evaluation artifact (forge_evaluation.json) missing after training"
+                            self.forge_store.save_candidate(cand)
+                            self._broadcast("forge_candidate_updated", {"forge_id": forge_id, "candidate": cand.model_dump()})
+                            continue
                         cand.evaluation = eval_data
+                        training_history_by_cand[cand.id] = training_history
 
                 # In agent mode, batch visual judge calls into a single task per generation
                 judge_map: Dict[str, Any] = {}
@@ -585,7 +606,8 @@ class ForgeOrchestrator:
                             eval_result=eval_data,
                             candidate=draft_cand,
                             fitness_spec=forge.contract.fitness,
-                            random_fitness=0.0,
+                            training_history=training_history_by_cand.get(cand.id) or None,
+                            random_fitness=float((forge.settings or {}).get("random_baseline_fitness") or 0.0),
                             judge_verdict=judge_verdict,
                         )
                         cand.diagnostics = diagnostics
@@ -744,6 +766,7 @@ class ForgeOrchestrator:
                         if not job:
                             continue
                         episodes = []
+                        video_url = None
                         if job.sessionId:
                             try:
                                 art = RunArtifacts().latest(job.sessionId)
@@ -753,12 +776,13 @@ class ForgeOrchestrator:
                                         if efile.is_file():
                                             edata = json.loads(efile.read_text())
                                             episodes = edata.get("episodes", [])
+                                            video_url = edata.get("video_url")
                                     except (FileNotFoundError, ValueError):
                                         pass
                             except Exception:
                                 pass
-                        if not episodes:
-                            episodes = [{"return": job.averageReward, "fitness": job.averageReward}]
+                        # No evaluation artifact -> no episodes; summarize_condition then reports the
+                        # seed as incomplete instead of us inventing a fitness from training reward.
 
                         runs.append({
                             "training_seed": job.seed,
@@ -768,6 +792,7 @@ class ForgeOrchestrator:
                             "evaluation_protocol_hash": "generic_eval",
                             "status": "completed" if job.status == JobStatus.COMPLETED else "failed",
                             "episodes": episodes,
+                            "video_url": video_url,
                         })
                     return runs
 
@@ -777,6 +802,9 @@ class ForgeOrchestrator:
                 t_summary = summarize_condition(treatment_runs, val_seeds, metric="fitness")
                 b_summary = summarize_condition(baseline_runs, val_seeds, metric="fitness")
                 comparison = compare_conditions(b_summary, t_summary)
+                # One recorded rollout per arm for the report's side-by-side comparison.
+                b_summary["video_url"] = next((r["video_url"] for r in baseline_runs if r.get("video_url")), None)
+                t_summary["video_url"] = next((r["video_url"] for r in treatment_runs if r.get("video_url")), None)
 
                 self.forge_store.save_validation(forge_id, b_summary, t_summary, comparison)
 

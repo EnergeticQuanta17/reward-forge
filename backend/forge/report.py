@@ -5,6 +5,55 @@ from datetime import datetime
 from .models import ForgeRecord, RewardCandidate
 
 
+def _fmt_num(v: Any, digits: int = 2) -> str:
+    return f"{v:.{digits}f}" if isinstance(v, (int, float)) else "—"
+
+
+def _fmt_ci(ci: Optional[Dict[str, Any]], signed: bool = False) -> str:
+    if not ci or ci.get("lower") is None or ci.get("upper") is None:
+        return "—"
+    spec = "+.2f" if signed else ".2f"
+    return f"[{format(ci['lower'], spec)}, {format(ci['upper'], spec)}]"
+
+
+def validation_outcome(validation: Optional[Dict[str, Any]]) -> str:
+    """One of: 'better', 'worse', 'no_difference', 'inconclusive', 'pending'."""
+    if not validation or not validation.get("comparison"):
+        return "pending"
+    ci = (validation.get("comparison") or {}).get("confidence_interval") or {}
+    lo, hi = ci.get("lower"), ci.get("upper")
+    if lo is None or hi is None:
+        return "inconclusive"
+    if lo > 0:
+        return "better"
+    if hi < 0:
+        return "worse"
+    return "no_difference"
+
+
+def ceiling_caveat(validation: Optional[Dict[str, Any]], contract: Optional[Any]) -> Optional[str]:
+    """Warn when both arms sit at the same value (typically the episode-length ceiling)."""
+    if not validation:
+        return None
+    base = (validation.get("baseline") or {}).get("estimate")
+    treat = (validation.get("treatment") or {}).get("estimate")
+    if not isinstance(base, (int, float)) or not isinstance(treat, (int, float)):
+        return None
+    ci = (validation.get("comparison") or {}).get("confidence_interval") or {}
+    zero_width = ci.get("lower") is not None and abs((ci.get("upper") or 0) - (ci.get("lower") or 0)) < 1e-9
+    threshold = None
+    if contract is not None:
+        fit = getattr(contract, "fitness", None) or (contract.get("fitness") if isinstance(contract, dict) else None)
+        threshold = getattr(fit, "success_threshold", None) if fit is not None and not isinstance(fit, dict) else (fit or {}).get("success_threshold")
+    at_threshold = threshold is not None and base >= threshold and treat >= threshold
+    if (abs(base - treat) < 1e-9 and zero_width) or at_threshold:
+        return (
+            "Both arms reached the same score (likely the episode ceiling); this fitness cannot "
+            "distinguish them. Use a fitness that measures the goal behaviour directly."
+        )
+    return None
+
+
 def compute_report_headline(validation: Optional[Dict[str, Any]], contract: Optional[Any], best_candidate: Optional[Any]) -> str:
     """Generate a rigorous statistical comparison headline sentence from validation data."""
     if not validation or not validation.get("comparison"):
@@ -80,6 +129,8 @@ def build_report_data(forge: ForgeRecord) -> Dict[str, Any]:
         "updated_at": forge.updated_at,
         "contract": forge.contract.model_dump() if forge.contract else None,
         "provenance": {
+            "engine": forge.engine,
+            "llm_provider": forge.llm_provider,
             "prompt_version": forge.prompt_version,
             "llm_model": forge.llm_model,
             "usage": forge.usage.model_dump(),
@@ -90,7 +141,30 @@ def build_report_data(forge: ForgeRecord) -> Dict[str, Any]:
         "reflections": forge.reflections or [],
         "flagged_candidates": flagged_candidates,
         "validation": forge.validation,
+        "validation_outcome": validation_outcome(forge.validation),
+        "ceiling_caveat": ceiling_caveat(forge.validation, forge.contract),
     }
+
+
+def _engine_label(prov: Dict[str, Any]) -> str:
+    engine = prov.get("engine")
+    if engine == "fake" or prov.get("llm_model") == "fake-fixture":
+        return "offline fixture (no LLM)"
+    if engine == "agent" or prov.get("llm_provider") == "mcp-agent":
+        return "MCP agent"
+    return prov.get("llm_provider") or engine or "unknown"
+
+
+def _usage_label(prov: Dict[str, Any]) -> str:
+    usage = prov.get("usage") or {}
+    engine = _engine_label(prov)
+    if engine.startswith("offline"):
+        return "none (offline fixture)"
+    cost = usage.get("cost_usd")
+    tokens = usage.get("total_tokens") or 0
+    if cost is None:
+        return "— (runs on your own agent plan)"
+    return f"{tokens:,} tokens (${cost:.4f})"
 
 
 def generate_markdown_report(report: Dict[str, Any]) -> str:
@@ -159,18 +233,35 @@ def generate_markdown_report(report: Dict[str, Any]) -> str:
     ])
 
     if validation and validation.get("comparison"):
-        comp = validation["comparison"]
+        comp = validation["comparison"] or {}
         base = validation.get("baseline") or {}
         treat = validation.get("treatment") or {}
+        b_seeds = base.get("independent_training_runs", "—")
+        t_seeds = treat.get("independent_training_runs", "—")
         lines.extend([
-            "| Arm | Policy / Reward | Mean Fitness | Success Rate |",
-            "|---|---|---|---|",
-            f"| **Baseline** | Default Environment Reward | {base.get('mean_fitness', 'N/A')} | {base.get('success_rate', 'N/A')} |",
-            f"| **Forge Winner** | {best.get('label', 'Discovered Reward')} | {treat.get('mean_fitness', 'N/A')} | {treat.get('success_rate', 'N/A')} |",
+            f"| Arm | Policy / Reward | Mean Fitness | 95% CI | Seeds |",
+            "|---|---|---|---|---|",
+            f"| **Baseline** | Default environment reward | {_fmt_num(base.get('estimate'))} | {_fmt_ci(base.get('confidence_interval'))} | {b_seeds} |",
+            f"| **Forge Winner** | {best.get('label', 'Discovered reward')} | {_fmt_num(treat.get('estimate'))} | {_fmt_ci(treat.get('confidence_interval'))} | {t_seeds} |",
             "",
-            f"**Outcome Summary:** {comp.get('summary', 'Treatment validated across multiple random seeds.')}",
+            f"**Paired difference (winner − baseline):** {_fmt_num(comp.get('estimate'), 2)} "
+            f"(95% CI {_fmt_ci(comp.get('confidence_interval'), signed=True)}, "
+            f"{comp.get('paired_training_seeds', 0)} paired seeds)",
             "",
         ])
+        outcome = validation_outcome(validation)
+        summary = {
+            "better": "The Forge reward beat the default reward; the confidence interval excludes zero.",
+            "worse": "The Forge reward did worse than the default reward; the confidence interval excludes zero.",
+            "no_difference": "No statistically significant difference: the confidence interval includes zero.",
+            "inconclusive": f"Inconclusive: {comp.get('reason') or 'a paired comparison could not be computed.'}",
+        }.get(outcome, "Validation pending.")
+        claim = "claim-ready" if comp.get("claim_ready") else "exploratory (not claim-ready)"
+        lines.append(f"**Outcome Summary:** {summary} Evidence level: {claim}.")
+        lines.append("")
+        caveat = report.get("ceiling_caveat")
+        if caveat:
+            lines.extend([f"> ⚠ **Caveat:** {caveat}", ""])
     else:
         lines.append("*Validation data pending or unavailable.*\n")
 
@@ -194,8 +285,9 @@ def generate_markdown_report(report: Dict[str, Any]) -> str:
         "## 5. Provenance",
         "",
         f"- **Prompt Template:** `{report.get('provenance', {}).get('prompt_version', 'forge-v1')}`",
-        f"- **LLM Model:** `{report.get('provenance', {}).get('llm_model', 'N/A')}`",
-        f"- **Estimated Token Usage:** {report.get('provenance', {}).get('usage', {}).get('total_tokens', 0):,} tokens (${report.get('provenance', {}).get('usage', {}).get('cost_usd', 0.0):.4f})",
+        f"- **Reward design engine:** `{_engine_label(report.get('provenance', {}))}`",
+        f"- **Model / client:** `{report.get('provenance', {}).get('llm_model') or 'N/A'}`",
+        f"- **LLM usage:** {_usage_label(report.get('provenance', {}))}",
         "",
         "---",
         "*Generated automatically by RL Studio — Reward Forge*",
