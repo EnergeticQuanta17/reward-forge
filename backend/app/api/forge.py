@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import os
+import threading
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -29,7 +30,9 @@ from forge.models import (
     PatchContractRequest,
     ForgeRecord,
     RewardCandidate,
+    Usage,
 )
+from forge.llm import get_llm_provider
 from forge.orchestrator import get_forge_orchestrator
 from forge.report import build_report_data, generate_markdown_report
 
@@ -38,19 +41,107 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/forge", tags=["forge"])
 
 
-def _check_provider_ready() -> bool:
-    provider = os.getenv("FORGE_LLM_PROVIDER", FORGE_LLM_PROVIDER).lower()
-    if provider == "fake":
+def _check_provider_ready(engine: Optional[str] = None) -> bool:
+    eng = (engine or os.getenv("FORGE_LLM_PROVIDER", FORGE_LLM_PROVIDER)).lower()
+    if eng in ("fake", "agent", "mcp-agent"):
         return True
     return bool(os.getenv("ANTHROPIC_API_KEY"))
 
 
+def _broadcast_forge(event_type: str, data: Dict[str, Any]) -> None:
+    try:
+        from app import state
+        manager = getattr(state, "manager", None)
+        if manager and hasattr(manager, "broadcast_to_all"):
+            msg = json.dumps({"type": event_type, "data": data})
+            loop = getattr(state, "main_loop", None)
+            if loop and loop.is_running():
+                asyncio.run_coroutine_threadsafe(manager.broadcast_to_all(msg), loop)
+            else:
+                try:
+                    cur_loop = asyncio.get_running_loop()
+                    if cur_loop.is_running():
+                        asyncio.create_task(manager.broadcast_to_all(msg))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+
+def _run_draft_in_thread(forge_id: str, goal: str, environment_id: str, candidate_count: int, engine: str):
+    store = get_forge_store()
+    try:
+        provider = get_llm_provider(engine, forge_id=forge_id)
+        contract, usage = draft_contract(
+            goal=goal,
+            environment_id=environment_id,
+            candidate_count=candidate_count,
+            provider=provider,
+        )
+
+        forge = store.get_forge(forge_id, include_children=False)
+        if not forge:
+            return
+        if forge.status == "cancelled":
+            return
+
+        forge.contract = contract
+        forge.status = "awaiting_approval"
+        forge.usage.prompt_tokens += usage.prompt_tokens
+        forge.usage.completion_tokens += usage.completion_tokens
+        forge.usage.total_tokens += usage.total_tokens
+        if usage.cost_usd is not None:
+            forge.usage.cost_usd = (forge.usage.cost_usd or 0.0) + usage.cost_usd
+        else:
+            forge.usage.cost_usd = None
+
+        store.update_forge(forge)
+        _broadcast_forge("forge_updated", forge.model_dump())
+    except Exception as e:
+        logger.error(f"Async drafting failed for {forge_id}: {e}", exc_info=True)
+        forge = store.get_forge(forge_id, include_children=False)
+        if forge and forge.status != "cancelled":
+            forge.status = "failed"
+            forge.error = f"Drafting failed: {e}"
+            store.update_forge(forge)
+            _broadcast_forge("forge_updated", forge.model_dump())
+
+
 @router.get("/capabilities")
 async def get_capabilities():
-    """Return configured LLM provider, judge status, supported environments, and presets."""
-    ready = _check_provider_ready()
+    """Return configured LLM provider, judge status, supported environments, presets, and engines."""
+    store = get_forge_store()
+    heartbeat = store.get_agent_heartbeat()
+    now_ts = datetime.now(timezone.utc).timestamp()
+    agent_connected = False
+    client_info = None
+    if heartbeat and heartbeat.get("last_seen"):
+        try:
+            seen_dt = datetime.fromisoformat(heartbeat["last_seen"].replace("Z", "+00:00"))
+            if now_ts - seen_dt.timestamp() <= 60.0:
+                agent_connected = True
+                client_info = f"{heartbeat['client_name']} {heartbeat.get('client_version', '')}".strip()
+        except Exception:
+            pass
+
+    anthropic_ready = bool(os.getenv("ANTHROPIC_API_KEY"))
     provider = os.getenv("FORGE_LLM_PROVIDER", FORGE_LLM_PROVIDER).lower()
-    model = "fake-fixture" if provider == "fake" else os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL)
+    model = (
+        client_info if provider == "agent"
+        else ("fake-fixture" if provider == "fake" else os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL))
+    )
+
+    engines = {
+        "agent": {"connected": agent_connected, "client": client_info},
+        "anthropic": {"ready": anthropic_ready},
+        "fake": {"ready": True},
+    }
+
+    ready = (
+        agent_connected if provider == "agent"
+        else (True if provider == "fake" else anthropic_ready)
+    )
+
     return {
         "provider": provider,
         "model": model,
@@ -58,22 +149,27 @@ async def get_capabilities():
         "supported_envs": FORGE_SUPPORTED_ENVS,
         "presets": PRESETS,
         "provider_ready": ready,
+        "engines": engines,
     }
 
 
 @router.post("/draft")
 async def create_draft(req: DraftForgeRequest):
-    """Propose an approved contract draft from the user's natural language goal."""
+    """Propose an approved contract draft from the user's natural language goal (asynchronously)."""
     if req.environment_id not in FORGE_SUPPORTED_ENVS:
         raise HTTPException(
             status_code=422,
             detail=f"Environment '{req.environment_id}' is not supported. Supported environments: {list(FORGE_SUPPORTED_ENVS.keys())}",
         )
 
-    if not _check_provider_ready():
+    engine = req.engine or os.getenv("FORGE_LLM_PROVIDER", FORGE_LLM_PROVIDER).lower()
+    if engine not in ("agent", "anthropic", "fake"):
+        engine = "agent"
+
+    if engine == "anthropic" and not os.getenv("ANTHROPIC_API_KEY"):
         raise HTTPException(
             status_code=503,
-            detail="LLM provider is not ready. Set ANTHROPIC_API_KEY or configure FORGE_LLM_PROVIDER=fake in backend.",
+            detail="Anthropic engine requires ANTHROPIC_API_KEY set in backend/.env",
         )
 
     preset_name = req.preset if req.preset in PRESETS else "standard"
@@ -81,40 +177,45 @@ async def create_draft(req: DraftForgeRequest):
     candidate_count = preset_cfg["candidates"]
     total_generations = preset_cfg["generations"]
 
-    provider = os.getenv("FORGE_LLM_PROVIDER", FORGE_LLM_PROVIDER).lower()
-    llm_model = "fake-fixture" if provider == "fake" else os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL)
-
-    try:
-        contract, usage = await asyncio.to_thread(
-            draft_contract,
-            goal=req.goal,
-            environment_id=req.environment_id,
-            candidate_count=candidate_count,
-        )
-    except Exception as e:
-        logger.error(f"Failed to draft contract: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to generate contract draft: {e}")
-
     forge_id = f"forge_{uuid.uuid4().hex[:12]}"
+    store = get_forge_store()
+
+    heartbeat = store.get_agent_heartbeat()
+    client_name = heartbeat["client_name"] if heartbeat else "MCP client"
+    client_ver = heartbeat.get("client_version", "") if heartbeat else ""
+    client_str = f"{client_name} {client_ver}".strip()
+
+    llm_provider = "mcp-agent" if engine == "agent" else engine
+    llm_model = (
+        client_str if engine == "agent"
+        else ("fake-fixture" if engine == "fake" else os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL))
+    )
+
     record = ForgeRecord(
         id=forge_id,
         goal=req.goal,
         environment_id=req.environment_id,
         algorithm_id=FORGE_SUPPORTED_ENVS.get(req.environment_id, "PPO"),
         preset=preset_name,
-        status="awaiting_approval",
-        contract=contract,
+        status="drafting",
+        contract=None,
         settings={"candidate_count": candidate_count},
         prompt_version=PROMPT_VERSION,
-        llm_provider=provider,
+        engine=engine,
+        llm_provider=llm_provider,
         llm_model=llm_model,
         current_generation=0,
         total_generations=total_generations,
-        usage=usage,
+        usage=Usage(cost_usd=None if engine == "agent" else 0.0),
     )
 
-    store = get_forge_store()
     store.create_forge(record)
+    t = threading.Thread(
+        target=_run_draft_in_thread,
+        args=(forge_id, req.goal, req.environment_id, candidate_count, engine),
+        daemon=True,
+    )
+    t.start()
     return record.model_dump()
 
 
@@ -192,6 +293,7 @@ async def cancel_forge(forge_id: str):
 
     orchestrator = get_forge_orchestrator()
     await orchestrator.cancel(forge_id)
+    store.cancel_agent_tasks_for_forge(forge_id)
     updated = store.get_forge(forge_id)
     return updated.model_dump() if updated else forge.model_dump()
 

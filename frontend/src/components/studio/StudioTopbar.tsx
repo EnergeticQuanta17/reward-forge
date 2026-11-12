@@ -7,12 +7,17 @@ import { findNavigationItem } from "@/config/studio-navigation";
 import { useWebSocket } from "@/context/WebSocketContext";
 import { ThemeToggle } from "./ThemeToggle";
 import { useSetupMode } from "@/pages/training-studio/setup-mode";
+import { useForgeCapabilities } from "@/pages/forge/forge-data";
 
 export function StudioTopbar() {
   const { pathname } = useLocation();
   const [setupMode, setSetupMode] = useSetupMode();
   const current = findNavigationItem(pathname);
   const { connectionState, forceReconnect } = useWebSocket();
+  const { data: forgeCapabilities } = useForgeCapabilities();
+
+  const agentConnected = forgeCapabilities?.engines?.agent?.connected ?? false;
+  const agentClient = forgeCapabilities?.engines?.agent?.client || "MCP agent";
 
   // Find primary section from the 4 studio navigation items (U3)
   const primarySection = useMemo(() => {
@@ -75,6 +80,14 @@ export function StudioTopbar() {
           <span className={`size-1.5 rounded-full ${connectionState.isConnected ? "bg-success" : connectionState.isConnecting ? "bg-warning animate-pulse" : "bg-muted-foreground"}`} />
           {connectionState.isConnected ? "Connected" : connectionState.isConnecting ? "Connecting" : "Offline"}
         </button>
+        {/* Agent Connection Pill (5.3) */}
+        <div
+          title={agentConnected ? `Agent connected: ${agentClient}` : "No MCP agent connected. Connect via Claude Code: claude mcp add rl-studio ..."}
+          className="hidden items-center gap-1.5 rounded-md px-2 py-1 text-[0.65rem] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:flex font-mono"
+        >
+          <span className={`size-1.5 rounded-full ${agentConnected ? "bg-emerald-400 animate-pulse" : "bg-muted-foreground/40"}`} />
+          <span>{agentConnected ? `Agent: ${agentClient}` : "Agent: Offline"}</span>
+        </div>
         <Link to="/experiment-queue" aria-label="Open run notifications" className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
           <Bell className="size-3.5" />
         </Link>

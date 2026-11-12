@@ -28,12 +28,14 @@ import {
   usePauseForge,
   useResumeForge,
   useCancelForge,
+  useAgentTasks,
 } from "./forge-data";
 import { CandidateGrid } from "./CandidateGrid";
 import { CandidateDrawer } from "./CandidateDrawer";
 import { EvolutionTree } from "./EvolutionTree";
 import { ForgeReport } from "./ForgeReport";
 import { ReflectionFeed } from "./ReflectionFeed";
+import { WaitingForAgentCard } from "./WaitingForAgentCard";
 
 function toStudioStatus(status: string): StudioStatus {
   switch (status) {
@@ -68,6 +70,7 @@ export default function ForgeRun({
   const pauseMutation = usePauseForge(forge.id);
   const resumeMutation = useResumeForge(forge.id);
   const cancelMutation = useCancelForge(forge.id);
+  const { data: agentTasks } = useAgentTasks(forge.id);
 
   const [selectedCandidate, setSelectedCandidate] = useState<RewardCandidate | null>(null);
 
@@ -76,6 +79,10 @@ export default function ForgeRun({
   const isValidating = forge.status === "validating";
   const isCompleted = forge.status === "completed";
   const isFailed = forge.status === "failed";
+  const hasActiveAgentTask = Boolean(
+    forge.engine === "agent" &&
+    agentTasks?.some((t) => t.status === "pending" || t.status === "claimed")
+  );
 
   const [activeTab, setActiveTab] = useState<string>(
     isCompleted || isValidating ? "report" : "candidates"
@@ -167,6 +174,11 @@ export default function ForgeRun({
           )}
         </div>
       </div>
+
+      {/* Active Agent Task Card */}
+      {hasActiveAgentTask && !isCompleted && !isFailed && (
+        <WaitingForAgentCard forge={forge} context="run" />
+      )}
 
       {/* Failure Alert Banner */}
       {isFailed && (

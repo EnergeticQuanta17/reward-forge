@@ -109,6 +109,8 @@ export type ForgeRecord = {
   environment_id: string;
   algorithm_id: string;
   preset: "quick" | "standard" | "thorough";
+  engine?: "agent" | "anthropic" | "fake";
+  model_self_reported?: boolean;
   status:
     | "drafting"
     | "awaiting_approval"
@@ -122,6 +124,12 @@ export type ForgeRecord = {
   total_generations: number;
   llm_provider?: string;
   llm_model?: string;
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+    cost_usd?: number | null;
+  };
   error?: string | null;
   contract?: GoalContractDraft | null;
   candidates: RewardCandidate[];
@@ -148,8 +156,14 @@ export type ForgeCapabilities = {
   provider: string;
   model: string;
   provider_ready: boolean;
+  supported_envs?: Record<string, string>;
   supported_environments: string[];
   presets: Record<string, { candidates: number; generations: number; eval_episodes: number; validation_seeds: number }>;
+  engines?: {
+    agent: { connected: boolean; client: string | null };
+    anthropic: { ready: boolean };
+    fake: { ready: boolean };
+  };
 };
 
 export type DraftForgeRequest = {
@@ -157,6 +171,26 @@ export type DraftForgeRequest = {
   environment_id: string;
   algorithm_id?: string;
   preset?: string;
+  engine?: "agent" | "anthropic" | "fake";
+};
+
+export type AgentTask = {
+  id: string;
+  forge_id: string;
+  kind: "contract" | "reflection" | "repair" | "judge";
+  status: "pending" | "claimed" | "completed" | "expired" | "cancelled";
+  system_prompt: string;
+  user_prompt: string;
+  json_schema: string;
+  image_paths: string[];
+  result?: string | null;
+  error?: string | null;
+  attempts: number;
+  created_at: string;
+  claimed_at?: string | null;
+  completed_at?: string | null;
+  claimed_by?: string | null;
+  instructions?: string;
 };
 
 export type PatchContractRequest = {
@@ -422,5 +456,22 @@ export function usePromoteCandidate(forgeId: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["forge", forgeId] });
     },
+  });
+}
+
+export async function fetchAgentTasks(forgeId?: string, status?: string): Promise<AgentTask[]> {
+  const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:8000";
+  const url = new URL(`${API_BASE}/api/agent/tasks`, origin);
+  if (forgeId) url.searchParams.set("forge_id", forgeId);
+  if (status) url.searchParams.set("status", status);
+  return readJson<AgentTask[]>(await fetch(url.toString()));
+}
+
+export function useAgentTasks(forgeId?: string, status?: string) {
+  return useQuery({
+    queryKey: ["agent-tasks", forgeId, status ?? "all"],
+    queryFn: () => fetchAgentTasks(forgeId, status),
+    refetchInterval: 1500,
+    refetchIntervalInBackground: true,
   });
 }

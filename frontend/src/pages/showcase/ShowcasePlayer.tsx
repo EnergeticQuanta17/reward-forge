@@ -27,6 +27,9 @@ export type ShowcaseData = {
   preset: string;
   recorded_at?: string;
   headline?: string;
+  llm_provider?: string;
+  llm_model?: string;
+  cost_usd?: number | null;
   contract?: {
     interpretation?: string;
     fitness?: {
@@ -620,6 +623,16 @@ export function ShowcasePlayer({
           </div>
         </div>
       )}
+
+      {/* Showcase Provenance Footer (5.4) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4 text-xs text-muted-foreground font-mono">
+        <div>
+          Reward design: <strong className="text-foreground">{data.llm_provider === "mcp-agent" ? "MCP agent" : (data.llm_provider || "Automated")}</strong> ({data.llm_model || "claude-code"})
+        </div>
+        <div>
+          LLM Cost: <strong className="text-foreground">{data.llm_provider === "mcp-agent" || data.cost_usd == null ? "— (your own plan)" : `$${Number(data.cost_usd).toFixed(3)}`}</strong>
+        </div>
+      </div>
     </div>
   );
 }

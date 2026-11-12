@@ -35,6 +35,7 @@ def test_capabilities_endpoint(client):
 
 
 def test_draft_and_contract_patch_flow(client):
+    import time
     # 1. Draft
     draft_res = client.post("/api/forge/draft", json={
         "goal": "Keep the pole perfectly vertical and avoid track edges.",
@@ -44,6 +45,15 @@ def test_draft_and_contract_patch_flow(client):
     assert draft_res.status_code == 200
     forge = draft_res.json()
     forge_id = forge["id"]
+    assert forge["status"] in ("drafting", "awaiting_approval")
+
+    # Wait for async drafting to complete
+    for _ in range(50):
+        res = client.get(f"/api/forge/{forge_id}")
+        if res.json()["status"] == "awaiting_approval":
+            forge = res.json()
+            break
+        time.sleep(0.1)
     assert forge["status"] == "awaiting_approval"
     assert forge["contract"] is not None
     assert len(forge["contract"]["candidates"]) > 0

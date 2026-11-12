@@ -534,8 +534,8 @@ const Dashboard = () => {
         let toastDescription = `Final reward: ${completionData.total_reward?.toFixed(2) || 'N/A'}`;
 
         // Local variables for display to allow for overrides
-        let displayOutcome = completionData.outcome || 'Demo Finished';
-        let displayReason = completionData.outcome_reason || `Final reward: ${completionData.total_reward?.toFixed(2) || 'N/A'}`;
+        const displayOutcome = completionData.outcome || 'Demo Finished';
+        const displayReason = completionData.outcome_reason || `Final reward: ${completionData.total_reward?.toFixed(2) || 'N/A'}`;
 
         // Handle outcome for a more descriptive message
         if (displayOutcome) {

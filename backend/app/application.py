@@ -85,7 +85,7 @@ def create_app() -> FastAPI:
     app.websocket("/ws")(websocket_endpoint)
 
     # --- REST routers ---
-    from app.api import health, sessions, environments, algorithms, models, xrl, jobs, policies, lineage, studies, forge
+    from app.api import health, sessions, environments, algorithms, models, xrl, jobs, policies, lineage, studies, forge, agent
     for router in [
         health.router,
         sessions.router,
@@ -98,6 +98,7 @@ def create_app() -> FastAPI:
         lineage.router,
         studies.router,
         forge.router,
+        agent.router,
     ]:
         app.include_router(router)
 

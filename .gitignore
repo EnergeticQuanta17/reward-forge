@@ -45,6 +45,9 @@ output/
 .playwright-cli/
 .playwright-mcp/
 frontend/test-results/
+.pytest_cache/
+**/.pytest_cache/
+**/.venv/
 :memory:.ses
 *.ses
 __pycache__/

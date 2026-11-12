@@ -29,6 +29,8 @@ import {
 } from "./forge-data";
 import envRefData from "@/config/environment-reference.json";
 
+import { WaitingForAgentCard } from "./WaitingForAgentCard";
+
 export default function ForgeContract({
   forge,
   onContractUpdated,
@@ -91,10 +93,15 @@ export default function ForgeContract({
     return `≈ ${totalRuns} training runs · ${timeEst} on 3 workers · ${llmCost}`;
   }, [forge.preset, forge.environment_id, candidates.length, forge.llm_provider]);
 
-  if (!contract) {
+  if (!contract || forge.status === "drafting") {
     return (
-      <div className="studio-page py-12 text-center text-muted-foreground">
-        No contract available for this forge.
+      <div className="studio-page space-y-6">
+        <PageHeader
+          eyebrow="Initial Goal Framing & DSL Contract"
+          title="Goal Contract Drafting"
+          description="Your external AI agent is formulating mathematical reward functions to accomplish your goal."
+        />
+        <WaitingForAgentCard forge={forge} context="contract" />
       </div>
     );
   }

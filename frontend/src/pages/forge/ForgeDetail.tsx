@@ -38,7 +38,7 @@ export default function ForgeDetail() {
     );
   }
 
-  if (forge.status === "awaiting_approval") {
+  if (forge.status === "awaiting_approval" || forge.status === "drafting") {
     return <ForgeContract forge={forge} />;
   }
 

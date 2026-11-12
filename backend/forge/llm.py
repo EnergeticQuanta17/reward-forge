@@ -258,12 +258,15 @@ class AnthropicProvider:
         )
 
 
-def get_llm_provider(provider_type: Optional[str] = None) -> LLMProvider:
+def get_llm_provider(provider_type: Optional[str] = None, forge_id: Optional[str] = None) -> LLMProvider:
     """Factory for LLM providers."""
     p_type = provider_type or os.getenv("FORGE_LLM_PROVIDER", FORGE_LLM_PROVIDER)
     if p_type.lower() == "fake":
         return FakeProvider()
     elif p_type.lower() == "anthropic":
         return AnthropicProvider()
+    elif p_type.lower() in ("agent", "mcp-agent"):
+        from .agent_bridge import AgentBridgeProvider
+        return AgentBridgeProvider(forge_id=forge_id or "")
     else:
         raise ValueError(f"Unknown LLM provider: {p_type}")

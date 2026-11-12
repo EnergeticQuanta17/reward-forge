@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "rl-studio": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${CLAUDE_PLUGIN_ROOT}/../mcp",
+        "rl-studio-mcp"
+      ],
+      "env": {}
+    }
+  }
+}

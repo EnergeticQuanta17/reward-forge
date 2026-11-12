@@ -21,10 +21,13 @@ from .config import (
     VALIDATION_SEEDS,
     MAX_REPAIR_ROUNDS,
     PROMPT_VERSION,
+    FORGE_AGENT_JUDGE,
 )
+from .agent_bridge import AgentTimeout
 from .designer import reflect_and_propose, repair
 from .diagnostics import compute_diagnostics, rank_candidates
-from .judge import evaluate_visual_alignment
+from .judge import evaluate_visual_alignment, evaluate_visual_alignment_batch
+from .llm import get_llm_provider
 from .models import (
     ForgeRecord,
     RewardCandidate,
@@ -280,6 +283,7 @@ class ForgeOrchestrator:
             total_generations = preset_cfg["generations"]
             candidate_count = preset_cfg["candidates"]
             timesteps = SEARCH_TIMESTEPS.get(forge.environment_id, 30_000)
+            provider = get_llm_provider(forge.engine, forge_id=forge_id)
 
             # 1. Initialize Lineage root if needed
             if not forge.lineage_root_id:
@@ -350,11 +354,12 @@ class ForgeOrchestrator:
                         repair_round = 0
                         while static_errs and repair_round < MAX_REPAIR_ROUNDS:
                             try:
-                                draft, usage = repair(draft, static_errs, forge.environment_id)
+                                draft, usage = repair(draft, static_errs, forge.environment_id, provider=provider)
                                 forge.usage.prompt_tokens += usage.prompt_tokens
                                 forge.usage.completion_tokens += usage.completion_tokens
                                 forge.usage.total_tokens += usage.total_tokens
-                                forge.usage.cost_usd += usage.cost_usd
+                                if usage.cost_usd is not None:
+                                    forge.usage.cost_usd = (forge.usage.cost_usd or 0.0) + usage.cost_usd
                                 static_errs = validate_candidate_static(draft, forge.environment_id)
                             except Exception:
                                 break
@@ -456,6 +461,7 @@ class ForgeOrchestrator:
                     await self._wait_for_jobs(job_ids_to_await, timeout=cand_timeout)
 
                 # Step 2c: Ingest results, run visual judge, and compute diagnostics
+                # Pre-collect completed jobs and evaluation artifacts
                 for cand in candidates:
                     if cand.status in ("queued", "training"):
                         job_id = cand.job_ids[0] if cand.job_ids else None
@@ -475,7 +481,6 @@ class ForgeOrchestrator:
                             except Exception:
                                 pass
 
-                        # Extract evaluation from run artifacts
                         eval_data = None
                         if job.sessionId:
                             try:
@@ -509,23 +514,65 @@ class ForgeOrchestrator:
                                 "episode_length_mean": 100.0,
                                 "termination_rate": 0.0,
                             }
-
                         cand.evaluation = eval_data
 
-                        # Visual alignment judge on keyframes (offloaded to thread)
-                        keyframe_paths = eval_data.get("keyframe_paths", [])
-                        judge_verdict, judge_usage = await asyncio.to_thread(
-                            evaluate_visual_alignment,
-                            goal=forge.goal,
-                            environment_id=forge.environment_id,
-                            keyframe_paths=keyframe_paths,
-                            telemetry=eval_data,
+                # In agent mode, batch visual judge calls into a single task per generation
+                judge_map: Dict[str, Any] = {}
+                completed_cands = [c for c in candidates if c.status in ("queued", "training") and c.evaluation]
+                if forge.engine == "agent" and FORGE_AGENT_JUDGE and completed_cands:
+                    batch_items = [
+                        {
+                            "candidate_id": c.id,
+                            "label": c.label,
+                            "keyframe_paths": (c.evaluation or {}).get("keyframe_paths", []),
+                            "telemetry": c.evaluation or {},
+                        }
+                        for c in completed_cands
+                    ]
+                    batch_verdict, judge_usage = await asyncio.to_thread(
+                        evaluate_visual_alignment_batch,
+                        goal=forge.goal,
+                        environment_id=forge.environment_id,
+                        candidates_data=batch_items,
+                        provider=provider,
+                    )
+                    forge.usage.prompt_tokens += judge_usage.prompt_tokens
+                    forge.usage.completion_tokens += judge_usage.completion_tokens
+                    forge.usage.total_tokens += judge_usage.total_tokens
+                    if judge_usage.cost_usd is not None:
+                        forge.usage.cost_usd = (forge.usage.cost_usd or 0.0) + judge_usage.cost_usd
+
+                    from .models import JudgeVerdict
+                    for v in batch_verdict.verdicts:
+                        judge_map[v.candidate_id] = JudgeVerdict(
+                            alignment=v.alignment,
+                            behavior_summary=v.behavior_summary,
+                            matches_goal=v.matches_goal,
+                            concerns=v.concerns,
                         )
+
+                for cand in candidates:
+                    if cand.status in ("queued", "training") and cand.evaluation:
+                        eval_data = cand.evaluation
+                        if cand.id in judge_map:
+                            judge_verdict = judge_map[cand.id]
+                        else:
+                            keyframe_paths = eval_data.get("keyframe_paths", [])
+                            judge_verdict, judge_usage = await asyncio.to_thread(
+                                evaluate_visual_alignment,
+                                goal=forge.goal,
+                                environment_id=forge.environment_id,
+                                keyframe_paths=keyframe_paths,
+                                telemetry=eval_data,
+                                provider=provider,
+                            )
+                            forge.usage.prompt_tokens += judge_usage.prompt_tokens
+                            forge.usage.completion_tokens += judge_usage.completion_tokens
+                            forge.usage.total_tokens += judge_usage.total_tokens
+                            if judge_usage.cost_usd is not None:
+                                forge.usage.cost_usd = (forge.usage.cost_usd or 0.0) + judge_usage.cost_usd
+
                         cand.judge = judge_verdict
-                        forge.usage.prompt_tokens += judge_usage.prompt_tokens
-                        forge.usage.completion_tokens += judge_usage.completion_tokens
-                        forge.usage.total_tokens += judge_usage.total_tokens
-                        forge.usage.cost_usd += judge_usage.cost_usd
 
                         # Diagnostics & reward hacking detection
                         draft_cand = RewardCandidateDraft(
@@ -578,13 +625,17 @@ class ForgeOrchestrator:
                             generation=gen,
                             candidates_summary=cands_summary,
                             candidate_count=candidate_count,
+                            provider=provider,
                         )
                         forge.usage.prompt_tokens += usage.prompt_tokens
                         forge.usage.completion_tokens += usage.completion_tokens
                         forge.usage.total_tokens += usage.total_tokens
-                        forge.usage.cost_usd += usage.cost_usd
+                        if usage.cost_usd is not None:
+                            forge.usage.cost_usd = (forge.usage.cost_usd or 0.0) + usage.cost_usd
                     except Exception as e:
                         logger.warning(f"Reflection LLM call failed, using deterministic fallback: {e}")
+                        is_agent_timeout = isinstance(e, AgentTimeout) or "Agent task" in str(e) or "timed out" in str(e).lower()
+                        fallback_label = "fallback: agent did not respond" if is_agent_timeout else "fallback: weight perturbation (LLM unavailable)"
                         # Deterministic mutation fallback: ±30% weight perturbation
                         best = rank_candidates(evaluated_this_gen)[0]
                         mutated_terms = []
@@ -598,14 +649,19 @@ class ForgeOrchestrator:
                             ))
                         fallback_cand = RewardCandidateDraft(
                             label=f"Refined {best.label[:25]}",
-                            strategy="fallback: weight perturbation (LLM unavailable)",
+                            strategy=fallback_label,
                             base_reward_mode=best.base_reward_mode,
                             terms=mutated_terms,
                             parent_candidate_id=best.id,
                         )
                         from .models import ReflectionDraft, CandidateVerdict
+                        analysis_msg = (
+                            "Automatic reflection fallback applied: MCP agent did not respond within timeout."
+                            if is_agent_timeout
+                            else "Automatic reflection fallback applied due to LLM provider unavailability."
+                        )
                         reflection_draft = ReflectionDraft(
-                            analysis="Automatic reflection fallback applied due to LLM provider unavailability.",
+                            analysis=analysis_msg,
                             per_candidate=[
                                 CandidateVerdict(candidate_id=c.id, verdict="promising" if not c.flags else "hacking", reason="Automated verdict")
                                 for c in evaluated_this_gen

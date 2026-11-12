@@ -169,6 +169,29 @@ export function ForgeReport({ forge }: ForgeReportProps) {
           </div>
         </div>
 
+        {/* Provenance Strip (5.4) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3 text-xs text-muted-foreground font-mono">
+          <div>
+            {forge.engine === "agent" || forge.llm_provider === "mcp-agent" ? (
+              <span>
+                Reward design: <strong className="text-foreground">MCP agent</strong> ({forge.llm_model || "claude-code"})
+              </span>
+            ) : (
+              <span>
+                Reward design: <strong className="text-foreground">{forge.llm_provider || "Direct API"}</strong> ({forge.llm_model || "default"})
+              </span>
+            )}
+          </div>
+          <div>
+            <span>LLM Cost: </span>
+            <strong className="text-foreground">
+              {forge.engine === "agent" || forge.llm_provider === "mcp-agent" || forge.usage?.cost_usd == null
+                ? "— (your own plan)"
+                : `$${Number(forge.usage.cost_usd).toFixed(3)}`}
+            </strong>
+          </div>
+        </div>
+
         {/* Data-Derived Headline */}
         <div className="rounded-lg bg-muted/60 p-4 border border-border/80">
           <p className="text-sm font-semibold text-foreground leading-relaxed">

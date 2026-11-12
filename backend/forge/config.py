@@ -1,9 +1,12 @@
 import os
 from typing import Dict, Any
 
-FORGE_LLM_PROVIDER = os.getenv("FORGE_LLM_PROVIDER", "anthropic")   # "anthropic" | "fake"
+FORGE_LLM_PROVIDER = os.getenv("FORGE_LLM_PROVIDER", "agent")   # "agent" | "anthropic" | "fake"
 FORGE_LLM_MODEL = os.getenv("FORGE_LLM_MODEL", "claude-opus-5-5")
 FORGE_JUDGE_ENABLED = os.getenv("FORGE_JUDGE_ENABLED", "true").lower() == "true"
+FORGE_AGENT_TIMEOUT_S = int(os.getenv("FORGE_AGENT_TIMEOUT_S", "1800"))
+FORGE_AGENT_JUDGE = os.getenv("FORGE_AGENT_JUDGE", "true").lower() == "true"
+RL_STUDIO_AGENT_TOKEN = os.getenv("RL_STUDIO_AGENT_TOKEN", "")
 
 FORGE_SUPPORTED_ENVS: Dict[str, str] = {
     "CartPole-v1": "PPO",

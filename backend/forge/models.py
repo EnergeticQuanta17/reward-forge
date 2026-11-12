@@ -1,5 +1,5 @@
 from typing import List, Optional, Dict, Any, Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 
 class FitnessSpec(BaseModel):
@@ -55,7 +55,7 @@ class Usage(BaseModel):
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
-    cost_usd: float = 0.0
+    cost_usd: Optional[float] = 0.0
 
 
 class HackingFlag(BaseModel):
@@ -89,6 +89,39 @@ class JudgeVerdict(BaseModel):
     skipped: Optional[str] = None
 
 
+class CandidateJudgeVerdict(BaseModel):
+    """Judge evaluation for a specific candidate in a batch."""
+    candidate_id: str
+    alignment: int = Field(ge=0, le=10)
+    behavior_summary: str
+    matches_goal: bool
+    concerns: List[str] = Field(default_factory=list)
+
+
+class JudgeBatchVerdict(BaseModel):
+    """Batched VLM Judge evaluation result across all generation candidates."""
+    verdicts: List[CandidateJudgeVerdict] = Field(default_factory=list)
+
+
+class AgentTask(BaseModel):
+    """Asynchronous pending task for an MCP agent client."""
+    id: str
+    forge_id: str
+    kind: Literal["contract", "reflection", "repair", "judge"]
+    status: Literal["pending", "claimed", "completed", "expired", "cancelled"] = "pending"
+    system_prompt: str
+    user_prompt: str
+    json_schema: str
+    image_paths: List[str] = Field(default_factory=list)
+    result: Optional[str] = None
+    error: Optional[str] = None
+    attempts: int = 0
+    created_at: str = ""
+    claimed_at: Optional[str] = None
+    completed_at: Optional[str] = None
+    claimed_by: Optional[str] = None
+
+
 class RewardCandidate(BaseModel):
     """Full persistent representation of a candidate within a Forge."""
     id: str
@@ -117,18 +150,21 @@ class RewardCandidate(BaseModel):
 
 class ForgeRecord(BaseModel):
     """Top-level record for an automated Reward Forge run."""
+    model_config = ConfigDict(protected_namespaces=())
     id: str
     goal: str
     environment_id: str
     algorithm_id: str = "PPO"
     preset: str = "standard"
-    status: Literal["draft", "awaiting_approval", "running", "paused", "validating", "completed", "failed", "cancelled"] = "draft"
+    status: Literal["drafting", "draft", "awaiting_approval", "running", "paused", "validating", "completed", "failed", "cancelled"] = "drafting"
     contract: Optional[GoalContractDraft] = None
     settings: Dict[str, Any] = Field(default_factory=dict)
     lineage_root_id: Optional[str] = None
     prompt_version: str = "forge-v2"
-    llm_provider: str = "anthropic"
+    engine: Literal["agent", "anthropic", "fake"] = "agent"
+    llm_provider: str = "mcp-agent"
     llm_model: str = ""
+    model_self_reported: bool = False
     current_generation: int = 0
     total_generations: int = 1
     usage: Usage = Field(default_factory=Usage)
@@ -146,6 +182,7 @@ class DraftForgeRequest(BaseModel):
     goal: str = Field(min_length=10, max_length=600)
     environment_id: str
     preset: str = "standard"
+    engine: Optional[Literal["agent", "anthropic", "fake"]] = None
 
 
 class PatchContractRequest(BaseModel):

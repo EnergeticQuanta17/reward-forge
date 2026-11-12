@@ -14,10 +14,19 @@ import {
   Eye,
   Trash2,
   AlertTriangle,
+  Copy,
+  Check,
 } from "lucide-react";
 import { PageHeader, EmptyState, StatusBadge, type StudioStatus } from "@/components/studio";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 import {
@@ -159,6 +168,19 @@ const PRESETS = [
 ];
 
 type StatusFilter = "all" | "active" | "completed" | "failed";
+type EngineChoice = "agent" | "anthropic" | "fake";
+
+function getInitialEngine(): EngineChoice {
+  try {
+    const saved = localStorage.getItem("forge_engine_choice");
+    if (saved === "agent" || saved === "anthropic" || saved === "fake") {
+      return saved;
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return "agent";
+}
 
 export default function ForgeHome() {
   const navigate = useNavigate();
@@ -170,7 +192,30 @@ export default function ForgeHome() {
   const [goal, setGoal] = useState("");
   const [selectedEnv, setSelectedEnv] = useState("CartPole-v1");
   const [selectedPreset, setSelectedPreset] = useState("quick");
+  const [selectedEngine, setSelectedEngine] = useState<EngineChoice>(getInitialEngine);
+  const [setupDialogOpen, setSetupDialogOpen] = useState(false);
+  const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+
+  const agentConnected = capabilities?.engines?.agent?.connected ?? false;
+  const agentClient = capabilities?.engines?.agent?.client || "mcp-client";
+  const anthropicReady = capabilities?.engines?.anthropic?.ready ?? false;
+
+  const handleSelectEngine = (eng: EngineChoice) => {
+    setSelectedEngine(eng);
+    try {
+      localStorage.setItem("forge_engine_choice", eng);
+    } catch {
+      /* ignore storage errors */
+    }
+  };
+
+  const copyToClipboard = (text: string, id: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedCmd(id);
+    toast({ title: "Copied to clipboard" });
+    setTimeout(() => setCopiedCmd(null), 2000);
+  };
 
   const currentEnv = useMemo(
     () => ENVIRONMENTS.find((e) => e.id === selectedEnv) || ENVIRONMENTS[0],
@@ -191,6 +236,7 @@ export default function ForgeHome() {
         environment_id: selectedEnv,
         algorithm_id: currentEnv.defaultAlgo,
         preset: selectedPreset,
+        engine: selectedEngine,
       });
       navigate(`/forge/${record.id}`);
     } catch (err: unknown) {
@@ -429,6 +475,139 @@ export default function ForgeHome() {
           </div>
         </div>
 
+        {/* Engine Picker Section (5.1) */}
+        <div className="space-y-3 pt-2">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-semibold flex items-center gap-2">
+              <Cpu className="size-4 text-primary" /> Reward Designer Engine
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Choose who generates and refines candidate reward formulas
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* 1. Your AI Agent (MCP) */}
+            <div
+              onClick={() => handleSelectEngine("agent")}
+              className={cn(
+                "cursor-pointer rounded-xl border p-4 text-left transition-all flex flex-col justify-between",
+                selectedEngine === "agent"
+                  ? "border-primary bg-primary/5 ring-1 ring-primary shadow-sm"
+                  : "border-border/80 bg-card hover:border-border hover:bg-accent/40"
+              )}
+            >
+              <div>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Bot className="size-4 text-primary" />
+                    <span className="text-sm font-semibold">Your AI Agent (MCP)</span>
+                  </div>
+                  <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[0.65rem] font-semibold text-primary">
+                    Recommended
+                  </span>
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground leading-normal">
+                  Works with Claude Code and other MCP clients on your existing subscription. No API credits needed.
+                </p>
+              </div>
+
+              <div className="mt-3 pt-3 border-t border-border/50 flex items-center justify-between text-xs">
+                {agentConnected ? (
+                  <span className="flex items-center gap-1.5 text-emerald-400 font-mono text-[0.7rem]">
+                    <span className="size-2 rounded-full bg-emerald-400 animate-pulse" />
+                    Connected · {agentClient}
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1.5 text-muted-foreground font-mono text-[0.7rem]">
+                    <span className="size-2 rounded-full bg-muted-foreground/50" />
+                    Not connected
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSetupDialogOpen(true);
+                  }}
+                  className="text-xs text-primary underline underline-offset-2 hover:text-primary/80"
+                >
+                  Set up
+                </button>
+              </div>
+            </div>
+
+            {/* 2. Anthropic API Key */}
+            <div
+              onClick={() => handleSelectEngine("anthropic")}
+              className={cn(
+                "cursor-pointer rounded-xl border p-4 text-left transition-all flex flex-col justify-between",
+                selectedEngine === "anthropic"
+                  ? "border-primary bg-primary/5 ring-1 ring-primary shadow-sm"
+                  : "border-border/80 bg-card hover:border-border hover:bg-accent/40"
+              )}
+            >
+              <div>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <KeyRound className="size-4 text-primary" />
+                    <span className="text-sm font-semibold">Anthropic API Key</span>
+                  </div>
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground leading-normal">
+                  Direct backend calls to Claude 3.5 / 3.7. Requires ANTHROPIC_API_KEY in backend/.env.
+                </p>
+              </div>
+
+              <div className="mt-3 pt-3 border-t border-border/50 flex items-center justify-between text-xs">
+                {anthropicReady ? (
+                  <span className="flex items-center gap-1.5 text-emerald-400 font-mono text-[0.7rem]">
+                    <span className="size-2 rounded-full bg-emerald-400" />
+                    Ready
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1.5 text-amber-400 font-mono text-[0.7rem]">
+                    <span className="size-2 rounded-full bg-amber-400" />
+                    Key required
+                  </span>
+                )}
+                <span className="text-[0.7rem] text-muted-foreground font-mono">Direct API</span>
+              </div>
+            </div>
+
+            {/* 3. Offline Demo */}
+            <div
+              onClick={() => handleSelectEngine("fake")}
+              className={cn(
+                "cursor-pointer rounded-xl border p-4 text-left transition-all flex flex-col justify-between",
+                selectedEngine === "fake"
+                  ? "border-primary bg-primary/5 ring-1 ring-primary shadow-sm"
+                  : "border-border/80 bg-card hover:border-border hover:bg-accent/40"
+              )}
+            >
+              <div>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Cpu className="size-4 text-primary" />
+                    <span className="text-sm font-semibold">Offline Demo</span>
+                  </div>
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground leading-normal">
+                  Pre-computed domain fixture responses. Test pipelines without spending any tokens.
+                </p>
+              </div>
+
+              <div className="mt-3 pt-3 border-t border-border/50 flex items-center justify-between text-xs">
+                <span className="flex items-center gap-1.5 text-emerald-400 font-mono text-[0.7rem]">
+                  <span className="size-2 rounded-full bg-emerald-400" />
+                  Ready
+                </span>
+                <span className="text-[0.7rem] text-muted-foreground font-mono">No AI</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
         {/* Action Button & Error */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-border/70">
           <div className="text-xs text-muted-foreground">
@@ -585,6 +764,65 @@ export default function ForgeHome() {
           </div>
         )}
       </section>
+
+      {/* Set Up Agent Dialog */}
+      <Dialog open={setupDialogOpen} onOpenChange={setSetupDialogOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-lg">
+              <Bot className="size-5 text-primary" /> Connect Your AI Agent via MCP
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Connect Claude Code or any standard MCP client on your personal subscription to act as Forge's autonomous reward designer.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 pt-2 text-sm">
+            <div className="space-y-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Option 1: Add MCP Server in Claude Code (Recommended)
+              </span>
+              <div className="relative rounded-lg border border-border bg-black/50 p-3 font-mono text-xs pr-10">
+                <code className="break-all">claude mcp add rl-studio -- uv run --directory integrations/mcp rl-studio-mcp</code>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="absolute right-2 top-2 size-7 p-0"
+                  onClick={() =>
+                    copyToClipboard(
+                      "claude mcp add rl-studio -- uv run --directory integrations/mcp rl-studio-mcp",
+                      "mcp-cmd"
+                    )
+                  }
+                >
+                  {copiedCmd === "mcp-cmd" ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}
+                </Button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Option 2: Install as Claude Code Plugin
+              </span>
+              <div className="relative rounded-lg border border-border bg-black/50 p-3 font-mono text-xs pr-10">
+                <code className="break-all">claude plugin add ./integrations/claude-code</code>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="absolute right-2 top-2 size-7 p-0"
+                  onClick={() => copyToClipboard("claude plugin add ./integrations/claude-code", "plugin-cmd")}
+                >
+                  {copiedCmd === "plugin-cmd" ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}
+                </Button>
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-accent/40 p-3 text-xs text-muted-foreground leading-relaxed">
+              Once added, Claude Code will automatically detect Forge tasks and design rewards live. No Anthropic API credits are required.
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

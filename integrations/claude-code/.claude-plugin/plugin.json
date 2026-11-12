@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "rl-studio",
+  "version": "0.1.0",
+  "description": "Drive RL Studio Reward Forge directly from Claude Code: design reward functions, review policies, and evaluate runs in real time.",
+  "author": {
+    "name": "RL Studio Team"
+  },
+  "keywords": ["reinforcement-learning", "reward-forge", "rl-studio", "mcp"]
+}

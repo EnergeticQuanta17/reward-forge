@@ -14,6 +14,7 @@ from forge.models import (
     Diagnostics,
     HackingFlag,
     JudgeVerdict,
+    AgentTask,
 )
 
 
@@ -106,11 +107,41 @@ class ForgeStore:
                 )
                 """)
 
+                conn.execute("""
+                CREATE TABLE IF NOT EXISTS agent_tasks (
+                    id TEXT PRIMARY KEY,
+                    forge_id TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    system_prompt TEXT NOT NULL,
+                    user_prompt TEXT NOT NULL,
+                    json_schema TEXT NOT NULL,
+                    image_paths_json TEXT,
+                    result_json TEXT,
+                    error TEXT,
+                    attempts INT DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    claimed_at TEXT,
+                    completed_at TEXT,
+                    claimed_by TEXT
+                )
+                """)
+
+                conn.execute("""
+                CREATE TABLE IF NOT EXISTS agent_heartbeats (
+                    client_name TEXT PRIMARY KEY,
+                    client_version TEXT,
+                    last_seen TEXT NOT NULL
+                )
+                """)
+
                 # Schema migrations for existing databases
                 for col, col_type in [
                     ("llm_provider", "TEXT DEFAULT 'anthropic'"),
                     ("current_generation", "INTEGER DEFAULT 0"),
                     ("total_generations", "INTEGER DEFAULT 1"),
+                    ("engine", "TEXT DEFAULT 'agent'"),
+                    ("model_self_reported", "INTEGER DEFAULT 0"),
                 ]:
                     try:
                         conn.execute(f"ALTER TABLE forges ADD COLUMN {col} {col_type}")
@@ -147,8 +178,9 @@ class ForgeStore:
                         id, goal, environment_id, algorithm_id, preset, status,
                         contract_json, settings_json, lineage_root_id, prompt_version,
                         llm_model, llm_provider, current_generation, total_generations,
+                        engine, model_self_reported,
                         usage_json, report_json, error, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         forge.id,
@@ -165,6 +197,8 @@ class ForgeStore:
                         forge.llm_provider,
                         forge.current_generation,
                         forge.total_generations,
+                        forge.engine,
+                        1 if forge.model_self_reported else 0,
                         usage_json,
                         report_json,
                         forge.error,
@@ -203,6 +237,8 @@ class ForgeStore:
                         llm_provider = ?,
                         current_generation = ?,
                         total_generations = ?,
+                        engine = ?,
+                        model_self_reported = ?,
                         usage_json = ?,
                         report_json = ?,
                         error = ?,
@@ -223,6 +259,8 @@ class ForgeStore:
                         forge.llm_provider,
                         forge.current_generation,
                         forge.total_generations,
+                        forge.engine,
+                        1 if forge.model_self_reported else 0,
                         usage_json,
                         report_json,
                         forge.error,
@@ -244,6 +282,11 @@ class ForgeStore:
                     "UPDATE forges SET status = ?, error = ?, updated_at = ? WHERE id = ?",
                     (status, error, now, forge_id),
                 )
+                if status == "cancelled":
+                    conn.execute(
+                        "UPDATE agent_tasks SET status = 'cancelled' WHERE forge_id = ? AND status IN ('pending', 'claimed')",
+                        (forge_id,),
+                    )
                 conn.commit()
             finally:
                 conn.close()
@@ -271,6 +314,8 @@ class ForgeStore:
                 from forge.config import PRESETS
                 default_total_gens = PRESETS.get(preset_name, {}).get("generations", 2)
                 total_gens = row["total_generations"] if "total_generations" in row_keys and row["total_generations"] is not None else default_total_gens
+                engine = row["engine"] if "engine" in row_keys and row["engine"] else ("fake" if (row["llm_model"] or "") == "fake-fixture" else ("anthropic" if (row["llm_provider"] or "") == "anthropic" else "agent"))
+                model_self_reported = bool(row["model_self_reported"]) if "model_self_reported" in row_keys and row["model_self_reported"] is not None else False
 
                 record = ForgeRecord(
                     id=row["id"],
@@ -283,8 +328,10 @@ class ForgeStore:
                     settings=settings,
                     lineage_root_id=row["lineage_root_id"],
                     prompt_version=row["prompt_version"] or "forge-v2",
+                    engine=engine,
                     llm_provider=llm_provider,
                     llm_model=row["llm_model"] or "",
+                    model_self_reported=model_self_reported,
                     current_generation=cur_gen,
                     total_generations=total_gens,
                     usage=usage,
@@ -311,7 +358,7 @@ class ForgeStore:
                 rows = conn.execute(
                     """
                     SELECT f.id, f.goal, f.environment_id, f.algorithm_id, f.preset, f.status, f.error, f.created_at, f.updated_at,
-                           f.llm_provider, f.llm_model, f.total_generations,
+                           f.engine, f.llm_provider, f.llm_model, f.model_self_reported, f.total_generations,
                            COUNT(c.id) as candidate_count,
                            MAX(c.score) as best_score,
                            COALESCE(MAX(c.generation), 0) as current_generation
@@ -336,6 +383,7 @@ class ForgeStore:
         with self._lock:
             conn = self._connect()
             try:
+                conn.execute("DELETE FROM agent_tasks WHERE forge_id = ?", (forge_id,))
                 conn.execute("DELETE FROM forge_candidates WHERE forge_id = ?", (forge_id,))
                 conn.execute("DELETE FROM forge_reflections WHERE forge_id = ?", (forge_id,))
                 conn.execute("DELETE FROM forge_validation WHERE forge_id = ?", (forge_id,))
@@ -573,17 +621,206 @@ class ForgeStore:
             finally:
                 conn.close()
 
-    def delete_forge(self, forge_id: str) -> None:
+    def create_agent_task(self, task: AgentTask) -> AgentTask:
+        now = utc_now()
+        if not task.created_at:
+            task.created_at = now
+        img_json = json.dumps(task.image_paths) if task.image_paths else None
         with self._lock:
             conn = self._connect()
             try:
-                conn.execute("DELETE FROM forges WHERE id = ?", (forge_id,))
-                conn.execute("DELETE FROM forge_candidates WHERE forge_id = ?", (forge_id,))
-                conn.execute("DELETE FROM forge_reflections WHERE forge_id = ?", (forge_id,))
-                conn.execute("DELETE FROM forge_validation WHERE forge_id = ?", (forge_id,))
+                conn.execute(
+                    """
+                    INSERT INTO agent_tasks (
+                        id, forge_id, kind, status, system_prompt, user_prompt,
+                        json_schema, image_paths_json, result_json, error, attempts,
+                        created_at, claimed_at, completed_at, claimed_by
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        task.id, task.forge_id, task.kind, task.status, task.system_prompt,
+                        task.user_prompt, task.json_schema, img_json, task.result,
+                        task.error, task.attempts, task.created_at, task.claimed_at,
+                        task.completed_at, task.claimed_by,
+                    ),
+                )
                 conn.commit()
             finally:
                 conn.close()
+        return task
+
+    def get_agent_task(self, task_id: str) -> Optional[AgentTask]:
+        with self._lock:
+            conn = self._connect()
+            try:
+                self._reclaim_expired_claims(conn)
+                row = conn.execute("SELECT * FROM agent_tasks WHERE id = ?", (task_id,)).fetchone()
+                if not row:
+                    return None
+                return self._row_to_agent_task(row)
+            finally:
+                conn.close()
+
+    def list_agent_tasks(self, forge_id: Optional[str] = None, status: Optional[str] = None) -> List[AgentTask]:
+        with self._lock:
+            conn = self._connect()
+            try:
+                self._reclaim_expired_claims(conn)
+                query = "SELECT * FROM agent_tasks WHERE 1=1"
+                params: List[Any] = []
+                if forge_id:
+                    query += " AND forge_id = ?"
+                    params.append(forge_id)
+                if status:
+                    query += " AND status = ?"
+                    params.append(status)
+                query += " ORDER BY created_at ASC"
+                rows = conn.execute(query, tuple(params)).fetchall()
+                return [self._row_to_agent_task(r) for r in rows]
+            finally:
+                conn.close()
+
+    def _reclaim_expired_claims(self, conn: sqlite3.Connection) -> None:
+        """A claim older than 10 min without a submit goes back to pending."""
+        now_ts = datetime.now(timezone.utc).timestamp()
+        rows = conn.execute("SELECT id, claimed_at FROM agent_tasks WHERE status = 'claimed'").fetchall()
+        for r in rows:
+            if r["claimed_at"]:
+                try:
+                    c_dt = datetime.fromisoformat(r["claimed_at"].replace("Z", "+00:00"))
+                    if now_ts - c_dt.timestamp() > 600:
+                        conn.execute(
+                            "UPDATE agent_tasks SET status = 'pending', claimed_at = NULL, claimed_by = NULL WHERE id = ?",
+                            (r["id"],),
+                        )
+                except Exception:
+                    pass
+        conn.commit()
+
+    def claim_agent_task(self, task_id: str, claimed_by: str) -> Optional[AgentTask]:
+        now = utc_now()
+        with self._lock:
+            conn = self._connect()
+            try:
+                self._reclaim_expired_claims(conn)
+                row = conn.execute("SELECT * FROM agent_tasks WHERE id = ?", (task_id,)).fetchone()
+                if not row or row["status"] not in ("pending", "claimed"):
+                    return None
+                conn.execute(
+                    "UPDATE agent_tasks SET status = 'claimed', claimed_at = ?, claimed_by = ? WHERE id = ?",
+                    (now, claimed_by, task_id),
+                )
+                conn.commit()
+                updated = conn.execute("SELECT * FROM agent_tasks WHERE id = ?", (task_id,)).fetchone()
+                return self._row_to_agent_task(updated) if updated else None
+            finally:
+                conn.close()
+
+    def increment_agent_task_attempts(self, task_id: str) -> int:
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "UPDATE agent_tasks SET attempts = attempts + 1 WHERE id = ?",
+                    (task_id,),
+                )
+                conn.commit()
+                row = conn.execute("SELECT attempts FROM agent_tasks WHERE id = ?", (task_id,)).fetchone()
+                return row["attempts"] if row else 1
+            finally:
+                conn.close()
+
+    def complete_agent_task(self, task_id: str, result: str) -> Optional[AgentTask]:
+        now = utc_now()
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "UPDATE agent_tasks SET status = 'completed', result_json = ?, completed_at = ? WHERE id = ?",
+                    (result, now, task_id),
+                )
+                conn.commit()
+                updated = conn.execute("SELECT * FROM agent_tasks WHERE id = ?", (task_id,)).fetchone()
+                return self._row_to_agent_task(updated) if updated else None
+            finally:
+                conn.close()
+
+    def fail_agent_task(self, task_id: str, error: str) -> Optional[AgentTask]:
+        now = utc_now()
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "UPDATE agent_tasks SET status = 'expired', error = ?, completed_at = ? WHERE id = ?",
+                    (error, now, task_id),
+                )
+                conn.commit()
+                updated = conn.execute("SELECT * FROM agent_tasks WHERE id = ?", (task_id,)).fetchone()
+                return self._row_to_agent_task(updated) if updated else None
+            finally:
+                conn.close()
+
+    def cancel_agent_tasks_for_forge(self, forge_id: str) -> None:
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "UPDATE agent_tasks SET status = 'cancelled' WHERE forge_id = ? AND status IN ('pending', 'claimed')",
+                    (forge_id,),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def record_agent_heartbeat(self, client_name: str, client_version: str) -> None:
+        now = utc_now()
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO agent_heartbeats (client_name, client_version, last_seen)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(client_name) DO UPDATE SET
+                        client_version = excluded.client_version,
+                        last_seen = excluded.last_seen
+                    """,
+                    (client_name, client_version, now),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def get_agent_heartbeat(self) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute("SELECT * FROM agent_heartbeats ORDER BY last_seen DESC LIMIT 1").fetchone()
+                if not row:
+                    return None
+                return dict(row)
+            finally:
+                conn.close()
+
+    def _row_to_agent_task(self, row: sqlite3.Row) -> AgentTask:
+        img_paths = json.loads(row["image_paths_json"]) if row["image_paths_json"] else []
+        return AgentTask(
+            id=row["id"],
+            forge_id=row["forge_id"],
+            kind=row["kind"],
+            status=row["status"],
+            system_prompt=row["system_prompt"],
+            user_prompt=row["user_prompt"],
+            json_schema=row["json_schema"],
+            image_paths=img_paths,
+            result=row["result_json"],
+            error=row["error"],
+            attempts=row["attempts"] or 0,
+            created_at=row["created_at"],
+            claimed_at=row["claimed_at"],
+            completed_at=row["completed_at"],
+            claimed_by=row["claimed_by"],
+        )
 
 
 _forge_store: Optional[ForgeStore] = None
