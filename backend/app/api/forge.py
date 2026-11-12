@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import logging
@@ -48,9 +49,11 @@ def _check_provider_ready() -> bool:
 async def get_capabilities():
     """Return configured LLM provider, judge status, supported environments, and presets."""
     ready = _check_provider_ready()
+    provider = os.getenv("FORGE_LLM_PROVIDER", FORGE_LLM_PROVIDER).lower()
+    model = "fake-fixture" if provider == "fake" else os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL)
     return {
-        "provider": os.getenv("FORGE_LLM_PROVIDER", FORGE_LLM_PROVIDER),
-        "model": os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL),
+        "provider": provider,
+        "model": model,
         "judge_enabled": FORGE_JUDGE_ENABLED,
         "supported_envs": FORGE_SUPPORTED_ENVS,
         "presets": PRESETS,
@@ -74,10 +77,16 @@ async def create_draft(req: DraftForgeRequest):
         )
 
     preset_name = req.preset if req.preset in PRESETS else "standard"
-    candidate_count = PRESETS[preset_name]["candidates"]
+    preset_cfg = PRESETS[preset_name]
+    candidate_count = preset_cfg["candidates"]
+    total_generations = preset_cfg["generations"]
+
+    provider = os.getenv("FORGE_LLM_PROVIDER", FORGE_LLM_PROVIDER).lower()
+    llm_model = "fake-fixture" if provider == "fake" else os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL)
 
     try:
-        contract, usage = draft_contract(
+        contract, usage = await asyncio.to_thread(
+            draft_contract,
             goal=req.goal,
             environment_id=req.environment_id,
             candidate_count=candidate_count,
@@ -97,7 +106,10 @@ async def create_draft(req: DraftForgeRequest):
         contract=contract,
         settings={"candidate_count": candidate_count},
         prompt_version=PROMPT_VERSION,
-        llm_model=os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL),
+        llm_provider=provider,
+        llm_model=llm_model,
+        current_generation=0,
+        total_generations=total_generations,
         usage=usage,
     )
 
@@ -339,3 +351,13 @@ async def export_showcase_bundle(forge_id: str):
         media_type="application/zip",
         headers={"Content-Disposition": f"attachment; filename=showcase-{forge_id}.zip"},
     )
+
+
+@router.delete("/{forge_id}")
+async def delete_forge(forge_id: str):
+    """Delete a forge run and its candidates from the database."""
+    store = get_forge_store()
+    deleted = store.delete_forge(forge_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Forge not found")
+    return {"status": "deleted", "id": forge_id}

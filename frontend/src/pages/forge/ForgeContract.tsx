@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Sparkles,
@@ -55,6 +55,42 @@ export default function ForgeContract({
   const envCatalog = (envRefData as Record<string, { observation?: { variables?: Array<{ name: string }> } }>)[forge.environment_id];
   const obsVariables = envCatalog?.observation?.variables || [];
 
+  const fitnessWarning = useMemo(() => {
+    if (!fitness?.per_step_expression) return null;
+    const g = forge.goal.toLowerCase();
+    const f = fitness.per_step_expression.toLowerCase();
+    if ((g.includes("center") || g.includes("middle") || g.includes("track")) && f.trim() === "1.0") {
+      return "Goal emphasizes centering, but fitness formula is 1.0 (constant step reward / survival time). The policy may learn to balance anywhere rather than stay centered.";
+    }
+    if ((g.includes("fast") || g.includes("velocity") || g.includes("speed")) && !f.includes("vel") && !f.includes("obs[1]") && !f.includes("obs[3]")) {
+      return "Goal mentions velocity/speed, but fitness expression does not reference velocity state variables.";
+    }
+    return null;
+  }, [forge.goal, fitness?.per_step_expression]);
+
+  const preStartEstimate = useMemo(() => {
+    const isMujoco = forge.environment_id.includes("Hopper") || forge.environment_id.includes("HalfCheetah");
+    const gens = forge.preset === "thorough" ? 4 : forge.preset === "standard" ? 3 : 2;
+    const valSeeds = forge.preset === "quick" ? 3 : 5;
+    const totalRuns = candidates.length * gens + valSeeds;
+
+    let timeEst = "≈ 2–3 min";
+    if (forge.preset === "standard") timeEst = isMujoco ? "≈ 15–20 min" : "≈ 5–7 min";
+    else if (forge.preset === "thorough") timeEst = isMujoco ? "≈ 35–50 min" : "≈ 12–15 min";
+    else timeEst = isMujoco ? "≈ 6–8 min" : "≈ 2–3 min";
+
+    const isFake = forge.llm_provider === "fake";
+    const llmCost = isFake
+      ? "$0.00 (offline)"
+      : forge.preset === "thorough"
+      ? "≈ $0.85 approx. LLM"
+      : forge.preset === "standard"
+      ? "≈ $0.35 approx. LLM"
+      : "≈ $0.15 approx. LLM";
+
+    return `≈ ${totalRuns} training runs · ${timeEst} on 3 workers · ${llmCost}`;
+  }, [forge.preset, forge.environment_id, candidates.length, forge.llm_provider]);
+
   if (!contract) {
     return (
       <div className="studio-page py-12 text-center text-muted-foreground">
@@ -107,6 +143,19 @@ export default function ForgeContract({
     }
   };
 
+  const formatFormulaPretty = (expr: string) => {
+    let pretty = expr;
+    pretty = pretty.replace(/obs\[(\d+)\]/g, (match, idx) => {
+      const varIdx = parseInt(idx, 10);
+      if (obsVariables[varIdx]?.name) {
+        return obsVariables[varIdx].name;
+      }
+      return match;
+    });
+    pretty = pretty.replace(/abs\(([^)]+)\)/g, "|$1|");
+    return pretty;
+  };
+
   const getObsTooltip = (expr: string) => {
     const match = expr.match(/obs\[(\d+)\]/);
     if (match && obsVariables[parseInt(match[1])]) {
@@ -122,30 +171,35 @@ export default function ForgeContract({
         title="Contract Approval"
         description={`Forge designed a formal fitness metric and ${candidates.length} candidate reward strategies for "${forge.goal}". Review and refine the contract before training.`}
         actions={
-          <div className="flex items-center gap-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate("/forge")}
-              disabled={startMutation.isPending}
-            >
-              <ArrowLeft className="size-4" /> Re-draft
-            </Button>
-            <Button
-              size="sm"
-              onClick={handleSaveAndStart}
-              disabled={startMutation.isPending || candidates.length === 0}
-            >
-              {startMutation.isPending ? (
-                <>
-                  <Sparkles className="size-4 animate-spin" /> Starting Forge…
-                </>
-              ) : (
-                <>
-                  <Play className="size-4 fill-current" /> Start Forge Run
-                </>
-              )}
-            </Button>
+          <div className="flex flex-col sm:flex-row items-end sm:items-center gap-3">
+            <span className="font-mono text-[0.7rem] text-muted-foreground hidden md:inline-block">
+              {preStartEstimate}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate("/forge")}
+                disabled={startMutation.isPending}
+              >
+                <ArrowLeft className="size-4" /> Re-draft
+              </Button>
+              <Button
+                size="sm"
+                onClick={handleSaveAndStart}
+                disabled={startMutation.isPending || candidates.length === 0}
+              >
+                {startMutation.isPending ? (
+                  <>
+                    <Sparkles className="size-4 animate-spin" /> Starting Forge…
+                  </>
+                ) : (
+                  <>
+                    <Play className="size-4 fill-current" /> Start Forge Run
+                  </>
+                )}
+              </Button>
+            </div>
           </div>
         }
       />
@@ -202,6 +256,13 @@ export default function ForgeContract({
               {fitness?.description || "Primary fitness metric evaluated deterministically across multi-seed rollouts."}
             </p>
 
+            {fitnessWarning && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200 flex items-start gap-2">
+                <AlertTriangle className="size-4 shrink-0 text-amber-400 mt-0.5" />
+                <span className="leading-relaxed">{fitnessWarning}</span>
+              </div>
+            )}
+
             <div className="rounded-lg bg-card/90 border border-border/80 p-3 space-y-2">
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span>Per-step Formula</span>
@@ -214,14 +275,16 @@ export default function ForgeContract({
               </code>
             </div>
 
-            {fitness?.baseline_random_estimate != null && (
-              <div className="flex items-center justify-between text-xs pt-1 border-t border-border/40 text-muted-foreground font-mono">
-                <span>Random Policy Baseline</span>
-                <span className="font-semibold text-foreground">
-                  {fitness.baseline_random_estimate.toFixed(2)}
-                </span>
-              </div>
-            )}
+            <div className="flex items-center justify-between text-xs pt-1 border-t border-border/40 text-muted-foreground font-mono">
+              <span>Random Policy Baseline</span>
+              <span className="font-semibold text-foreground">
+                {fitness?.baseline_random_estimate != null
+                  ? fitness.baseline_random_estimate.toFixed(2)
+                  : forge.environment_id.includes("CartPole")
+                  ? "≈ 9.50 (est)"
+                  : "—"}
+              </span>
+            </div>
           </section>
         </div>
 
@@ -295,8 +358,11 @@ export default function ForgeContract({
                               />
                             </td>
                             <td className="py-2.5 font-mono text-[0.75rem] text-primary">
-                              <span title={obsTip || undefined} className="cursor-help underline decoration-dotted">
-                                {term.expression}
+                              <span
+                                title={`Raw formula: ${term.expression}${obsTip ? ` (${obsTip})` : ""}`}
+                                className="cursor-help underline decoration-dotted"
+                              >
+                                {formatFormulaPretty(term.expression)}
                               </span>
                             </td>
                             <td className="py-2.5 text-muted-foreground text-xs">

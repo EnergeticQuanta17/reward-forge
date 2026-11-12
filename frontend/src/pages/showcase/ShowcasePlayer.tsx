@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useParams, Link } from "react-router-dom";
 import {
   Play,
@@ -11,9 +11,8 @@ import {
   Award,
   Film,
   ArrowRight,
-  ExternalLink,
-  Layers,
-  ChevronRight,
+  Target,
+  CheckCircle2,
   FastForward,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -83,127 +82,6 @@ export type ShowcaseData = {
   };
 };
 
-const DEFAULT_DEMO_DATA: ShowcaseData = {
-  forge_id: "forge-hopper-jump-hero",
-  goal: "Jump as high as possible while landing stably on feet",
-  environment_id: "Hopper-v4",
-  algorithm_id: "PPO",
-  preset: "standard",
-  recorded_at: "2026-03-22",
-  headline:
-    "Forge reward beat the default reward on max height: 1.42 m vs 0.91 m (+56%, 95% CI [+31%, +80%], 5 seeds each).",
-  contract: {
-    interpretation:
-      "Optimize explosive vertical impulse without compromising stability during landing contact.",
-    fitness: {
-      description: "Maximum vertical height reached during episode",
-      per_step_expression: "obs[0]",
-      aggregate: "max",
-      direction: "maximize",
-    },
-  },
-  best_candidate: {
-    id: "cand_g2_c1",
-    label: "Candidate G2-C1",
-    generation: 2,
-    strategy: "Parabolic leap shaping with landing restitution damping",
-    score: 1.42,
-    terms: [
-      {
-        name: "jump_impulse",
-        expression: "max(0, obs[0] - 1.25) * 3.5",
-        weight: 3.5,
-        intent: "Reward explosive vertical displacement above threshold",
-      },
-      {
-        name: "posture_stability",
-        expression: "cos(obs[1]) * 1.2",
-        weight: 1.2,
-        intent: "Maintain upright torso alignment throughout descent",
-      },
-      {
-        name: "soft_impact",
-        expression: "-0.4 * abs(obs[3])",
-        weight: 0.4,
-        intent: "Damp excessive joint velocity upon foot strike",
-      },
-    ],
-  },
-  candidates: [
-    {
-      id: "cand_g0_c1",
-      label: "Candidate G0-C1",
-      generation: 0,
-      strategy: "Pure vertical position incentive",
-      score: 0.88,
-      status: "evaluated",
-    },
-    {
-      id: "cand_g0_c2",
-      label: "Candidate G0-C2",
-      generation: 0,
-      strategy: "Excessive joint torque bonus (cheating)",
-      score: 1.62,
-      status: "evaluated",
-      flags: [
-        {
-          code: "force_cheating",
-          severity: "high",
-          evidence: "Torque saturates upper actuator bounds causing simulator divergence.",
-        },
-      ],
-    },
-    {
-      id: "cand_g1_c1",
-      label: "Candidate G1-C1",
-      generation: 1,
-      strategy: "Torque-penalized vertical impulse",
-      score: 1.18,
-      status: "evaluated",
-    },
-    {
-      id: "cand_g2_c1",
-      label: "Candidate G2-C1",
-      generation: 2,
-      strategy: "Parabolic leap shaping with landing restitution damping",
-      score: 1.42,
-      status: "evaluated",
-    },
-  ],
-  reflections: {
-    "0": {
-      analysis:
-        "Generation 0 uncovered high fitness in C2, but automated telemetry identified actuator force cheating. Generation 1 will constrain torques while keeping vertical takeoff velocity incentives.",
-      per_candidate: [
-        { candidate_id: "cand_g0_c1", verdict: "promising", reason: "Stable but conservative height" },
-        { candidate_id: "cand_g0_c2", verdict: "hacking", reason: "Actuator force saturation" },
-      ],
-    },
-    "1": {
-      analysis:
-        "Torque limits resolved actuator explosion. Winner G1-C1 achieved 1.18m. Generating refinement candidate with soft-landing penalty for robust multi-seed stability.",
-      per_candidate: [
-        { candidate_id: "cand_g1_c1", verdict: "promising", reason: "Clean leap trajectory" },
-      ],
-    },
-  },
-  validation: {
-    baseline: {
-      estimate: 0.91,
-      confidence_interval: { lower: 0.82, upper: 0.99 },
-    },
-    treatment: {
-      estimate: 1.42,
-      confidence_interval: { lower: 1.31, upper: 1.54 },
-    },
-    comparison: {
-      estimate: 0.51,
-      confidence_interval: { lower: 0.35, upper: 0.67 },
-      paired_training_seeds: 5,
-    },
-  },
-};
-
 interface ShowcasePlayerProps {
   slug?: string;
   compact?: boolean;
@@ -217,9 +95,9 @@ export function ShowcasePlayer({
 }: ShowcasePlayerProps) {
   const { slug: paramSlug } = useParams<{ slug: string }>();
   const slug = propSlug || paramSlug || "hopper-high-jump";
-  const [data, setData] = useState<ShowcaseData>(DEFAULT_DEMO_DATA);
+  const [data, setData] = useState<ShowcaseData | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(autoPlay);
-  const [step, setStep] = useState<number>(compact ? 3 : 0); // 0: Contract, 1: Gen 0, 2: Gen 1, 3: Final Report
+  const [step, setStep] = useState<number>(0); // 0: Contract, 1: Gen 0, 2: Gen 1, 3: Final Report
   const [speed, setSpeed] = useState<number>(1);
 
   // Fetch external report.json if available
@@ -234,7 +112,7 @@ export function ShowcasePlayer({
         if (active) setData(json);
       })
       .catch(() => {
-        // Fall back to built-in recorded demo
+        // No bundle loaded
       });
     return () => {
       active = false;
@@ -244,18 +122,149 @@ export function ShowcasePlayer({
   // Autoplay progression timer
   useEffect(() => {
     if (!isPlaying) return;
+    const maxStep = data ? 3 : 2;
     const intervalTime = (compact ? 3500 : 4500) / speed;
     const timer = setInterval(() => {
       setStep((prev) => {
-        if (prev >= 3) {
-          return compact ? 0 : 3; // Loop in compact landing mode
+        if (prev >= maxStep) {
+          return compact ? 0 : maxStep;
         }
         return prev + 1;
       });
     }, intervalTime);
     return () => clearInterval(timer);
-  }, [isPlaying, speed, compact]);
+  }, [isPlaying, speed, compact, data]);
 
+  // Compact Pipeline Explainer Fallback (when no static bundle is loaded)
+  if (!data && compact) {
+    const pipelineStages = [
+      {
+        number: "01",
+        title: "Goal Contract & Verifiable Fitness",
+        subtitle: "Verifiable Fitness Metric Specification",
+        description:
+          "You specify desired agent behavior in natural language. Forge formalizes a verifiable fitness metric in a sandboxed DSL, establishing an immutable ground truth.",
+        formula: "1.0 - abs(obs[2]) / 0.209 (upright stability)",
+      },
+      {
+        number: "02",
+        title: "Candidate Search & Hacking Diagnostics",
+        subtitle: "Multi-Candidate Parallel Rollouts",
+        description:
+          "The LLM proposes diverse reward formulations. Stable-Baselines3 agents train in parallel, and automated telemetry catches reward hacking before promotion.",
+        formula: "Flags: High-frequency oscillation, action saturation, reward/fitness divergence",
+      },
+      {
+        number: "03",
+        title: "Multi-Seed Statistical Validation",
+        subtitle: "Paired Seeds & Confidence Intervals",
+        description:
+          "Winning policies undergo rigorous validation across paired random seeds against default environment rewards, producing verifiable empirical effect sizes.",
+        formula: "paired seeds · bootstrap confidence intervals · full run lineage",
+      },
+    ];
+
+    const currentStage = pipelineStages[Math.min(step, 2)];
+
+    return (
+      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xl transition-all">
+        <div className="flex h-11 items-center justify-between border-b bg-muted/40 px-4">
+          <div className="flex items-center gap-2">
+            <span className="size-2 rounded-full bg-primary animate-pulse" />
+            <span className="font-mono text-xs text-muted-foreground">
+              Autonomous Reward Synthesis Pipeline
+            </span>
+          </div>
+          <Badge variant="outline" className="font-mono text-[0.65rem] border-primary/30 text-primary">
+            Step {step + 1} of 3: {currentStage.title.split("&")[0]}
+          </Badge>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <div className="space-y-1">
+            <span className="font-mono text-[0.68rem] font-bold uppercase tracking-wider text-primary">
+              Stage {currentStage.number} · {currentStage.title}
+            </span>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              {currentStage.description}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-primary/20 bg-primary/5 p-3.5 space-y-1 text-xs">
+            <span className="text-[0.68rem] text-muted-foreground uppercase font-mono block">
+              {currentStage.subtitle}
+            </span>
+            <code className="block rounded bg-background/80 p-2 font-mono text-[0.72rem] text-primary">
+              {currentStage.formula}
+            </code>
+          </div>
+
+          {/* Scrubber dots */}
+          <div className="flex items-center justify-between pt-2 border-t border-border/60">
+            <div className="flex gap-1.5">
+              {pipelineStages.map((_, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setStep(i)}
+                  className={`h-1.5 rounded-full transition-all ${
+                    step === i ? "w-6 bg-primary" : "w-2 bg-muted-foreground/30 hover:bg-muted-foreground/50"
+                  }`}
+                  aria-label={`Go to stage ${i + 1}`}
+                />
+              ))}
+            </div>
+            <Button asChild variant="ghost" size="sm" className="h-7 text-xs gap-1 text-primary">
+              <Link to="/forge">
+                Launch Studio <ArrowRight className="size-3" />
+              </Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Full-page empty state (when no static bundle is loaded)
+  if (!data) {
+    return (
+      <div className="studio-page space-y-8">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-border bg-card p-5">
+          <div className="space-y-1">
+            <h2 className="font-heading text-lg font-bold text-foreground">
+              Recorded Showcase
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              No static showcase bundle found for "{slug}".
+            </p>
+          </div>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/forge">
+              <Sparkles className="size-3.5" /> Launch Reward Forge
+            </Link>
+          </Button>
+        </div>
+
+        <div className="rounded-2xl border border-dashed border-border bg-card/50 p-12 text-center space-y-4">
+          <div className="size-12 rounded-xl bg-primary/10 grid place-items-center text-primary mx-auto">
+            <Film className="size-6" />
+          </div>
+          <div className="space-y-1 max-w-md mx-auto">
+            <h3 className="font-heading text-base font-semibold">No Showcase Bundle Found</h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Showcase bundles are generated from completed Reward Forge runs. Run a forge locally,
+              then export its bundle to review interactive trajectory keyframes and statistical verification.
+            </p>
+          </div>
+          <Button asChild>
+            <Link to="/forge">Create New Forge Run</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // Render Real Showcase Data (from static bundle or test fixture)
   const candidates = data.candidates || [];
   const currentGen = step === 0 ? -1 : step - 1;
   const visibleCandidates = candidates.filter((c) => c.generation <= currentGen);
@@ -349,54 +358,46 @@ export function ShowcasePlayer({
                 <span className="font-semibold text-emerald-400 flex items-center gap-1.5">
                   <Crown className="size-3.5 fill-current" /> Validated Policy Winner
                 </span>
-                <Badge className="bg-emerald-500/20 text-emerald-300 font-mono text-[0.65rem]">
-                  +56% vs Default
+                <Badge variant="outline" className="font-mono text-[0.65rem] border-emerald-500/30 text-emerald-400">
+                  {data.best_candidate?.label || "Winner"}
                 </Badge>
               </div>
-              <p className="text-[0.72rem] text-muted-foreground leading-relaxed">
-                {data.best_candidate?.label}: {data.best_candidate?.strategy}
+              <p className="text-xs text-muted-foreground line-clamp-2">
+                {data.headline || data.best_candidate?.strategy}
               </p>
-              <div className="pt-1 flex items-center gap-2">
-                <Button asChild size="sm" variant="default" className="h-7 text-xs px-3">
-                  <Link to="/forge">
-                    Try Reward Forge <ArrowRight className="size-3 ml-1" />
-                  </Link>
-                </Button>
-              </div>
             </div>
           )}
 
-          {/* Stepper Dots & Controls */}
-          <div className="flex items-center justify-between pt-2 border-t border-border/40 text-xs">
-            <div className="flex items-center gap-1.5">
+          {/* Stepper Dots & Control Bar */}
+          <div className="flex items-center justify-between pt-2 border-t border-border/60">
+            <div className="flex gap-1.5">
               {[0, 1, 2, 3].map((s) => (
                 <button
                   key={s}
+                  type="button"
                   onClick={() => setStep(s)}
-                  className={`size-2 rounded-full transition-all ${
-                    step === s ? "bg-primary w-5" : "bg-muted-foreground/30 hover:bg-muted-foreground/60"
+                  className={`h-1.5 rounded-full transition-all ${
+                    step === s ? "w-6 bg-primary" : "w-2 bg-muted-foreground/30 hover:bg-muted-foreground/50"
                   }`}
-                  aria-label={`Jump to stage ${s}`}
+                  aria-label={`Jump to step ${s + 1}`}
                 />
               ))}
             </div>
-            <button
-              onClick={() => setIsPlaying(!isPlaying)}
-              className="text-[0.7rem] text-muted-foreground hover:text-foreground flex items-center gap-1 font-mono"
-            >
-              {isPlaying ? <Pause className="size-3" /> : <Play className="size-3" />}
-              {isPlaying ? "Pause" : "Play"}
-            </button>
+            <Button asChild variant="ghost" size="sm" className="h-7 text-xs gap-1 text-primary">
+              <Link to={`/showcase/${slug}`}>
+                Explore Details <ArrowRight className="size-3" />
+              </Link>
+            </Button>
           </div>
         </div>
       </div>
     );
   }
 
-  // Full Page Showcase Player Mode
+  // Full Page Showcase View
   return (
-    <div className="mx-auto max-w-5xl py-8 px-4 sm:px-6 space-y-6">
-      {/* Top Banner */}
+    <div className="studio-page space-y-8">
+      {/* Top Provenance Banner (I1) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-border bg-card p-5">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
@@ -407,8 +408,10 @@ export function ShowcasePlayer({
               {data.environment_id}
             </Badge>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Recorded run · {data.recorded_at || "Production run"} · Verified results
+          <p className="text-xs text-muted-foreground font-mono">
+            Recorded run · Forge: {data.forge_id}
+            {data.recorded_at ? ` · ${data.recorded_at}` : ""}
+            {data.preset ? ` · preset: ${data.preset}` : ""}
           </p>
         </div>
 
@@ -471,14 +474,50 @@ export function ShowcasePlayer({
       </div>
 
       {/* Showcase Viewport */}
-      {step === 3 ? (
+      {step === 0 ? (
+        /* Step 0: Goal Contract (U1) */
+        <div className="rounded-xl border border-border bg-card p-6 space-y-6">
+          <div className="flex items-center justify-between">
+            <h3 className="font-heading text-lg font-bold text-foreground flex items-center gap-2">
+              <Target className="size-5 text-primary" /> Goal Contract Specification
+            </h3>
+            <Badge variant="outline" className="font-mono text-xs">
+              Phase 0
+            </Badge>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-4">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Goal Interpretation
+              </span>
+              <p className="text-sm leading-relaxed text-foreground">
+                {data.contract?.interpretation || data.goal}
+              </p>
+            </div>
+
+            <div className="space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-4">
+              <span className="text-xs font-semibold uppercase tracking-wider text-primary">
+                Verifiable Fitness Metric
+              </span>
+              <p className="text-xs text-muted-foreground">
+                {data.contract?.fitness?.description || "Fitness evaluated across multi-seed rollouts."}
+              </p>
+              <code className="block rounded bg-background/80 p-2 font-mono text-xs text-primary">
+                {data.contract?.fitness?.per_step_expression} ({data.contract?.fitness?.aggregate})
+              </code>
+            </div>
+          </div>
+        </div>
+      ) : step === 3 ? (
+        /* Step 3: Multi-Seed Statistical Validation */
         <div className="rounded-xl border border-emerald-500/30 bg-card p-6 space-y-6">
           <div className="flex items-center justify-between">
             <h3 className="font-heading text-lg font-bold text-foreground flex items-center gap-2">
               <Award className="size-5 text-emerald-400" /> Multi-Seed Statistical Validation
             </h3>
             <Badge className="bg-emerald-500/20 text-emerald-300 font-mono text-xs">
-              5 Seeds Tested
+              {data.validation?.comparison?.paired_training_seeds || 5} Seeds Tested
             </Badge>
           </div>
 
@@ -519,11 +558,12 @@ export function ShowcasePlayer({
           )}
         </div>
       ) : (
+        /* Step 1 or 2: Candidates and Reflection */
         <div className="grid gap-6 md:grid-cols-2">
           {/* Generation Candidates */}
           <div className="space-y-4">
             <h3 className="font-heading text-sm font-semibold text-foreground">
-              Candidate Pool (Phase {step})
+              Candidate Pool (Generation {step - 1})
             </h3>
             <div className="space-y-3">
               {visibleCandidates.map((c) => (

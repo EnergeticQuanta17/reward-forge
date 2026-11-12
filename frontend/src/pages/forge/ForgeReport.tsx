@@ -219,7 +219,7 @@ export function ForgeReport({ forge }: ForgeReportProps) {
 
           {promotedSuccess && (
             <Button asChild variant="outline" size="sm">
-              <Link to="/policy-library" className="gap-1.5 text-emerald-400">
+              <Link to="/policies" className="gap-1.5 text-emerald-400">
                 <Check className="size-3.5" /> View in Policy Library
                 <ExternalLink className="size-3" />
               </Link>

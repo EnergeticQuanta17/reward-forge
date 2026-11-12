@@ -81,3 +81,7 @@ make up               # docker compose (backend + redis)
 3. Navigate to `/explainable-rl` page with session_id
 4. ExplainableRL page fetches real data from backend
 5. Display step-by-step action explanations for the trained agent
+
+## Results Integrity Rule
+
+Any number shown in the README, docs, landing page or showcase must be traceable to a `forge_id` in `forge.db` (or an exported bundle with that id) produced by a real run. Test fixtures live only under `e2e/fixtures/` or `backend/tests/` and are labeled as fixtures. Never serve fabricated or unverified numbers to users.

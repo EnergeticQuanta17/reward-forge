@@ -30,4 +30,12 @@ VALIDATION_SEEDS = [11, 23, 37, 41, 59]
 
 MAX_TERMS_PER_CANDIDATE = 6
 MAX_REPAIR_ROUNDS = 2
-PROMPT_VERSION = "forge-v1"
+PROMPT_VERSION = "forge-v2"
+
+# Per-million-token pricing: (input_price_per_mtok, output_price_per_mtok)
+LLM_PRICING: Dict[str, Dict[str, float]] = {
+    "claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_read": 0.40},
+    "claude-3-5-sonnet": {"input": 3.0, "output": 15.0, "cache_read": 0.30},
+    "claude-3-haiku": {"input": 0.25, "output": 1.25, "cache_read": 0.025},
+    "default": {"input": 4.0, "output": 20.0, "cache_read": 0.40},
+}

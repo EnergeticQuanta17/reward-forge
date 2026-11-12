@@ -1,4 +1,5 @@
-import { Bell, FolderKanban } from "lucide-react";
+import { useMemo } from "react";
+import { Bell } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -13,24 +14,53 @@ export function StudioTopbar() {
   const current = findNavigationItem(pathname);
   const { connectionState, forceReconnect } = useWebSocket();
 
+  // Find primary section from the 4 studio navigation items (U3)
+  const primarySection = useMemo(() => {
+    if (pathname.startsWith("/forge")) {
+      return { label: "Forge", to: "/forge" };
+    }
+    if (
+      pathname.startsWith("/experiments") ||
+      pathname.startsWith("/overview") ||
+      pathname.startsWith("/past-experiments") ||
+      pathname.startsWith("/experiment-queue")
+    ) {
+      return { label: "Experiments", to: "/experiments" };
+    }
+    if (pathname.startsWith("/policies")) {
+      return { label: "Policies", to: "/policies" };
+    }
+    return { label: "Lab", to: "/lab" };
+  }, [pathname]);
+
+  const subLabel = useMemo(() => {
+    if (pathname === primarySection.to) return null;
+    if (pathname.startsWith("/forge/")) {
+      return pathname.replace("/forge/", "");
+    }
+    if (current && current.to !== primarySection.to) {
+      return current.label;
+    }
+    return null;
+  }, [pathname, primarySection, current]);
+
   return (
     <header className="sticky top-0 z-30 flex h-10 shrink-0 items-center gap-2 border-b border-border/80 bg-background/95 px-3 backdrop-blur-xl sm:px-4">
       <SidebarTrigger className="size-8" />
       <Separator orientation="vertical" className="mx-1 h-4" />
       <div className="flex min-w-0 items-center gap-2">
         <Link
-          to="/overview"
-          aria-label="Workspace"
-          className="hidden items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground sm:flex"
-          title="Back to Projects"
+          to={primarySection.to}
+          className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
-          <FolderKanban className="size-3.5" />
-          <span>Projects</span>
+          <span>{primarySection.label}</span>
         </Link>
-        {current?.to !== "/overview" ? <>
-          <span className="hidden text-muted-foreground/50 sm:inline">/</span>
-          <span className="truncate text-xs font-medium">{current?.label ?? "RL Studio"}</span>
-        </> : null}
+        {subLabel && (
+          <>
+            <span className="text-muted-foreground/50">/</span>
+            <span className="truncate text-xs font-semibold max-w-[200px] sm:max-w-xs">{subLabel}</span>
+          </>
+        )}
       </div>
       <div className="ml-auto flex items-center gap-1.5">
         {pathname === "/dashboard" && <div role="group" aria-label="Experiment setup view" className="flex shrink-0 rounded-md border border-border bg-muted/40 p-0.5">

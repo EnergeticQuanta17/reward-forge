@@ -15,8 +15,11 @@ import requests
 import json
 import time
 import argparse
+import pytest
 from datetime import datetime
 from typing import List, Dict, Any
+
+pytestmark = pytest.mark.skip(reason="Manual integration test script requiring live backend server")
 
 # Configuration
 BASE_URL = "http://localhost:8000"

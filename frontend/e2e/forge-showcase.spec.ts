@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { showcaseFixture } from "./fixtures/forge/fixtures";
 
 test.describe("Showcase Replay Offline Flow", () => {
   test("showcase loads and replays from static fixtures with backend completely unavailable", async ({
@@ -7,6 +8,15 @@ test.describe("Showcase Replay Offline Flow", () => {
     // Simulate backend being completely unreachable
     await page.route("**/api/**", async (route) => {
       await route.abort("connectionrefused");
+    });
+
+    // Intercept showcase report.json so tests use test fixture, not public bundles (I1)
+    await page.route("**/showcase/*/report.json", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(showcaseFixture),
+      });
     });
 
     const browserErrors: string[] = [];

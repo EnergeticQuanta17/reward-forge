@@ -99,7 +99,8 @@ class RewardCandidate(BaseModel):
     strategy: str
     base_reward_mode: Literal["replace", "add"] = "replace"
     terms: List[RewardTerm]
-    status: Literal["draft", "validating", "training", "evaluated", "invalid", "failed"] = "draft"
+    status: Literal["draft", "validating", "queued", "training", "evaluated", "invalid", "failed"] = "draft"
+    failure_reason: Optional[str] = None
     policy_id: Optional[str] = None
     job_ids: List[str] = Field(default_factory=list)
     session_ids: List[str] = Field(default_factory=list)
@@ -125,8 +126,11 @@ class ForgeRecord(BaseModel):
     contract: Optional[GoalContractDraft] = None
     settings: Dict[str, Any] = Field(default_factory=dict)
     lineage_root_id: Optional[str] = None
-    prompt_version: str = "forge-v1"
+    prompt_version: str = "forge-v2"
+    llm_provider: str = "anthropic"
     llm_model: str = ""
+    current_generation: int = 0
+    total_generations: int = 1
     usage: Usage = Field(default_factory=Usage)
     report: Optional[Dict[str, Any]] = None
     error: Optional[str] = None

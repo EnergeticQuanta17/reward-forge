@@ -6,6 +6,8 @@ import {
   CornerDownRight,
   Play,
   Film,
+  Loader2,
+  XCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge, type StudioStatus } from "@/components/studio";
@@ -56,13 +58,14 @@ export function CandidateCard({
   const [hovered, setHovered] = useState(false);
   const [videoPlaying, setVideoPlaying] = useState(false);
 
-  // Generate sparkline dummy points from candidate metrics or episode lengths
-  const sparklineData = (candidate.diagnostics?.episode_lengths || [10, 25, 45, 60, 80, 100]).map(
-    (len, idx) => ({
-      step: idx,
-      return: candidate.score != null ? (candidate.score * (idx + 1)) / 6 : len,
-    })
-  );
+  // Generate sparkline points from candidate metrics or episode lengths without placeholder fallbacks
+  const series = candidate.diagnostics?.episode_lengths || [];
+  const sparklineData = series.length > 0
+    ? series.map((len, idx) => ({
+        step: idx,
+        return: candidate.score != null ? (candidate.score * (idx + 1)) / series.length : len,
+      }))
+    : [];
 
   const hasHighSeverityFlag = candidate.flags?.some((f) => f.severity === "high");
   const hasFlags = (candidate.flags?.length ?? 0) > 0;
@@ -116,7 +119,7 @@ export function CandidateCard({
         </p>
       </div>
 
-      {/* Center: Sparkline & Metrics */}
+      {/* Center: Sparkline, Metrics & Live State */}
       <div className="my-3 space-y-2">
         <div className="flex items-baseline justify-between">
           <div>
@@ -134,21 +137,46 @@ export function CandidateCard({
           )}
         </div>
 
-        {/* Sparkline */}
-        <div className="h-10 w-full overflow-hidden rounded bg-muted/20">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={sparklineData}>
-              <YAxis domain={["auto", "auto"]} hide />
-              <Line
-                type="monotone"
-                dataKey="return"
-                stroke={hasHighSeverityFlag ? "#ef4444" : isWinner ? "#f59e0b" : "#3b82f6"}
-                strokeWidth={1.5}
-                dot={false}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
+        {/* Live Training / Queued / Failed Indicators */}
+        {candidate.status === "training" ? (
+          <div className="flex items-center gap-2 rounded bg-primary/10 px-3 py-2 text-xs font-mono text-primary">
+            <Loader2 className="size-3.5 animate-spin shrink-0" />
+            <span className="truncate">Active training rollout…</span>
+          </div>
+        ) : candidate.status === "queued" ? (
+          <div className="flex items-center gap-2 rounded bg-muted/40 px-3 py-2 text-xs font-mono text-muted-foreground">
+            <span className="size-2 rounded-full bg-amber-400 animate-pulse" />
+            <span>Queued in RQ queue</span>
+          </div>
+        ) : candidate.status === "failed" ? (
+          <div className="rounded bg-destructive/10 p-2 text-[0.7rem] font-mono text-destructive space-y-0.5">
+            <div className="flex items-center gap-1 font-semibold">
+              <XCircle className="size-3 shrink-0" /> Training Failed
+            </div>
+            <p className="line-clamp-2 text-muted-foreground">
+              {candidate.failure_reason || candidate.error || "Training process exited with an error."}
+            </p>
+          </div>
+        ) : sparklineData.length > 0 ? (
+          <div className="h-10 w-full overflow-hidden rounded bg-muted/20">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={sparklineData}>
+                <YAxis domain={["auto", "auto"]} hide />
+                <Line
+                  type="monotone"
+                  dataKey="return"
+                  stroke={hasHighSeverityFlag ? "#ef4444" : isWinner ? "#f59e0b" : "#3b82f6"}
+                  strokeWidth={1.5}
+                  dot={false}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <div className="h-10 flex items-center justify-center rounded bg-muted/20 text-[0.68rem] text-muted-foreground font-mono">
+            Waiting for first episode…
+          </div>
+        )}
       </div>
 
       {/* Bottom: Keyframes Filmstrip or Video Preview */}

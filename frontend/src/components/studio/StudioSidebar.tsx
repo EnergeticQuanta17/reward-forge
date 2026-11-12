@@ -23,6 +23,15 @@ export function StudioSidebar() {
   const { pathname } = useLocation();
   const activeItem = findNavigationItem(pathname);
 
+  const isLabRoute =
+    pathname.startsWith("/lab") ||
+    pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/environments") ||
+    pathname.startsWith("/algorithms") ||
+    pathname.startsWith("/reward-policy") ||
+    pathname.startsWith("/explainable-rl");
+  const showTrainingWidget = isLabRoute || state.isTraining;
+
   return (
     <Sidebar collapsible="icon" className="border-r-0">
       <SidebarHeader className="border-b border-sidebar-border p-2.5">
@@ -75,19 +84,21 @@ export function StudioSidebar() {
         ))}
       </SidebarContent>
 
-      <SidebarFooter className="border-t border-sidebar-border p-2.5">
-        <div className="space-y-2 group-data-[collapsible=icon]:space-y-1">
-          <div className="flex items-center gap-2 rounded-lg border border-sidebar-border bg-sidebar-accent/45 p-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:border-transparent group-data-[collapsible=icon]:bg-transparent">
-            <div className="grid size-7 shrink-0 place-items-center rounded-md bg-emerald-400/10 text-emerald-400">
-              {state.isTraining ? <FlaskConical className="size-3.5 animate-pulse" /> : <Cpu className="size-3.5" />}
-            </div>
-            <div className="min-w-0 group-data-[collapsible=icon]:hidden">
-              <p className="truncate text-xs font-medium text-sidebar-foreground">Training status</p>
-              <p className="truncate font-mono text-[0.6rem] text-sidebar-foreground/50">{state.selectedAlgorithm} · {state.isTraining ? "running" : "ready"}</p>
+      {showTrainingWidget && (
+        <SidebarFooter className="border-t border-sidebar-border p-2.5">
+          <div className="space-y-2 group-data-[collapsible=icon]:space-y-1">
+            <div className="flex items-center gap-2 rounded-lg border border-sidebar-border bg-sidebar-accent/45 p-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:border-transparent group-data-[collapsible=icon]:bg-transparent">
+              <div className="grid size-7 shrink-0 place-items-center rounded-md bg-emerald-400/10 text-emerald-400">
+                {state.isTraining ? <FlaskConical className="size-3.5 animate-pulse" /> : <Cpu className="size-3.5" />}
+              </div>
+              <div className="min-w-0 group-data-[collapsible=icon]:hidden">
+                <p className="truncate text-xs font-medium text-sidebar-foreground">Training status</p>
+                <p className="truncate font-mono text-[0.6rem] text-sidebar-foreground/50">{state.selectedAlgorithm} · {state.isTraining ? "running" : "ready"}</p>
+              </div>
             </div>
           </div>
-        </div>
-      </SidebarFooter>
+        </SidebarFooter>
+      )}
       <SidebarRail />
     </Sidebar>
   );

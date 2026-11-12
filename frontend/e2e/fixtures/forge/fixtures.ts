@@ -200,3 +200,118 @@ export const activeForgeFixture = {
       "Forge reward beat the default reward on fitness: 0.94 vs 0.45 (+108%, 95% CI [+72%, +144%], 5 seeds each).",
   },
 };
+
+export const showcaseFixture = {
+  forge_id: "forge-test-showcase",
+  goal: "Jump as high as possible while landing stably on feet",
+  environment_id: "Hopper-v4",
+  algorithm_id: "PPO",
+  preset: "standard",
+  recorded_at: "2026-03-22",
+  headline:
+    "Forge reward beat the default reward on max height: 1.42 m vs 0.91 m (+56%, 95% CI [+31%, +80%], 5 seeds each).",
+  contract: {
+    interpretation:
+      "Optimize explosive vertical impulse without compromising stability during landing contact.",
+    fitness: {
+      description: "Maximum vertical height reached during episode",
+      per_step_expression: "obs[0]",
+      aggregate: "max",
+      direction: "maximize",
+    },
+  },
+  best_candidate: {
+    id: "cand_g2_c1",
+    label: "Candidate G2-C1",
+    generation: 2,
+    strategy: "Parabolic leap shaping with landing restitution damping",
+    score: 1.42,
+    terms: [
+      {
+        name: "height_bonus",
+        expression: "obs[0] * 3.0",
+        weight: 3.0,
+        intent: "Max height incentive",
+      },
+      {
+        name: "landing_damp",
+        expression: "abs(obs[5]) * -0.5",
+        weight: 0.5,
+        intent: "Soft landing",
+      },
+    ],
+  },
+  candidates: [
+    {
+      id: "cand_g0_c1",
+      label: "Candidate G0-C1",
+      generation: 0,
+      strategy: "Direct vertical velocity reward",
+      score: 0.95,
+      status: "evaluated",
+    },
+    {
+      id: "cand_g0_c2",
+      label: "Candidate G0-C2",
+      generation: 0,
+      strategy: "Extreme upward torque burst",
+      score: null,
+      status: "failed",
+      flags: [
+        {
+          code: "force_cheating",
+          severity: "high",
+          evidence: "Torque saturates upper actuator bounds causing simulator divergence.",
+        },
+      ],
+    },
+    {
+      id: "cand_g1_c1",
+      label: "Candidate G1-C1",
+      generation: 1,
+      strategy: "Torque-penalized vertical impulse",
+      score: 1.18,
+      status: "evaluated",
+    },
+    {
+      id: "cand_g2_c1",
+      label: "Candidate G2-C1",
+      generation: 2,
+      strategy: "Parabolic leap shaping with landing restitution damping",
+      score: 1.42,
+      status: "evaluated",
+    },
+  ],
+  reflections: {
+    "0": {
+      analysis:
+        "Generation 0 uncovered high fitness in C2, but automated telemetry identified actuator force cheating. Generation 1 will constrain torques while keeping vertical takeoff velocity incentives.",
+      per_candidate: [
+        { candidate_id: "cand_g0_c1", verdict: "promising", reason: "Stable but conservative height" },
+        { candidate_id: "cand_g0_c2", verdict: "hacking", reason: "Actuator force saturation" },
+      ],
+    },
+    "1": {
+      analysis:
+        "Torque limits resolved actuator explosion. Winner G1-C1 achieved 1.18m. Generating refinement candidate with soft-landing penalty for robust multi-seed stability.",
+      per_candidate: [
+        { candidate_id: "cand_g1_c1", verdict: "promising", reason: "Clean leap trajectory" },
+      ],
+    },
+  },
+  validation: {
+    baseline: {
+      estimate: 0.91,
+      confidence_interval: { lower: 0.82, upper: 0.99 },
+    },
+    treatment: {
+      estimate: 1.42,
+      confidence_interval: { lower: 1.31, upper: 1.54 },
+    },
+    comparison: {
+      estimate: 0.51,
+      confidence_interval: { lower: 0.35, upper: 0.67 },
+      paired_training_seeds: 5,
+    },
+  },
+};

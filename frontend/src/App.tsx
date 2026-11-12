@@ -108,6 +108,7 @@ const App = () => {
                 {/* Policy Library */}
                 <Route path="/policies" element={<PolicyLibrary />} />
                 <Route path="/policies/:policyId" element={<PolicyDetail />} />
+                <Route path="/policy-library" element={<Navigate to="/policies" replace />} />
 
                 {/* Lab Hub & Manual Operations */}
                 <Route path="/lab" element={<Lab />} />

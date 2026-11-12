@@ -65,14 +65,10 @@
 
 ## Empirical Results & Case Studies
 
-Detailed case studies with full candidate lineages, reward formulas, diagnostic flags, and bootstrap confidence intervals:
+*Results from real completed training runs will appear here as forges complete and export validated reports. All numbers are traceable to a `forge_id` in `forge.db` produced by real training runs with bootstrap confidence intervals.*
 
-| Environment | Goal | Baseline Result | Forge Treatment | Effect Size (95% CI) | Caught Exploit | Case Study |
-|---|---|---|---|---|---|---|
-| **Hopper-v4** | Jump as high as possible and land stably | 0.91 m height | **1.42 m height** | **+56%** [+31%, +80%] | Torque saturation cheating (`force_cheating`) | [Read Study](docs/case-studies/hopper-high-jump.md) |
-| **LunarLander-v3** | Soft landing between flags with fuel economy | 182.0 fitness | **248.5 fitness** | **+36.5%** [+18%, +55%] | Free-fall suicide (`early_termination_exploit`) & Hover stall | [Read Study](docs/case-studies/lunarlander-soft-landing.md) |
-| **CartPole-v1** | Balance pole while staying centered at $x=0$ | 0.45 centering | **0.94 centering** | **+108%** [+72%, +144%] | High-frequency rail oscillation (`jitter`) | [Read Study](docs/case-studies/cartpole-centered-balance.md) |
-| **PPO Theory** | Investigating reward curve non-monotonicity | Raw curves fluctuate | **Multi-seed monotonic** | Converges $22.4 \to 500.0$ | Disproved software bug; verified RL noise | [Read Study](docs/case-studies/reward-curve-noise.md) |
+Prior empirical research study on humanoid balance:
+- [Humanoid Standing Case Study](docs/case-studies/humanoid-standing.md) (Multi-seed baseline vs curriculum evaluation)
 
 ---
 

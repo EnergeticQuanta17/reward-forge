@@ -21,7 +21,7 @@ type LoadState = "loading" | "ready" | "offline";
 
 function statusLabel(node: LineageNode): string {
   if (node.status === "completed" && node.evaluation?.gate_decision === "passed") return "Evidence passed";
-  return node.status.replaceAll("_", " ");
+  return (node.status || "draft").replaceAll("_", " ");
 }
 
 export default function ExperimentsPage() {

@@ -104,6 +104,14 @@ class JobQueueManager:
             f"RQ queues: high, normal, low"
         )
 
+        # Verify RQ worker function import path at startup
+        try:
+            import rq.utils
+            rq.utils.import_attribute('jobs.worker.execute_training_job')
+            logger.info("✓ Verified RQ worker entrypoint: jobs.worker.execute_training_job")
+        except Exception as e:
+            logger.error(f"✗ FATAL: Cannot resolve RQ worker entrypoint 'jobs.worker.execute_training_job': {e}")
+
         # Load existing jobs from Redis on startup
         self._load_jobs_from_redis()
 
@@ -142,7 +150,7 @@ class JobQueueManager:
 
         # Enqueue the training task in RQ
         rq_job = rq_queue.enqueue(
-            'job_worker.execute_training_job',  # Worker function
+            'jobs.worker.execute_training_job',  # Worker function
             job_id,  # Pass as positional argument
             timeout='4h',  # Max 4 hours per job
             result_ttl=86400,  # Keep results for 24 hours

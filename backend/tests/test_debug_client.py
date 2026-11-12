@@ -6,6 +6,9 @@ Simple WebSocket client to test the debug server.
 import asyncio
 import json
 import sys
+import pytest
+
+pytestmark = pytest.mark.skip(reason="Manual debug client requires external running server")
 
 async def test_websocket():
     """Test WebSocket connection without external dependencies."""

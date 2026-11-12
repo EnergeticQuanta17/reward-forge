@@ -15,7 +15,10 @@ test.describe("Reward Forge end-to-end flow", () => {
     });
 
     await page.route("**/api/forge/draft", async (route) => {
-      await route.fulfill({ json: draftContractFixture });
+      await route.fulfill({
+        status: 201,
+        json: draftContractFixture,
+      });
     });
 
     let forgeState = {

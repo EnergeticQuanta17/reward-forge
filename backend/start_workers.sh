@@ -52,7 +52,10 @@ else
 fi
 
 # Check if rq is installed
-if ! command -v rq &> /dev/null; then
+RQ_BIN="rq"
+if [ -f "venv/bin/rq" ]; then
+    RQ_BIN="venv/bin/rq"
+elif ! command -v rq &> /dev/null; then
     echo -e "${RED}✗ RQ is not installed!${NC}"
     echo -e "${YELLOW}Please install dependencies:${NC}"
     echo -e "  ${BLUE}pip install -r requirements.txt${NC}"
@@ -74,13 +77,14 @@ for i in $(seq 1 $NUM_WORKERS); do
     echo -e "${YELLOW}Starting ${WORKER_NAME}...${NC}"
 
     # Start worker in background, logging to file
-    # Set OBJC_DISABLE_INITIALIZE_FORK_SAFETY for macOS compatibility
-    nohup env OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES rq worker high normal low \
+    # Set OBJC_DISABLE_INITIALIZE_FORK_SAFETY for macOS compatibility and set PYTHONPATH
+    nohup env PYTHONPATH="$(pwd):${PYTHONPATH:-}" OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES "$RQ_BIN" worker high normal low \
         --name "$WORKER_NAME" \
         --verbose \
         > "$LOG_FILE" 2>&1 &
 
     WORKER_PID=$!
+    disown $WORKER_PID 2>/dev/null
     echo -e "${GREEN}✓ ${WORKER_NAME} started (PID: $WORKER_PID)${NC}"
     echo -e "  ${BLUE}Log file: $LOG_FILE${NC}"
 done

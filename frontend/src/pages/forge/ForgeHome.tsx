@@ -12,12 +12,22 @@ import {
   Layers,
   Cpu,
   Eye,
+  Trash2,
+  AlertTriangle,
 } from "lucide-react";
 import { PageHeader, EmptyState, StatusBadge, type StudioStatus } from "@/components/studio";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { useForgeCapabilities, useForges, useDraftForge } from "./forge-data";
+import { toast } from "@/hooks/use-toast";
+import {
+  useForgeCapabilities,
+  useForges,
+  useDraftForge,
+  useDeleteForge,
+  type ForgeRecord,
+  type RewardCandidate,
+} from "./forge-data";
 
 function toStudioStatus(status: string): StudioStatus {
   switch (status) {
@@ -44,21 +54,29 @@ function toStudioStatus(status: string): StudioStatus {
   }
 }
 
+function formatRelativeTime(dateString: string): string {
+  try {
+    const date = new Date(dateString);
+    const now = new Date();
+    const diffMs = now.getTime() - date.getTime();
+    const diffMins = Math.floor(diffMs / (1000 * 60));
+    const diffHours = Math.floor(diffMins / 60);
+    const diffDays = Math.floor(diffHours / 24);
+
+    if (diffMins < 1) return "just now";
+    if (diffMins < 60) return `${diffMins}m ago`;
+    if (diffHours < 24) return `${diffHours}h ago`;
+    return `${diffDays}d ago`;
+  } catch {
+    return dateString;
+  }
+}
+
 const EXAMPLE_GOALS = [
   {
-    env: "Hopper-v5",
-    label: "Hopper: High Jump",
-    goal: "Jump as high as possible and land without falling.",
-  },
-  {
-    env: "Hopper-v5",
-    label: "Hopper: Smooth Forward",
-    goal: "Hop forward smoothly while keeping the torso upright.",
-  },
-  {
-    env: "HalfCheetah-v5",
-    label: "HalfCheetah: Run Backwards",
-    goal: "Run backwards as fast as possible.",
+    env: "CartPole-v1",
+    label: "CartPole: Centered Balance",
+    goal: "Keep the pole balanced while staying near the center of the track.",
   },
   {
     env: "LunarLander-v3",
@@ -66,9 +84,14 @@ const EXAMPLE_GOALS = [
     goal: "Land softly between the flags using as little fuel as possible.",
   },
   {
-    env: "CartPole-v1",
-    label: "CartPole: Centered Balance",
-    goal: "Keep the pole balanced while staying near the center of the track.",
+    env: "HalfCheetah-v5",
+    label: "HalfCheetah: Run Backwards",
+    goal: "Run backwards as fast as possible.",
+  },
+  {
+    env: "Hopper-v5",
+    label: "Hopper: Smooth Forward",
+    goal: "Hop forward smoothly while keeping the torso upright.",
   },
 ];
 
@@ -115,35 +138,39 @@ const PRESETS = [
   {
     id: "quick",
     name: "Quick",
-    estimate: "~1–2 min",
-    details: "1 gen · 2 cands · 1 seed",
+    estimate: "≈ 2–3 min",
+    details: "2 gens · 3 cands · 3 seeds",
     description: "Fast smoke test and feasibility check",
   },
   {
     id: "standard",
     name: "Standard",
-    estimate: "~5–8 min",
-    details: "3 gens · 4 cands · 3 seeds",
+    estimate: "≈ 8–12 min",
+    details: "3 gens · 4 cands · 5 seeds",
     description: "Recommended: thorough exploration and reflection",
   },
   {
     id: "thorough",
     name: "Thorough",
-    estimate: "~15–20 min",
-    details: "5 gens · 6 cands · 5 seeds",
+    estimate: "≈ 20–30 min",
+    details: "4 gens · 6 cands · 5 seeds",
     description: "Publication-grade evaluation and multi-seed bounds",
   },
 ];
+
+type StatusFilter = "all" | "active" | "completed" | "failed";
 
 export default function ForgeHome() {
   const navigate = useNavigate();
   const { data: capabilities, isLoading: capsLoading } = useForgeCapabilities();
   const { data: forges, isLoading: forgesLoading } = useForges();
   const draftMutation = useDraftForge();
+  const deleteMutation = useDeleteForge();
 
   const [goal, setGoal] = useState("");
   const [selectedEnv, setSelectedEnv] = useState("CartPole-v1");
   const [selectedPreset, setSelectedPreset] = useState("quick");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
   const currentEnv = useMemo(
     () => ENVIRONMENTS.find((e) => e.id === selectedEnv) || ENVIRONMENTS[0],
@@ -166,12 +193,59 @@ export default function ForgeHome() {
         preset: selectedPreset,
       });
       navigate(`/forge/${record.id}`);
-    } catch (err) {
-      console.error("Drafting failed:", err);
+    } catch (err: unknown) {
+      const errorMsg = (err as Error)?.message || "Failed to draft reward functions.";
+      toast({
+        title: "Reward Drafting Failed",
+        description: errorMsg,
+        variant: "destructive",
+      });
     }
   };
 
+  const handleDeleteForge = (e: React.MouseEvent, forgeId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (window.confirm("Are you sure you want to delete this forge run?")) {
+      deleteMutation.mutate(forgeId, {
+        onSuccess: () => {
+          toast({
+            title: "Forge deleted",
+            description: "The forge run and its candidates have been removed.",
+          });
+        },
+        onError: (err) => {
+          toast({
+            title: "Delete failed",
+            description: (err as Error).message,
+            variant: "destructive",
+          });
+        },
+      });
+    }
+  };
+
+  const isFakeProvider = capabilities?.provider === "fake";
   const providerReady = capabilities?.provider_ready ?? true;
+
+  const filteredForges = useMemo(() => {
+    if (!forges) return [];
+    if (statusFilter === "all") return forges;
+    if (statusFilter === "active") {
+      return forges.filter((f) =>
+        ["running", "training", "validating", "queued", "paused", "draft", "drafting", "awaiting_approval"].includes(
+          f.status
+        )
+      );
+    }
+    if (statusFilter === "completed") {
+      return forges.filter((f) => f.status === "completed");
+    }
+    if (statusFilter === "failed") {
+      return forges.filter((f) => ["failed", "cancelled", "rejected"].includes(f.status));
+    }
+    return forges;
+  }, [forges, statusFilter]);
 
   return (
     <div className="studio-page space-y-10">
@@ -181,15 +255,33 @@ export default function ForgeHome() {
         description="Describe an agent behavior in natural language. Forge designs candidate reward formulas in a sandboxed DSL, trains policies in parallel, detects reward hacking, and validates improvements."
         actions={
           <Button asChild variant="outline" size="sm">
-            <Link to="/showcase/hopper-high-jump">
-              <Eye className="size-4" /> Watch recorded forge
+            <Link to="/showcase">
+              <Eye className="size-4" /> Watch showcase
             </Link>
           </Button>
         }
       />
 
-      {/* Provider API key alert if not configured */}
-      {!capsLoading && !providerReady && (
+      {/* Amber alert when fake provider is active (I3) */}
+      {!capsLoading && isFakeProvider && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-amber-200">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-400" />
+            <div className="space-y-1">
+              <h4 className="font-semibold text-amber-300">Offline Demo Mode Active</h4>
+              <p className="text-xs text-amber-200/90 leading-relaxed">
+                Reward functions come from offline fixtures, not an active LLM. To use live Claude Opus 5.5,
+                set <code className="rounded bg-black/40 px-1 py-0.5 font-mono text-[0.7rem]">ANTHROPIC_API_KEY</code> and{" "}
+                <code className="rounded bg-black/40 px-1 py-0.5 font-mono text-[0.7rem]">FORGE_LLM_PROVIDER=anthropic</code> in{" "}
+                <code className="rounded bg-black/40 px-1 py-0.5 font-mono text-[0.7rem]">backend/.env</code>.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Provider API key alert if anthropic provider requested but not ready */}
+      {!capsLoading && !isFakeProvider && !providerReady && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 text-amber-200">
           <div className="flex items-start gap-3">
             <KeyRound className="mt-0.5 size-5 shrink-0 text-amber-400" />
@@ -249,12 +341,18 @@ export default function ForgeHome() {
           </div>
         </div>
 
-        {/* Environment Picker Grid */}
-        <div className="space-y-3">
-          <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            Target Environment
-          </span>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Environment Grid */}
+        <div className="space-y-3 pt-2">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-semibold flex items-center gap-2">
+              <Gamepad2 className="size-4 text-primary" /> Target Environment
+            </span>
+            <span className="font-mono text-xs text-muted-foreground">
+              {currentEnv.obs} · {currentEnv.action} · {currentEnv.defaultAlgo}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {ENVIRONMENTS.map((env) => {
               const isSelected = selectedEnv === env.id;
               return (
@@ -263,40 +361,42 @@ export default function ForgeHome() {
                   type="button"
                   onClick={() => setSelectedEnv(env.id)}
                   className={cn(
-                    "flex flex-col justify-between rounded-xl border p-4 text-left transition-all",
+                    "group relative flex flex-col rounded-xl border p-4 text-left transition-all",
                     isSelected
                       ? "border-primary bg-primary/5 ring-1 ring-primary shadow-sm"
                       : "border-border/80 bg-card hover:border-border hover:bg-accent/40"
                   )}
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-heading text-sm font-semibold">{env.name}</span>
-                      <Gamepad2 className={cn("size-4", isSelected ? "text-primary" : "text-muted-foreground")} />
-                    </div>
-                    <span className="block font-mono text-[0.65rem] text-muted-foreground">
-                      {env.domain}
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-sm">{env.name}</span>
+                    <span className="font-mono text-[0.68rem] text-muted-foreground">
+                      {env.defaultAlgo}
                     </span>
-                    <p className="line-clamp-2 text-xs leading-5 text-muted-foreground">
-                      {env.description}
-                    </p>
                   </div>
-                  <div className="mt-4 flex items-center justify-between pt-2 border-t border-border/50 text-[0.65rem] font-mono text-muted-foreground">
-                    <span>{env.obs}</span>
-                    <span>{env.action}</span>
-                  </div>
+                  <span className="mt-0.5 text-[0.7rem] font-medium text-muted-foreground">
+                    {env.domain}
+                  </span>
+                  <p className="mt-2 line-clamp-2 text-xs text-muted-foreground leading-normal">
+                    {env.description}
+                  </p>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Preset Selector */}
-        <div className="space-y-3">
-          <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            Exploration Preset
-          </span>
-          <div className="grid gap-3 sm:grid-cols-3">
+        {/* Preset Cards (B5) */}
+        <div className="space-y-3 pt-2">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-semibold flex items-center gap-2">
+              <Layers className="size-4 text-primary" /> Evolution Budget
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Estimated duration based on environment step budget
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {PRESETS.map((p) => {
               const isSelected = selectedPreset === p.id;
               return (
@@ -361,54 +461,79 @@ export default function ForgeHome() {
         )}
       </section>
 
-      {/* Recent Forges List */}
+      {/* Recent Forges List (U8) */}
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="font-heading text-lg font-semibold tracking-tight">Recent Forges</h2>
             <p className="text-xs text-muted-foreground">Active, validating, and completed reward evolution runs</p>
           </div>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/policies">
-              Browse Policy Library <ArrowRight className="size-3.5" />
-            </Link>
-          </Button>
+          <div className="flex items-center gap-2">
+            {/* Status filter tabs */}
+            <div className="flex rounded-lg border border-border bg-muted/40 p-0.5 text-xs">
+              {(["all", "active", "completed", "failed"] as StatusFilter[]).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setStatusFilter(tab)}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 font-medium capitalize transition",
+                    statusFilter === tab
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/policies">
+                Policy Library <ArrowRight className="size-3.5" />
+              </Link>
+            </Button>
+          </div>
         </div>
 
         {forgesLoading ? (
           <div className="py-12 text-center text-sm text-muted-foreground">
             Loading recent forges…
           </div>
-        ) : !forges || forges.length === 0 ? (
+        ) : filteredForges.length === 0 ? (
           <EmptyState
             icon={Bot}
-            title="No Forges Yet"
-            description="Type a goal above and click 'Draft reward functions' to launch your first policy search."
+            title={statusFilter === "all" ? "No Forges Yet" : `No ${statusFilter} forges`}
+            description={
+              statusFilter === "all"
+                ? "Type a goal above and click 'Draft reward functions' to launch your first policy search."
+                : `No forge runs match the '${statusFilter}' filter.`
+            }
           />
         ) : (
           <div className="divide-y divide-border/60 rounded-xl border border-border bg-card">
-            {forges.map((f: any) => {
+            {filteredForges.map((f: ForgeRecord) => {
               const candidates = f.candidates || [];
-              const bestScore = f.best_score ?? (
-                candidates.length > 0
-                  ? candidates
-                      .filter((c: any) => c.score != null)
-                      .sort((a: any, b: any) => (b.score ?? 0) - (a.score ?? 0))[0]?.score
-                  : null
-              );
-              const candidateCount = f.candidate_count ?? candidates.length;
+              const bestScore = candidates.length > 0
+                ? candidates
+                    .filter((c: RewardCandidate) => c.score != null)
+                    .sort((a: RewardCandidate, b: RewardCandidate) => (b.score ?? 0) - (a.score ?? 0))[0]?.score
+                : null;
+
+              const candidateCount = candidates.length;
               const curGen = f.current_generation ?? 0;
-              const totalGen = f.total_generations ?? 3;
+              const totalGen = f.total_generations || (f.preset === "thorough" ? 4 : f.preset === "standard" ? 3 : 2);
+              const formattedTime = f.created_at ? formatRelativeTime(f.created_at) : "";
 
               return (
-                <Link
+                <div
                   key={f.id}
-                  to={`/forge/${f.id}`}
-                  className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4.5 transition hover:bg-accent/40"
+                  className="group flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4.5 transition hover:bg-accent/40"
                 >
-                  <div className="min-w-0 space-y-1">
+                  <Link to={`/forge/${f.id}`} className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-sm truncate max-w-md">{f.goal}</span>
+                      <span className="font-semibold text-sm truncate max-w-md group-hover:text-primary transition-colors">
+                        {f.goal}
+                      </span>
                       <StatusBadge status={toStudioStatus(f.status)} label={f.status} />
                     </div>
                     <div className="flex items-center gap-3 text-xs text-muted-foreground font-mono">
@@ -420,11 +545,17 @@ export default function ForgeHome() {
                         Gen {curGen} / {totalGen}
                       </span>
                       <span>·</span>
-                      <span>{candidateCount} candidates</span>
+                      <span>{candidateCount} cands</span>
+                      {formattedTime && (
+                        <>
+                          <span>·</span>
+                          <span>{formattedTime}</span>
+                        </>
+                      )}
                     </div>
-                  </div>
+                  </Link>
 
-                  <div className="flex items-center gap-6 shrink-0">
+                  <div className="flex items-center gap-4 shrink-0">
                     <div className="text-right">
                       <span className="block font-mono text-sm font-semibold">
                         {bestScore != null ? Number(bestScore).toFixed(2) : "—"}
@@ -433,9 +564,22 @@ export default function ForgeHome() {
                         Best Fitness
                       </span>
                     </div>
-                    <ArrowRight className="size-4 text-muted-foreground" />
+
+                    {/* Delete action button */}
+                    <button
+                      type="button"
+                      title="Delete forge run"
+                      onClick={(e) => handleDeleteForge(e, f.id)}
+                      className="rounded-lg p-2 text-muted-foreground/60 transition hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
+
+                    <Link to={`/forge/${f.id}`}>
+                      <ArrowRight className="size-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+                    </Link>
                   </div>
-                </Link>
+                </div>
               );
             })}
           </div>

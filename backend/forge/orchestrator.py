@@ -176,8 +176,19 @@ class ForgeOrchestrator:
                 logger.info(f"Resuming active Forge {fid} on startup")
                 await self.start(fid)
 
+    def _find_candidate_for_job(self, job_id: str) -> Optional[RewardCandidate]:
+        job = self.queue_manager.get_job(job_id)
+        if not job or not job.tags:
+            return None
+        forge_id = job.tags.get("forge_id")
+        candidate_id = job.tags.get("candidate_id")
+        if forge_id and candidate_id:
+            return self.forge_store.get_candidate(forge_id, candidate_id)
+        return None
+
     async def _wait_for_jobs(self, job_ids: List[str], timeout: float = 3600.0) -> Dict[str, Dict[str, Any]]:
         """Wait for a batch of queue jobs to finish."""
+        from rq.job import Job as RQJob
         results: Dict[str, Dict[str, Any]] = {}
         for jid in job_ids:
             if jid not in self.job_completion_events:
@@ -200,11 +211,50 @@ class ForgeOrchestrator:
             # Check for timeout
             if (asyncio.get_event_loop().time() - start_time) > timeout:
                 logger.error(f"Timed out waiting for jobs: {pending}")
+                for jid in list(pending):
+                    await self.queue_manager.on_training_failed(jid, "Training timed out (wall-clock limit exceeded)")
+                    self.job_completion_events[jid].set()
                 break
 
-            # Wait on any event with 5s timeout safety net
+            # Poll RQ jobs directly in Redis as safety net to catch worker import errors / crashes
+            for jid in list(pending):
+                job = self.queue_manager.get_job(jid)
+                if job and job.rqJobId:
+                    try:
+                        rq_job = RQJob.fetch(job.rqJobId, connection=self.queue_manager.redis)
+                        rq_status = rq_job.get_status()
+                        if rq_status in ("failed", "stopped", "canceled"):
+                            exc = rq_job.exc_info or f"RQ job marked {rq_status}"
+                            await self.queue_manager.on_training_failed(jid, str(exc))
+                            self.job_completion_events[jid].set()
+                        elif rq_status == "finished":
+                            try:
+                                redis_data = self.queue_manager.redis.hget("job_queue:jobs", jid)
+                                if redis_data:
+                                    from jobs.models import Job
+                                    raw_str = redis_data.decode("utf-8") if isinstance(redis_data, bytes) else redis_data
+                                    updated_job = Job.from_json(raw_str)
+                                    self.queue_manager.jobs[jid] = updated_job
+                                    job = updated_job
+                            except Exception as re_err:
+                                logger.warning(f"Could not reload finished job {jid} from Redis: {re_err}")
+                            if job and job.status != JobStatus.COMPLETED:
+                                job.status = JobStatus.COMPLETED
+                            await self.queue_manager.on_training_completed(jid, {}, job.videoPath if job else None, None)
+                            self.job_completion_events[jid].set()
+                        elif rq_status == "started" and job.status == JobStatus.QUEUED:
+                            job.status = JobStatus.RUNNING
+                            cand = self._find_candidate_for_job(jid)
+                            if cand and cand.status == "queued":
+                                cand.status = "training"
+                                self.forge_store.save_candidate(cand)
+                                self._broadcast("forge_candidate_updated", {"forge_id": cand.forge_id, "candidate": cand.model_dump()})
+                    except Exception:
+                        pass
+
+            # Wait on any event with 2s timeout safety net
             wait_tasks = [asyncio.create_task(self.job_completion_events[jid].wait()) for jid in pending]
-            done, not_done = await asyncio.wait(wait_tasks, timeout=5.0, return_when=asyncio.FIRST_COMPLETED)
+            done, not_done = await asyncio.wait(wait_tasks, timeout=2.0, return_when=asyncio.FIRST_COMPLETED)
             for t in not_done:
                 t.cancel()
 
@@ -252,6 +302,11 @@ class ForgeOrchestrator:
 
             # 2. Main generation loop
             for gen in range(total_generations):
+                forge.current_generation = gen
+                forge.total_generations = total_generations
+                self.forge_store.update_forge(forge)
+                self._broadcast("forge_updated", forge.model_dump())
+
                 # Check pause / cancel
                 while self.pause_flags.get(forge_id, False):
                     await asyncio.sleep(2)
@@ -265,7 +320,7 @@ class ForgeOrchestrator:
                 if gen == 0 and not candidates and forge.contract and forge.contract.candidates:
                     for idx, draft in enumerate(forge.contract.candidates):
                         cand = RewardCandidate(
-                            id=f"c_g0_{idx}",
+                            id=f"{forge_id}_c_g0_{idx}",
                             forge_id=forge_id,
                             generation=0,
                             parent_id=None,
@@ -387,26 +442,28 @@ class ForgeOrchestrator:
                         )
                         job = self.queue_manager.create_job(req)
                         cand.job_ids = [job.id]
-                        cand.status = "training"
+                        cand.status = "queued"
                         self.forge_store.save_candidate(cand)
                         job_ids_to_await.append(job.id)
                         self._broadcast("forge_candidate_updated", {"forge_id": forge_id, "candidate": cand.model_dump()})
 
-                    elif cand.status == "training" and cand.job_ids:
+                    elif cand.status in ("queued", "training") and cand.job_ids:
                         job_ids_to_await.extend(cand.job_ids)
 
                 # Step 2b: Await training jobs
                 if job_ids_to_await:
-                    await self._wait_for_jobs(job_ids_to_await)
+                    cand_timeout = max(180.0, float(timesteps) / 200.0 * 3.0)
+                    await self._wait_for_jobs(job_ids_to_await, timeout=cand_timeout)
 
                 # Step 2c: Ingest results, run visual judge, and compute diagnostics
                 for cand in candidates:
-                    if cand.status == "training":
+                    if cand.status in ("queued", "training"):
                         job_id = cand.job_ids[0] if cand.job_ids else None
                         job = self.queue_manager.get_job(job_id) if job_id else None
 
                         if not job or job.status != JobStatus.COMPLETED:
                             cand.status = "failed"
+                            cand.failure_reason = job.errorMessage if job and job.errorMessage else "Training failed or incomplete"
                             self.forge_store.save_candidate(cand)
                             self._broadcast("forge_candidate_updated", {"forge_id": forge_id, "candidate": cand.model_dump()})
                             continue
@@ -455,9 +512,10 @@ class ForgeOrchestrator:
 
                         cand.evaluation = eval_data
 
-                        # Visual alignment judge on keyframes
+                        # Visual alignment judge on keyframes (offloaded to thread)
                         keyframe_paths = eval_data.get("keyframe_paths", [])
-                        judge_verdict, judge_usage = evaluate_visual_alignment(
+                        judge_verdict, judge_usage = await asyncio.to_thread(
+                            evaluate_visual_alignment,
                             goal=forge.goal,
                             environment_id=forge.environment_id,
                             keyframe_paths=keyframe_paths,
@@ -512,7 +570,8 @@ class ForgeOrchestrator:
 
                     reflection_draft = None
                     try:
-                        reflection_draft, usage = reflect_and_propose(
+                        reflection_draft, usage = await asyncio.to_thread(
+                            reflect_and_propose,
                             goal=forge.goal,
                             environment_id=forge.environment_id,
                             fitness=forge.contract.fitness,
@@ -560,7 +619,7 @@ class ForgeOrchestrator:
                     # Seed next generation candidates as drafts
                     for idx, next_draft in enumerate(reflection_draft.next_candidates):
                         next_c = RewardCandidate(
-                            id=f"c_g{gen+1}_{idx}",
+                            id=f"{forge_id}_c_g{gen+1}_{idx}",
                             forge_id=forge_id,
                             generation=gen + 1,
                             parent_id=next_draft.parent_candidate_id,

@@ -112,7 +112,7 @@ export default function ForgeRun({
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground font-mono">
             <span>
-              Gen {forge.current_generation} / {forge.total_generations}
+              Gen {forge.current_generation ?? 0} / {forge.total_generations || (forge.preset === "thorough" ? 4 : forge.preset === "standard" ? 3 : 2)}
             </span>
             <span>·</span>
             <span>{runningCount} training</span>
@@ -176,6 +176,16 @@ export default function ForgeRun({
             <h4 className="font-semibold text-sm">Forge Run Failed</h4>
             <p className="text-muted-foreground">{forge.error || "An unexpected error occurred during execution."}</p>
           </div>
+        </div>
+      )}
+
+      {/* Offline Demo Mode Banner (I3) */}
+      {forge.llm_provider === "fake" && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-200 flex items-center gap-2.5">
+          <AlertTriangle className="size-4 shrink-0 text-amber-400" />
+          <span>
+            <strong>Offline demo mode:</strong> reward functions come from test fixtures, not an active LLM.
+          </span>
         </div>
       )}
 

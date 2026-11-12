@@ -32,6 +32,8 @@ def test_result(test_name: str, passed: bool, message: str = ""):
     if message:
         print(f"   {message}")
 
+test_result.__test__ = False
+
 
 def print_test_summary():
     """Print summary of all test results."""
@@ -108,7 +110,7 @@ def test_imports():
 
     # Test environment_manager imports
     try:
-        from environment_manager import EnvironmentManager
+        from training.environment_manager import EnvironmentManager
         test_result("Import EnvironmentManager", True)
     except Exception as e:
         test_result("Import EnvironmentManager", False, str(e))
@@ -252,7 +254,7 @@ def test_environment_manager_integration():
     print("=" * 70)
 
     try:
-        from environment_manager import EnvironmentManager
+        from training.environment_manager import EnvironmentManager
 
         env_manager = EnvironmentManager()
 
@@ -491,7 +493,7 @@ def test_backward_compatibility():
     print("=" * 70)
 
     try:
-        from environment_manager import EnvironmentManager, EnvironmentWrapper
+        from training.environment_manager import EnvironmentManager, EnvironmentWrapper
         import gymnasium as gym
 
         env_manager = EnvironmentManager()
@@ -545,7 +547,7 @@ def test_multiple_environments():
         'Acrobot-v1'
     ]
 
-    from environment_manager import EnvironmentManager
+    from training.environment_manager import EnvironmentManager
 
     env_manager = EnvironmentManager()
     success_count = 0

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Protocol, Type, TypeVar, Tuple, List, Dict, Any, Optional
 from pydantic import BaseModel
 
-from .config import FORGE_LLM_PROVIDER, FORGE_LLM_MODEL
+from .config import FORGE_LLM_PROVIDER, FORGE_LLM_MODEL, LLM_PRICING
 from .models import (
     Usage,
     GoalContractDraft,
@@ -141,29 +141,56 @@ class AnthropicProvider:
         retries = 3
         backoff = 2.0
 
+        # Enable prompt caching on system prompt block
+        system_blocks = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+
+        # Output effort configuration if supported
+        output_config = {"effort": effort} if effort else None
+
         for attempt in range(retries):
             try:
                 # Use client.messages.parse for type-safe schema generation
-                response = self.client.messages.parse(
-                    model=self.model,
-                    max_tokens=16000,
-                    system=system,
-                    messages=messages,
-                    output_format=schema,
-                )
+                kwargs: Dict[str, Any] = {
+                    "model": self.model,
+                    "max_tokens": 16000,
+                    "system": system_blocks,
+                    "messages": messages,
+                    "output_format": schema,
+                }
+                if output_config:
+                    kwargs["output_config"] = output_config
+
+                try:
+                    response = self.client.messages.parse(**kwargs)
+                except Exception as parse_err:
+                    # If output_config is rejected by specific model/tier, retry without it
+                    if output_config and "output_config" in str(parse_err):
+                        kwargs.pop("output_config", None)
+                        response = self.client.messages.parse(**kwargs)
+                    else:
+                        raise parse_err
 
                 if response.stop_reason == "refusal":
-                    raise RuntimeError("Anthropic model refused to process the request")
+                    stop_details = getattr(response, "stop_details", None)
+                    category = getattr(stop_details, "category", None) if stop_details else None
+                    raise RuntimeError(f"Anthropic model refused request (category: {category or 'unspecified'})")
 
                 parsed = response.parsed_output
                 if parsed is None:
                     raise RuntimeError("No parsed structured output returned from Anthropic")
 
-                in_toks = getattr(response.usage, "input_tokens", 0)
-                out_toks = getattr(response.usage, "output_tokens", 0)
+                in_toks = getattr(response.usage, "input_tokens", 0) or 0
+                out_toks = getattr(response.usage, "output_tokens", 0) or 0
+                cache_read_toks = getattr(response.usage, "cache_read_input_tokens", 0) or 0
                 tot_toks = in_toks + out_toks
-                # Opus 5.5 approx: $15 / million input, $75 / million output
-                cost = (in_toks * 15.0 + out_toks * 75.0) / 1_000_000.0
+
+                pricing = LLM_PRICING.get(self.model) or LLM_PRICING.get("default", {"input": 4.0, "output": 20.0, "cache_read": 0.40})
+                uncached_in = max(0, in_toks - cache_read_toks)
+                cost = (
+                    uncached_in * pricing["input"]
+                    + cache_read_toks * pricing.get("cache_read", pricing["input"] * 0.1)
+                    + out_toks * pricing["output"]
+                ) / 1_000_000.0
 
                 usage = Usage(
                     prompt_tokens=in_toks,

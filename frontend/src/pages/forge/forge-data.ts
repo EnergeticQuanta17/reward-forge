@@ -45,12 +45,19 @@ export type HackingFlag = {
 
 export type Diagnostics = {
   flags: HackingFlag[];
-  per_term_sums: Record<string, number>;
-  per_term_contributions: Record<string, number>;
-  mean_abs_action: number;
-  sign_flip_rate: number;
-  reward_fitness_correlation: number;
-  episode_lengths: number[];
+  per_term_sums?: Record<string, number>;
+  per_term_contributions?: Record<string, number>;
+  mean_abs_action?: number;
+  sign_flip_rate?: number;
+  reward_fitness_correlation?: number;
+  episode_lengths?: number[];
+  episode_length_mean?: number;
+  fitness_mean?: number;
+  fitness_std?: number;
+  env_return_mean?: number;
+  shaped_return_mean?: number;
+  train_curve?: Array<Record<string, unknown>>;
+  term_share?: Record<string, number>;
 };
 
 export type JudgeVerdict = {
@@ -81,6 +88,7 @@ export type RewardCandidate = {
   video_url?: string | null;
   keyframe_urls: string[];
   error?: string | null;
+  failure_reason?: string | null;
 };
 
 export type CandidateVerdict = {
@@ -112,6 +120,8 @@ export type ForgeRecord = {
     | "cancelled";
   current_generation: number;
   total_generations: number;
+  llm_provider?: string;
+  llm_model?: string;
   error?: string | null;
   contract?: GoalContractDraft | null;
   candidates: RewardCandidate[];
@@ -219,6 +229,12 @@ export async function cancelForge(id: string): Promise<{ status: string }> {
   );
 }
 
+export async function deleteForge(id: string): Promise<{ status: string }> {
+  return readJson<{ status: string }>(
+    await fetch(`${API_BASE}/api/forge/${id}`, { method: "DELETE" })
+  );
+}
+
 export async function promoteCandidate(
   forgeId: string,
   candidateId: string
@@ -255,6 +271,16 @@ export function useForges() {
     queryKey: ["forges"],
     queryFn: fetchForges,
     refetchInterval: 10_000,
+  });
+}
+
+export function useDeleteForge() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteForge(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["forges"] });
+    },
   });
 }
 

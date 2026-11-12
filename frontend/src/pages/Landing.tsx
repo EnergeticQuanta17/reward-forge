@@ -23,7 +23,7 @@ const steps = [
     title: "Goal",
     subtitle: "Describe in Natural Language",
     description:
-      "State desired behaviors, constraints, and target environments. Antigravity drafts a verifiable fitness contract in sandboxed reward DSL.",
+      "State desired behaviors, constraints, and target environments. Forge drafts a verifiable fitness contract in sandboxed reward DSL.",
     icon: Bot,
   },
   {

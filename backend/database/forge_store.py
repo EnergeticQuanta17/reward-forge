@@ -105,6 +105,24 @@ class ForgeStore:
                     created_at TEXT NOT NULL
                 )
                 """)
+
+                # Schema migrations for existing databases
+                for col, col_type in [
+                    ("llm_provider", "TEXT DEFAULT 'anthropic'"),
+                    ("current_generation", "INTEGER DEFAULT 0"),
+                    ("total_generations", "INTEGER DEFAULT 1"),
+                ]:
+                    try:
+                        conn.execute(f"ALTER TABLE forges ADD COLUMN {col} {col_type}")
+                    except sqlite3.OperationalError:
+                        pass
+
+                for col, col_type in [("failure_reason", "TEXT")]:
+                    try:
+                        conn.execute(f"ALTER TABLE forge_candidates ADD COLUMN {col} {col_type}")
+                    except sqlite3.OperationalError:
+                        pass
+
                 conn.commit()
             finally:
                 conn.close()
@@ -128,8 +146,9 @@ class ForgeStore:
                     INSERT INTO forges (
                         id, goal, environment_id, algorithm_id, preset, status,
                         contract_json, settings_json, lineage_root_id, prompt_version,
-                        llm_model, usage_json, report_json, error, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        llm_model, llm_provider, current_generation, total_generations,
+                        usage_json, report_json, error, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         forge.id,
@@ -143,6 +162,9 @@ class ForgeStore:
                         forge.lineage_root_id,
                         forge.prompt_version,
                         forge.llm_model,
+                        forge.llm_provider,
+                        forge.current_generation,
+                        forge.total_generations,
                         usage_json,
                         report_json,
                         forge.error,
@@ -178,6 +200,9 @@ class ForgeStore:
                         lineage_root_id = ?,
                         prompt_version = ?,
                         llm_model = ?,
+                        llm_provider = ?,
+                        current_generation = ?,
+                        total_generations = ?,
                         usage_json = ?,
                         report_json = ?,
                         error = ?,
@@ -195,6 +220,9 @@ class ForgeStore:
                         forge.lineage_root_id,
                         forge.prompt_version,
                         forge.llm_model,
+                        forge.llm_provider,
+                        forge.current_generation,
+                        forge.total_generations,
                         usage_json,
                         report_json,
                         forge.error,
@@ -236,18 +264,29 @@ class ForgeStore:
                 usage = Usage.model_validate_json(row["usage_json"]) if row["usage_json"] else Usage()
                 report = json.loads(row["report_json"]) if row["report_json"] else None
 
+                row_keys = row.keys()
+                llm_provider = row["llm_provider"] if "llm_provider" in row_keys and row["llm_provider"] else ("fake" if (row["llm_model"] or "") == "fake-fixture" else "anthropic")
+                cur_gen = row["current_generation"] if "current_generation" in row_keys and row["current_generation"] is not None else 0
+                preset_name = row["preset"] or "standard"
+                from forge.config import PRESETS
+                default_total_gens = PRESETS.get(preset_name, {}).get("generations", 2)
+                total_gens = row["total_generations"] if "total_generations" in row_keys and row["total_generations"] is not None else default_total_gens
+
                 record = ForgeRecord(
                     id=row["id"],
                     goal=row["goal"],
                     environment_id=row["environment_id"],
                     algorithm_id=row["algorithm_id"],
-                    preset=row["preset"],
+                    preset=preset_name,
                     status=row["status"],
                     contract=contract,
                     settings=settings,
                     lineage_root_id=row["lineage_root_id"],
-                    prompt_version=row["prompt_version"] or "forge-v1",
+                    prompt_version=row["prompt_version"] or "forge-v2",
+                    llm_provider=llm_provider,
                     llm_model=row["llm_model"] or "",
+                    current_generation=cur_gen,
+                    total_generations=total_gens,
                     usage=usage,
                     report=report,
                     error=row["error"],
@@ -265,12 +304,14 @@ class ForgeStore:
         return record
 
     def list_forges(self) -> List[Dict[str, Any]]:
+        from forge.config import PRESETS
         with self._lock:
             conn = self._connect()
             try:
                 rows = conn.execute(
                     """
                     SELECT f.id, f.goal, f.environment_id, f.algorithm_id, f.preset, f.status, f.error, f.created_at, f.updated_at,
+                           f.llm_provider, f.llm_model, f.total_generations,
                            COUNT(c.id) as candidate_count,
                            MAX(c.score) as best_score,
                            COALESCE(MAX(c.generation), 0) as current_generation
@@ -282,8 +323,25 @@ class ForgeStore:
                 ).fetchall()
                 results = []
                 for r in rows:
-                    results.append(dict(r))
+                    item = dict(r)
+                    preset_name = item.get("preset") or "standard"
+                    if not item.get("total_generations"):
+                        item["total_generations"] = PRESETS.get(preset_name, {}).get("generations", 2)
+                    results.append(item)
                 return results
+            finally:
+                conn.close()
+
+    def delete_forge(self, forge_id: str) -> bool:
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute("DELETE FROM forge_candidates WHERE forge_id = ?", (forge_id,))
+                conn.execute("DELETE FROM forge_reflections WHERE forge_id = ?", (forge_id,))
+                conn.execute("DELETE FROM forge_validation WHERE forge_id = ?", (forge_id,))
+                cur = conn.execute("DELETE FROM forges WHERE id = ?", (forge_id,))
+                conn.commit()
+                return cur.rowcount > 0
             finally:
                 conn.close()
 
@@ -309,12 +367,13 @@ class ForgeStore:
                     """
                     INSERT INTO forge_candidates (
                         id, forge_id, generation, parent_id, label, strategy,
-                        base_reward_mode, terms_json, status, policy_id, job_ids_json,
+                        base_reward_mode, terms_json, status, failure_reason, policy_id, job_ids_json,
                         session_ids_json, evaluation_json, diagnostics_json, flags_json,
                         judge_json, score, lineage_node_id, validation_errors_json,
                         created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
+                        forge_id = excluded.forge_id,
                         generation = excluded.generation,
                         parent_id = excluded.parent_id,
                         label = excluded.label,
@@ -322,6 +381,7 @@ class ForgeStore:
                         base_reward_mode = excluded.base_reward_mode,
                         terms_json = excluded.terms_json,
                         status = excluded.status,
+                        failure_reason = excluded.failure_reason,
                         policy_id = excluded.policy_id,
                         job_ids_json = excluded.job_ids_json,
                         session_ids_json = excluded.session_ids_json,
@@ -344,6 +404,7 @@ class ForgeStore:
                         candidate.base_reward_mode,
                         terms_json,
                         candidate.status,
+                        candidate.failure_reason,
                         candidate.policy_id,
                         job_ids_json,
                         session_ids_json,
@@ -397,6 +458,9 @@ class ForgeStore:
         judge = JudgeVerdict.model_validate_json(row["judge_json"]) if row["judge_json"] else None
         val_errors = json.loads(row["validation_errors_json"]) if row["validation_errors_json"] else []
 
+        row_keys = row.keys()
+        failure_reason = row["failure_reason"] if "failure_reason" in row_keys else None
+
         return RewardCandidate(
             id=row["id"],
             forge_id=row["forge_id"],
@@ -407,6 +471,7 @@ class ForgeStore:
             base_reward_mode=row["base_reward_mode"] or "replace",
             terms=terms_data,
             status=row["status"],
+            failure_reason=failure_reason,
             policy_id=row["policy_id"],
             job_ids=json.loads(row["job_ids_json"]) if row["job_ids_json"] else [],
             session_ids=json.loads(row["session_ids_json"]) if row["session_ids_json"] else [],

@@ -34,6 +34,8 @@ def test_result(test_name: str, passed: bool, message: str = ""):
     if message:
         print(f"   {message}")
 
+test_result.__test__ = False
+
 
 def print_test_summary():
     """Print summary of all test results."""

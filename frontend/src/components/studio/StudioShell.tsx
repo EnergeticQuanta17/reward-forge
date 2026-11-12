@@ -6,9 +6,9 @@ import { StudioTopbar } from "./StudioTopbar";
 
 export function StudioShell() {
   return (
-    <SidebarProvider defaultOpen style={{ "--sidebar-width": "14.5rem" } as CSSProperties}>
+    <SidebarProvider defaultOpen className="min-h-screen" style={{ "--sidebar-width": "14.5rem" } as CSSProperties}>
       <StudioSidebar />
-      <SidebarInset className="min-w-0 overflow-hidden">
+      <SidebarInset className="min-w-0 min-h-screen overflow-hidden">
         <StudioTopbar />
         <div className="min-h-0 flex-1 overflow-x-hidden">
           <Outlet />
