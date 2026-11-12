@@ -9,18 +9,29 @@ os.environ["FORGE_LLM_PROVIDER"] = "fake"
 
 from app.application import create_app
 from database.forge_store import get_forge_store
+from database.policy_store import PolicyStore
 from forge.models import RewardCandidate, RewardTerm
+from app import state
 
 
 @pytest.fixture
 def client():
     with tempfile.TemporaryDirectory() as tmpdir:
         db_path = os.path.join(tmpdir, "forge_test.db")
+        policy_db_path = os.path.join(tmpdir, "policy_test.db")
         store = get_forge_store(db_path)
+        test_policy_store = PolicyStore(policy_db_path)
         app = create_app()
-        # Ensure app uses our test store
+        # Ensure app and global state use isolated test stores
         app.state.forge_store = store
+        app.state.policy_store = test_policy_store
+        orig_policy_store = getattr(state, "policy_store", None)
+        orig_forge_store = getattr(state, "forge_store", None)
+        state.policy_store = test_policy_store
+        state.forge_store = store
         yield TestClient(app)
+        state.policy_store = orig_policy_store
+        state.forge_store = orig_forge_store
 
 
 def test_capabilities_endpoint(client):
@@ -93,7 +104,7 @@ def test_report_and_showcase_endpoints(client):
     forge_id = draft_res.json()["id"]
 
     # Add an evaluated candidate to store so reports are populated
-    store = get_forge_store()
+    store = state.forge_store
     cand = RewardCandidate(
         id="c_top",
         forge_id=forge_id,

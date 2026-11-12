@@ -25,7 +25,7 @@ async def test_orchestrator_cartpole_e2e():
     # Check Redis
     import redis
     try:
-        r = redis.Redis(host="localhost", port=6379, db=0)
+        r = redis.Redis(host="localhost", port=6379, db=int(os.environ.get("REDIS_DB", "15")))
         r.ping()
     except Exception:
         pytest.skip("Redis is unavailable on localhost:6379")
@@ -70,6 +70,8 @@ async def test_orchestrator_cartpole_e2e():
             algorithm_id="PPO",
             preset="quick",
             status="awaiting_approval",
+            engine="fake",
+            llm_provider="fake",
             contract=contract,
         )
         store.create_forge(forge)
@@ -128,20 +130,21 @@ async def test_orchestrator_cartpole_e2e():
 
         qm.create_job = fast_create_job
 
-        with patch("forge.orchestrator.SEARCH_TIMESTEPS", {"CartPole-v1": 250}), \
-             patch("forge.orchestrator.VALIDATION_TIMESTEPS", {"CartPole-v1": 250}), \
-             patch("forge.orchestrator.PRESETS", {"quick": {"candidates": 1, "generations": 1, "eval_episodes": 2, "validation_seeds": 1}}):
+        try:
+            with patch("forge.orchestrator.SEARCH_TIMESTEPS", {"CartPole-v1": 250}), \
+                 patch("forge.orchestrator.VALIDATION_TIMESTEPS", {"CartPole-v1": 250}), \
+                 patch("forge.orchestrator.PRESETS", {"quick": {"candidates": 1, "generations": 1, "eval_episodes": 2, "validation_seeds": 1}}):
 
-            await orchestrator.start(forge.id)
-            # Wait for orchestrator task to complete
-            task = orchestrator.tasks[forge.id]
-            await asyncio.wait_for(task, timeout=45.0)
+                await orchestrator.start(forge.id)
+                # Wait for orchestrator task to complete
+                task = orchestrator.tasks[forge.id]
+                await asyncio.wait_for(task, timeout=45.0)
 
-        completed_forge = store.get_forge(forge.id)
-        assert completed_forge.status == "completed", f"Forge failed with: {completed_forge.error}"
-        assert len(completed_forge.candidates) >= 1
-        assert completed_forge.candidates[0].status == "evaluated"
-        assert completed_forge.report is not None
-        assert completed_forge.lineage_root_id is not None
-
-        rl_mgr.shutdown()
+            completed_forge = store.get_forge(forge.id)
+            assert completed_forge.status == "completed", f"Forge failed with: {completed_forge.error}"
+            assert len(completed_forge.candidates) >= 1
+            assert completed_forge.candidates[0].status == "evaluated"
+            assert completed_forge.report is not None
+            assert completed_forge.lineage_root_id is not None
+        finally:
+            rl_mgr.shutdown()

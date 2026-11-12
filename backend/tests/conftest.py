@@ -1,0 +1,26 @@
+"""Global test isolation.
+
+Runs before any test module is imported, so ``core.config`` picks these up:
+- every SQLite store points at a throwaway directory (tests must never write to the
+  real forge/policy/lineage/session DBs that the dev server and UI read), and
+- Redis defaults to DB 15 so integration tests never feed jobs to the dev RQ workers, and
+- generated reward policies go to the throwaway directory instead of backend/reward_policies.
+"""
+import atexit
+import os
+import shutil
+import tempfile
+
+_TEST_DB_DIR = tempfile.mkdtemp(prefix="rl-studio-tests-")
+atexit.register(shutil.rmtree, _TEST_DB_DIR, ignore_errors=True)
+
+for _var, _name in (
+    ("FORGE_DB_PATH", "forge.db"),
+    ("POLICY_DB_PATH", "policies.db"),
+    ("LINEAGE_DB_PATH", "lineage.db"),
+    ("SESSION_DB_PATH", "sessions.db"),
+):
+    os.environ[_var] = os.path.join(_TEST_DB_DIR, _name)
+
+os.environ.setdefault("REDIS_DB", os.environ.get("TEST_REDIS_DB", "15"))
+os.environ["REWARD_POLICY_DIR"] = os.path.join(_TEST_DB_DIR, "reward_policies")

@@ -45,6 +45,30 @@ def test_fake_provider_reflection():
     assert len(reflection.next_candidates) > 0
 
 
+def test_fake_provider_reflection_binds_real_candidate_ids():
+    provider = FakeProvider()
+    fitness = FitnessSpec(description="upright", per_step_expression="1.0", aggregate="sum")
+    summary = (
+        "- Candidate 'A' (id: forge_abc123_c_g0_0): fitness_mean=10\n"
+        "- Candidate 'B' (id: forge_abc123_c_g0_1): fitness_mean=12\n"
+        "- Candidate 'C' (id: forge_abc123_c_g0_2): fitness_mean=8"
+    )
+    reflection, usage = reflect_and_propose(
+        goal="Balance pole",
+        environment_id="CartPole-v1",
+        fitness=fitness,
+        generation=0,
+        candidates_summary=summary,
+        candidate_count=2,
+        provider=provider,
+    )
+    ids = {v.candidate_id for v in reflection.per_candidate}
+    assert ids and ids <= {"forge_abc123_c_g0_0", "forge_abc123_c_g0_1", "forge_abc123_c_g0_2"}
+    for c in reflection.next_candidates:
+        assert c.parent_candidate_id is None or c.parent_candidate_id.startswith("forge_abc123_c_g0_")
+    assert usage.total_tokens == 0 and usage.cost_usd == 0.0
+
+
 def test_repair_flow():
     provider = FakeProvider()
     broken_cand = RewardCandidateDraft(

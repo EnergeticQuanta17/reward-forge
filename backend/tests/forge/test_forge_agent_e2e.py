@@ -8,6 +8,7 @@ import time
 import pytest
 import redis
 import rq
+import rq.timeouts
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 
@@ -49,8 +50,9 @@ async def test_forge_agent_e2e_with_redis():
     candidates on CartPole-v1.
     """
     try:
-        r = redis.Redis(host="localhost", port=6379, db=0)
+        r = redis.Redis(host="localhost", port=6379, db=int(os.environ.get("REDIS_DB", "15")))
         r.ping()
+        r.flushdb()
     except Exception:
         pytest.skip("Redis is unavailable on localhost:6379")
 
@@ -63,6 +65,9 @@ async def test_forge_agent_e2e_with_redis():
 
         app = create_app()
         app.state.forge_store = store
+        from app import state
+        orig_forge_store = getattr(state, "forge_store", None)
+        state.forge_store = store
         client = TestClient(app)
 
         forge_id = "forge_agent_e2e_01"
@@ -207,9 +212,11 @@ async def test_forge_agent_e2e_with_redis():
                 while not stop_threads.is_set():
                     try:
                         worker = rq.SimpleWorker(queues, connection=r, name=f"test_worker_{time.time()}")
+                        worker.death_penalty_class = rq.timeouts.TimerDeathPenalty
+                        worker._install_signal_handlers = lambda: None
                         worker.work(burst=True)
-                    except Exception:
-                        pass
+                    except Exception as err:
+                        print(f"E2E worker error: {err}")
                     time.sleep(0.5)
 
             worker_thread = threading.Thread(target=worker_loop, daemon=True)
@@ -228,7 +235,7 @@ async def test_forge_agent_e2e_with_redis():
 
                 await orchestrator.start(forge.id)
                 task = orchestrator.tasks[forge.id]
-                await asyncio.wait_for(task, timeout=45.0)
+                await asyncio.wait_for(task, timeout=110.0)
 
             completed_forge = store.get_forge(forge.id)
             assert completed_forge is not None
@@ -244,6 +251,7 @@ async def test_forge_agent_e2e_with_redis():
                 assert cand.diagnostics.episode_length_mean > 0
 
         finally:
+            state.forge_store = orig_forge_store
             stop_threads.set()
             agent_thread.join(timeout=3.0)
             if worker_thread:

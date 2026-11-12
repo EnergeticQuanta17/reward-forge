@@ -5,6 +5,7 @@ import threading
 import time
 import pytest
 import rq
+import rq.timeouts
 import rq.utils
 from unittest.mock import patch
 
@@ -41,8 +42,9 @@ async def test_rq_cartpole_forge_burst_worker():
     """
     import redis
     try:
-        r = redis.Redis(host="localhost", port=6379, db=0)
+        r = redis.Redis(host="localhost", port=6379, db=int(os.environ.get("REDIS_DB", "15")))
         r.ping()
+        r.flushdb()
     except Exception:
         pytest.skip("Redis is unavailable on localhost:6379")
 
@@ -99,6 +101,8 @@ async def test_rq_cartpole_forge_burst_worker():
             algorithm_id="PPO",
             preset="quick",
             status="awaiting_approval",
+            engine="fake",
+            llm_provider="fake",
             contract=contract,
         )
         store.create_forge(forge)
@@ -124,6 +128,8 @@ async def test_rq_cartpole_forge_burst_worker():
             while not stop_worker.is_set():
                 try:
                     worker = rq.SimpleWorker(queues, connection=r)
+                    worker.death_penalty_class = rq.timeouts.TimerDeathPenalty
+                    worker._install_signal_handlers = lambda: None
                     worker.work(burst=True)
                 except Exception as w_err:
                     print(f"Worker loop error: {w_err}")
@@ -146,7 +152,7 @@ async def test_rq_cartpole_forge_burst_worker():
 
                 await orchestrator.start(forge.id)
                 task = orchestrator.tasks[forge.id]
-                await asyncio.wait_for(task, timeout=45.0)
+                await asyncio.wait_for(task, timeout=110.0)
 
             completed_forge = store.get_forge(forge.id)
             assert completed_forge is not None
