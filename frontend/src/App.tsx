@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 import NotFound from "./pages/NotFound";
 import { StudioShell } from "./components/studio/StudioShell";
+import { RouteErrorBoundary } from "./components/studio/ErrorBoundary";
 
 const queryClient = new QueryClient();
 
@@ -87,43 +88,45 @@ const App = () => {
             <Toaster />
             <Sonner />
             <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-              <Routes>
-                <Route path="/" element={<Landing />} />
-                <Route path="/showcase" element={<ShowcasePlayer />} />
-                <Route path="/showcase/:slug" element={<ShowcasePlayer />} />
-                <Route element={<StudioShell />}>
-                {/* Reward Forge Core Routes */}
-                <Route path="/forge" element={<ForgeHome />} />
-                <Route path="/forge/:id" element={<ForgeDetail />} />
+              <RouteErrorBoundary>
+                <Routes>
+                  <Route path="/" element={<Landing />} />
+                  <Route path="/showcase" element={<ShowcasePlayer />} />
+                  <Route path="/showcase/:slug" element={<ShowcasePlayer />} />
+                  <Route element={<StudioShell />}>
+                    {/* Reward Forge Core Routes */}
+                    <Route path="/forge" element={<ForgeHome />} />
+                    <Route path="/forge/:id" element={<ForgeDetail />} />
 
-                {/* Unified Experiments & Backwards-Compatible Redirects */}
-                <Route path="/experiments" element={<ExperimentsPage />} />
-                <Route path="/experiments/:nodeId" element={<ExperimentDetail />} />
-                <Route path="/overview" element={<Navigate to="/experiments?tab=projects" replace />} />
-                <Route path="/experiments/lineage" element={<Navigate to="/experiments?tab=lineage" replace />} />
-                <Route path="/experiment-queue" element={<Navigate to="/experiments?tab=runs" replace />} />
-                <Route path="/past-experiments" element={<Navigate to="/experiments?tab=compare" replace />} />
-                <Route path="/past-experiments/:sessionId" element={<PastExperiments />} />
+                    {/* Unified Experiments & Backwards-Compatible Redirects */}
+                    <Route path="/experiments" element={<ExperimentsPage />} />
+                    <Route path="/experiments/:nodeId" element={<ExperimentDetail />} />
+                    <Route path="/overview" element={<Navigate to="/experiments?tab=projects" replace />} />
+                    <Route path="/experiments/lineage" element={<Navigate to="/experiments?tab=lineage" replace />} />
+                    <Route path="/experiment-queue" element={<Navigate to="/experiments?tab=runs" replace />} />
+                    <Route path="/past-experiments" element={<Navigate to="/experiments?tab=compare" replace />} />
+                    <Route path="/past-experiments/:sessionId" element={<PastExperiments />} />
 
-                {/* Policy Library */}
-                <Route path="/policies" element={<PolicyLibrary />} />
-                <Route path="/policies/:policyId" element={<PolicyDetail />} />
-                <Route path="/policy-library" element={<Navigate to="/policies" replace />} />
+                    {/* Policy Library */}
+                    <Route path="/policies" element={<PolicyLibrary />} />
+                    <Route path="/policies/:policyId" element={<PolicyDetail />} />
+                    <Route path="/policy-library" element={<Navigate to="/policies" replace />} />
 
-                {/* Lab Hub & Manual Operations */}
-                <Route path="/lab" element={<Lab />} />
-                <Route path="/dashboard" element={<Dashboard />} />
-                <Route path="/environments" element={<EnvironmentSelection />} />
-                <Route path="/algorithms" element={<AlgorithmSelection />} />
-                <Route path="/reward-policy" element={<RewardPolicyEditor />} />
-                <Route path="/explainable-rl" element={<ExplainableRL />} />
+                    {/* Lab Hub & Manual Operations */}
+                    <Route path="/lab" element={<Lab />} />
+                    <Route path="/dashboard" element={<Dashboard />} />
+                    <Route path="/environments" element={<EnvironmentSelection />} />
+                    <Route path="/algorithms" element={<AlgorithmSelection />} />
+                    <Route path="/reward-policy" element={<RewardPolicyEditor />} />
+                    <Route path="/explainable-rl" element={<ExplainableRL />} />
 
-                {/* Fallback 404 */}
-                <Route path="*" element={<NotFound />} />
-              </Route>
-            </Routes>
-          </BrowserRouter>
-        </TrainingProvider>
+                    {/* Fallback 404 */}
+                    <Route path="*" element={<NotFound />} />
+                  </Route>
+                </Routes>
+              </RouteErrorBoundary>
+            </BrowserRouter>
+          </TrainingProvider>
       </WebSocketProvider>
     </TooltipProvider>
       </QueryClientProvider>

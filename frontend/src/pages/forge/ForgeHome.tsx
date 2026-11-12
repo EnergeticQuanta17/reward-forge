@@ -1,5 +1,5 @@
-import { useState, useMemo } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useState, useMemo, useRef } from "react";
+import { useNavigate, Link, useSearchParams } from "react-router-dom";
 import {
   Sparkles,
   Bot,
@@ -29,13 +29,13 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
+import { useDocumentTitle } from "@/hooks/use-document-title";
 import {
   useForgeCapabilities,
   useForges,
   useDraftForge,
   useDeleteForge,
-  type ForgeRecord,
-  type RewardCandidate,
+  type ForgeSummary,
 } from "./forge-data";
 
 function toStudioStatus(status: string): StudioStatus {
@@ -170,7 +170,10 @@ const PRESETS = [
 type StatusFilter = "all" | "active" | "completed" | "failed";
 type EngineChoice = "agent" | "anthropic" | "fake";
 
-function getInitialEngine(): EngineChoice {
+const GOAL_MIN = 10;
+const GOAL_MAX = 600;
+
+function getSavedEngine(): EngineChoice | null {
   try {
     const saved = localStorage.getItem("forge_engine_choice");
     if (saved === "agent" || saved === "anthropic" || saved === "fake") {
@@ -179,30 +182,52 @@ function getInitialEngine(): EngineChoice {
   } catch {
     /* ignore storage errors */
   }
-  return "agent";
+  return null;
 }
 
 export default function ForgeHome() {
   const navigate = useNavigate();
+  useDocumentTitle("Reward Forge");
   const { data: capabilities, isLoading: capsLoading } = useForgeCapabilities();
-  const { data: forges, isLoading: forgesLoading } = useForges();
+  const { data: forges, isLoading: forgesLoading, error: forgesError, refetch: refetchForges } = useForges();
   const draftMutation = useDraftForge();
   const deleteMutation = useDeleteForge();
 
-  const [goal, setGoal] = useState("");
-  const [selectedEnv, setSelectedEnv] = useState("CartPole-v1");
-  const [selectedPreset, setSelectedPreset] = useState("quick");
-  const [selectedEngine, setSelectedEngine] = useState<EngineChoice>(getInitialEngine);
+  // ?goal=&env=&preset= prefill (used by "Switch engine" on the agent waiting card).
+  const [searchParams] = useSearchParams();
+  const [goal, setGoal] = useState(() => searchParams.get("goal") ?? "");
+  const [selectedEnv, setSelectedEnv] = useState(() => {
+    const env = searchParams.get("env");
+    return env && ENVIRONMENTS.some((e) => e.id === env) ? env : "CartPole-v1";
+  });
+  const [selectedPreset, setSelectedPreset] = useState(() => {
+    const preset = searchParams.get("preset");
+    return preset && PRESETS.some((p) => p.id === preset) ? preset : "quick";
+  });
+  // Explicit choice (remembered per browser); otherwise we default to the first engine that works.
+  const [chosenEngine, setChosenEngine] = useState<EngineChoice | null>(getSavedEngine);
   const [setupDialogOpen, setSetupDialogOpen] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const isSubmittingRef = useRef(false);
 
   const agentConnected = capabilities?.engines?.agent?.connected ?? false;
-  const agentClient = capabilities?.engines?.agent?.client || "mcp-client";
+  const agentClient = capabilities?.engines?.agent?.client || "unknown client";
   const anthropicReady = capabilities?.engines?.anthropic?.ready ?? false;
+  const defaultEngine: EngineChoice = agentConnected ? "agent" : anthropicReady ? "anthropic" : "fake";
+  const selectedEngine: EngineChoice = chosenEngine ?? defaultEngine;
+  const mcpDir = capabilities?.mcp_server_dir ?? "/ABSOLUTE/PATH/TO/rl-studio/integrations/mcp";
+  const mcpCommand = `claude mcp add rl-studio -- uv run --directory ${mcpDir} rl-studio-mcp`;
+  const pluginDir = mcpDir.replace(/integrations\/mcp$/, "integrations/claude-code");
+  const pluginCommand = `claude --plugin-dir ${pluginDir}`;
+  const trimmedGoal = goal.trim();
+  const goalTooShort = trimmedGoal.length > 0 && trimmedGoal.length < GOAL_MIN;
+  const goalTooLong = trimmedGoal.length > GOAL_MAX;
+  const goalValid = trimmedGoal.length >= GOAL_MIN && !goalTooLong;
+  const [confirmAgentDraft, setConfirmAgentDraft] = useState(false);
 
   const handleSelectEngine = (eng: EngineChoice) => {
-    setSelectedEngine(eng);
+    setChosenEngine(eng);
     try {
       localStorage.setItem("forge_engine_choice", eng);
     } catch {
@@ -227,12 +252,29 @@ export default function ForgeHome() {
     setSelectedEnv(eg.env);
   };
 
-  const handleDraft = async () => {
-    if (!goal.trim() || draftMutation.isPending) return;
+  const handleDraft = async (opts?: { force?: boolean }) => {
+    if (!goalValid || draftMutation.isPending || isSubmittingRef.current) return;
+    if (selectedEngine === "agent" && !agentConnected && !opts?.force) {
+      // No agent connected yet: show setup instructions first instead of a draft that waits 30 min.
+      setConfirmAgentDraft(true);
+      setSetupDialogOpen(true);
+      return;
+    }
+    if (selectedEngine === "anthropic" && !anthropicReady) {
+      toast({
+        title: "Anthropic API key missing",
+        description: "Set ANTHROPIC_API_KEY in backend/.env, or pick another engine.",
+        variant: "destructive",
+      });
+      return;
+    }
+    isSubmittingRef.current = true;
+    setSetupDialogOpen(false);
+    setConfirmAgentDraft(false);
 
     try {
       const record = await draftMutation.mutateAsync({
-        goal: goal.trim(),
+        goal: trimmedGoal,
         environment_id: selectedEnv,
         algorithm_id: currentEnv.defaultAlgo,
         preset: selectedPreset,
@@ -246,6 +288,8 @@ export default function ForgeHome() {
         description: errorMsg,
         variant: "destructive",
       });
+    } finally {
+      isSubmittingRef.current = false;
     }
   };
 
@@ -279,7 +323,7 @@ export default function ForgeHome() {
     if (statusFilter === "all") return forges;
     if (statusFilter === "active") {
       return forges.filter((f) =>
-        ["running", "training", "validating", "queued", "paused", "draft", "drafting", "awaiting_approval"].includes(
+        ["running", "validating", "paused", "draft", "drafting", "awaiting_approval"].includes(
           f.status
         )
       );
@@ -288,7 +332,7 @@ export default function ForgeHome() {
       return forges.filter((f) => f.status === "completed");
     }
     if (statusFilter === "failed") {
-      return forges.filter((f) => ["failed", "cancelled", "rejected"].includes(f.status));
+      return forges.filter((f) => ["failed", "cancelled"].includes(f.status));
     }
     return forges;
   }, [forges, statusFilter]);
@@ -308,41 +352,16 @@ export default function ForgeHome() {
         }
       />
 
-      {/* Amber alert when fake provider is active (I3) */}
-      {!capsLoading && isFakeProvider && (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-amber-200">
+      {/* Offline demo notice: only when the chosen engine is the offline fixture */}
+      {!capsLoading && selectedEngine === "fake" && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
           <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-400" />
+            <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
             <div className="space-y-1">
-              <h4 className="font-semibold text-amber-300">Offline Demo Mode Active</h4>
-              <p className="text-xs text-amber-200/90 leading-relaxed">
-                Reward functions come from offline fixtures, not an active LLM. To use live Claude Opus 5.5,
-                set <code className="rounded bg-black/40 px-1 py-0.5 font-mono text-[0.7rem]">ANTHROPIC_API_KEY</code> and{" "}
-                <code className="rounded bg-black/40 px-1 py-0.5 font-mono text-[0.7rem]">FORGE_LLM_PROVIDER=anthropic</code> in{" "}
-                <code className="rounded bg-black/40 px-1 py-0.5 font-mono text-[0.7rem]">backend/.env</code>.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Provider API key alert if anthropic provider requested but not ready */}
-      {!capsLoading && !isFakeProvider && !providerReady && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 text-amber-200">
-          <div className="flex items-start gap-3">
-            <KeyRound className="mt-0.5 size-5 shrink-0 text-amber-400" />
-            <div className="space-y-1">
-              <h4 className="font-semibold text-amber-300">Anthropic API Key Not Detected</h4>
-              <p className="text-xs text-amber-200/80 leading-relaxed">
-                To design rewards using Claude Opus/Sonnet, set{" "}
-                <code className="rounded bg-black/40 px-1 py-0.5 font-mono text-[0.7rem]">
-                  ANTHROPIC_API_KEY
-                </code>{" "}
-                in <code className="rounded bg-black/40 px-1 py-0.5 font-mono text-[0.7rem]">backend/.env</code>.
-                Alternatively, run in offline demo mode with{" "}
-                <code className="rounded bg-black/40 px-1 py-0.5 font-mono text-[0.7rem]">
-                  FORGE_LLM_PROVIDER=fake
-                </code>.
+              <h4 className="font-semibold">Offline demo engine selected</h4>
+              <p className="text-xs leading-relaxed">
+                Reward functions come from built-in fixtures, not an LLM. Training and validation are real. Pick
+                another engine below to design rewards for your own goal.
               </p>
             </div>
           </div>
@@ -365,7 +384,21 @@ export default function ForgeHome() {
             placeholder="e.g. Keep the pole balanced upright while staying centered on the track without oscillating rapidly..."
             className="min-h-[110px] text-base leading-relaxed resize-y"
             disabled={draftMutation.isPending}
+            aria-invalid={goalTooShort || goalTooLong}
+            aria-describedby="forge-goal-hint"
           />
+          <div id="forge-goal-hint" className="flex justify-between text-xs">
+            <span className={goalTooShort || goalTooLong ? "text-destructive" : "text-muted-foreground"}>
+              {goalTooShort
+                ? `Describe the behaviour in at least ${GOAL_MIN} characters.`
+                : goalTooLong
+                ? `Keep the goal under ${GOAL_MAX} characters.`
+                : "Plain English is fine: what should the agent do, and what should it avoid?"}
+            </span>
+            <span className={cn("font-mono", goalTooLong ? "text-destructive" : "text-muted-foreground")}>
+              {trimmedGoal.length}/{GOAL_MAX}
+            </span>
+          </div>
         </div>
 
         {/* Example goal chips */}
@@ -406,6 +439,7 @@ export default function ForgeHome() {
                   key={env.id}
                   type="button"
                   onClick={() => setSelectedEnv(env.id)}
+                  aria-pressed={isSelected}
                   className={cn(
                     "group relative flex flex-col rounded-xl border p-4 text-left transition-all",
                     isSelected
@@ -450,6 +484,7 @@ export default function ForgeHome() {
                   key={p.id}
                   type="button"
                   onClick={() => setSelectedPreset(p.id)}
+                  aria-pressed={isSelected}
                   className={cn(
                     "rounded-xl border p-4 text-left transition-all",
                     isSelected
@@ -464,7 +499,9 @@ export default function ForgeHome() {
                     </span>
                   </div>
                   <span className="mt-1 block font-mono text-[0.68rem] text-muted-foreground">
-                    {p.details}
+                    {capabilities?.presets?.[p.id]
+                      ? `${capabilities.presets[p.id].generations} gens · ${capabilities.presets[p.id].candidates} cands · ${capabilities.presets[p.id].validation_seeds} seeds`
+                      : p.details}
                   </span>
                   <p className="mt-2 text-xs text-muted-foreground leading-normal">
                     {p.description}
@@ -489,7 +526,16 @@ export default function ForgeHome() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {/* 1. Your AI Agent (MCP) */}
             <div
+              role="button"
+              tabIndex={0}
+              aria-pressed={selectedEngine === "agent"}
               onClick={() => handleSelectEngine("agent")}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  handleSelectEngine("agent");
+                }
+              }}
               className={cn(
                 "cursor-pointer rounded-xl border p-4 text-left transition-all flex flex-col justify-between",
                 selectedEngine === "agent"
@@ -514,8 +560,8 @@ export default function ForgeHome() {
 
               <div className="mt-3 pt-3 border-t border-border/50 flex items-center justify-between text-xs">
                 {agentConnected ? (
-                  <span className="flex items-center gap-1.5 text-emerald-400 font-mono text-[0.7rem]">
-                    <span className="size-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-mono text-[0.7rem]">
+                    <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
                     Connected · {agentClient}
                   </span>
                 ) : (
@@ -539,7 +585,16 @@ export default function ForgeHome() {
 
             {/* 2. Anthropic API Key */}
             <div
+              role="button"
+              tabIndex={0}
+              aria-pressed={selectedEngine === "anthropic"}
               onClick={() => handleSelectEngine("anthropic")}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  handleSelectEngine("anthropic");
+                }
+              }}
               className={cn(
                 "cursor-pointer rounded-xl border p-4 text-left transition-all flex flex-col justify-between",
                 selectedEngine === "anthropic"
@@ -555,18 +610,18 @@ export default function ForgeHome() {
                   </div>
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground leading-normal">
-                  Direct backend calls to Claude 3.5 / 3.7. Requires ANTHROPIC_API_KEY in backend/.env.
+                  Direct backend calls to {capabilities?.anthropic_model ?? "Claude"}. Requires ANTHROPIC_API_KEY in backend/.env.
                 </p>
               </div>
 
               <div className="mt-3 pt-3 border-t border-border/50 flex items-center justify-between text-xs">
                 {anthropicReady ? (
-                  <span className="flex items-center gap-1.5 text-emerald-400 font-mono text-[0.7rem]">
-                    <span className="size-2 rounded-full bg-emerald-400" />
+                  <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-mono text-[0.7rem]">
+                    <span className="size-2 rounded-full bg-emerald-500" />
                     Ready
                   </span>
                 ) : (
-                  <span className="flex items-center gap-1.5 text-amber-400 font-mono text-[0.7rem]">
+                  <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-mono text-[0.7rem]">
                     <span className="size-2 rounded-full bg-amber-400" />
                     Key required
                   </span>
@@ -577,7 +632,16 @@ export default function ForgeHome() {
 
             {/* 3. Offline Demo */}
             <div
+              role="button"
+              tabIndex={0}
+              aria-pressed={selectedEngine === "fake"}
               onClick={() => handleSelectEngine("fake")}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  handleSelectEngine("fake");
+                }
+              }}
               className={cn(
                 "cursor-pointer rounded-xl border p-4 text-left transition-all flex flex-col justify-between",
                 selectedEngine === "fake"
@@ -598,8 +662,8 @@ export default function ForgeHome() {
               </div>
 
               <div className="mt-3 pt-3 border-t border-border/50 flex items-center justify-between text-xs">
-                <span className="flex items-center gap-1.5 text-emerald-400 font-mono text-[0.7rem]">
-                  <span className="size-2 rounded-full bg-emerald-400" />
+                <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-mono text-[0.7rem]">
+                  <span className="size-2 rounded-full bg-emerald-500" />
                   Ready
                 </span>
                 <span className="text-[0.7rem] text-muted-foreground font-mono">No AI</span>
@@ -615,8 +679,8 @@ export default function ForgeHome() {
           </div>
           <Button
             size="lg"
-            onClick={handleDraft}
-            disabled={!goal.trim() || draftMutation.isPending}
+            onClick={() => handleDraft()}
+            disabled={!goalValid || draftMutation.isPending || isSubmittingRef.current}
             className="w-full sm:w-auto min-w-[200px]"
           >
             {draftMutation.isPending ? (
@@ -666,11 +730,6 @@ export default function ForgeHome() {
                 </button>
               ))}
             </div>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/policies">
-                Policy Library <ArrowRight className="size-3.5" />
-              </Link>
-            </Button>
           </div>
         </div>
 
@@ -678,6 +737,17 @@ export default function ForgeHome() {
           <div className="py-12 text-center text-sm text-muted-foreground">
             Loading recent forges…
           </div>
+        ) : forgesError && !forges ? (
+          <EmptyState
+            icon={Bot}
+            title="Backend unreachable"
+            description={`${(forgesError as Error).message} Start the backend, then retry.`}
+            action={
+              <Button variant="outline" size="sm" onClick={() => refetchForges()}>
+                Retry
+              </Button>
+            }
+          />
         ) : filteredForges.length === 0 ? (
           <EmptyState
             icon={Bot}
@@ -690,23 +760,22 @@ export default function ForgeHome() {
           />
         ) : (
           <div className="divide-y divide-border/60 rounded-xl border border-border bg-card">
-            {filteredForges.map((f: ForgeRecord) => {
-              const candidates = f.candidates || [];
-              const bestScore = candidates.length > 0
-                ? candidates
-                    .filter((c: RewardCandidate) => c.score != null)
-                    .sort((a: RewardCandidate, b: RewardCandidate) => (b.score ?? 0) - (a.score ?? 0))[0]?.score
-                : null;
-
-              const candidateCount = candidates.length;
-              const curGen = f.current_generation ?? 0;
-              const totalGen = f.total_generations || (f.preset === "thorough" ? 4 : f.preset === "standard" ? 3 : 2);
+            {filteredForges.map((f: ForgeSummary) => {
+              const bestScore = f.best_score;
+              const candidateCount = f.candidate_count ?? 0;
+              const totalGen = f.total_generations || 1;
+              const genText =
+                f.status === "completed"
+                  ? "Done"
+                  : ["drafting", "awaiting_approval", "draft"].includes(f.status)
+                  ? "Not started"
+                  : `Gen ${Math.min((f.current_generation ?? 0) + 1, totalGen)} of ${totalGen}`;
               const formattedTime = f.created_at ? formatRelativeTime(f.created_at) : "";
 
               return (
                 <div
                   key={f.id}
-                  className="group flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4.5 transition hover:bg-accent/40"
+                  className="group flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 transition hover:bg-accent/40"
                 >
                   <Link to={`/forge/${f.id}`} className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-2">
@@ -715,16 +784,16 @@ export default function ForgeHome() {
                       </span>
                       <StatusBadge status={toStudioStatus(f.status)} label={f.status} />
                     </div>
-                    <div className="flex items-center gap-3 text-xs text-muted-foreground font-mono">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground font-mono">
                       <span>{f.environment_id}</span>
                       <span>·</span>
                       <span>{f.preset}</span>
                       <span>·</span>
-                      <span>
-                        Gen {curGen} / {totalGen}
-                      </span>
+                      <span>{genText}</span>
                       <span>·</span>
-                      <span>{candidateCount} cands</span>
+                      <span>
+                        {candidateCount} {candidateCount === 1 ? "candidate" : "candidates"}
+                      </span>
                       {formattedTime && (
                         <>
                           <span>·</span>
@@ -748,13 +817,14 @@ export default function ForgeHome() {
                     <button
                       type="button"
                       title="Delete forge run"
+                      aria-label={`Delete forge run: ${f.goal}`}
                       onClick={(e) => handleDeleteForge(e, f.id)}
                       className="rounded-lg p-2 text-muted-foreground/60 transition hover:bg-destructive/10 hover:text-destructive"
                     >
                       <Trash2 className="size-4" />
                     </button>
 
-                    <Link to={`/forge/${f.id}`}>
+                    <Link to={`/forge/${f.id}`} aria-label={`Open forge: ${f.goal}`}>
                       <ArrowRight className="size-4 text-muted-foreground group-hover:text-foreground transition-colors" />
                     </Link>
                   </div>
@@ -783,16 +853,13 @@ export default function ForgeHome() {
                 Option 1: Add MCP Server in Claude Code (Recommended)
               </span>
               <div className="relative rounded-lg border border-border bg-black/50 p-3 font-mono text-xs pr-10">
-                <code className="break-all">claude mcp add rl-studio -- uv run --directory integrations/mcp rl-studio-mcp</code>
+                <code className="break-all">{mcpCommand}</code>
                 <Button
                   size="sm"
                   variant="ghost"
                   className="absolute right-2 top-2 size-7 p-0"
                   onClick={() =>
-                    copyToClipboard(
-                      "claude mcp add rl-studio -- uv run --directory integrations/mcp rl-studio-mcp",
-                      "mcp-cmd"
-                    )
+                    copyToClipboard(mcpCommand, "mcp-cmd")
                   }
                 >
                   {copiedCmd === "mcp-cmd" ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}
@@ -802,15 +869,15 @@ export default function ForgeHome() {
 
             <div className="space-y-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Option 2: Install as Claude Code Plugin
+                Option 2: Load the Claude Code plugin from this repo
               </span>
               <div className="relative rounded-lg border border-border bg-black/50 p-3 font-mono text-xs pr-10">
-                <code className="break-all">claude plugin add ./integrations/claude-code</code>
+                <code className="break-all">{pluginCommand}</code>
                 <Button
                   size="sm"
                   variant="ghost"
                   className="absolute right-2 top-2 size-7 p-0"
-                  onClick={() => copyToClipboard("claude plugin add ./integrations/claude-code", "plugin-cmd")}
+                  onClick={() => copyToClipboard(pluginCommand, "plugin-cmd")}
                 >
                   {copiedCmd === "plugin-cmd" ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}
                 </Button>
@@ -820,6 +887,17 @@ export default function ForgeHome() {
             <div className="rounded-lg bg-accent/40 p-3 text-xs text-muted-foreground leading-relaxed">
               Once added, Claude Code will automatically detect Forge tasks and design rewards live. No Anthropic API credits are required.
             </div>
+
+            {confirmAgentDraft && (
+              <div className="flex flex-col sm:flex-row gap-2 justify-end border-t border-border pt-3">
+                <Button variant="outline" size="sm" onClick={() => { setConfirmAgentDraft(false); handleSelectEngine("fake"); setSetupDialogOpen(false); }}>
+                  Use offline demo instead
+                </Button>
+                <Button size="sm" onClick={() => handleDraft({ force: true })} disabled={draftMutation.isPending}>
+                  Draft anyway and wait for my agent
+                </Button>
+              </div>
+            )}
           </div>
         </DialogContent>
       </Dialog>

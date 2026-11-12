@@ -18,6 +18,10 @@ export default defineConfig(({ mode }) => {
       allowedHosts: process.env.VITE_ALLOWED_HOSTS
         ? process.env.VITE_ALLOWED_HOSTS.split(',')
         : [],
+      watch: {
+        usePolling: true,
+        interval: 300,
+      },
       proxy: {
         "/backend": {
           target: backendTarget,

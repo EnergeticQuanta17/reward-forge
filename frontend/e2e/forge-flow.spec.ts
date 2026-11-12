@@ -92,8 +92,9 @@ test.describe("Reward Forge end-to-end flow", () => {
     // 7. Verify LLM Reflection Feed
     await expect(page.getByText(/LLM Reflection Feed/i)).toBeVisible();
     await expect(page.getByText(/Generation 0 Reflection/i)).toBeVisible();
-    await expect(page.getByText("cand_g0_c1:")).toBeVisible();
-    await expect(page.getByText("cand_g0_c2:")).toBeVisible();
+    // Verdict chips show candidate labels, not raw ids.
+    await expect(page.getByText("Candidate G0-C1:")).toBeVisible();
+    await expect(page.getByText("Candidate G0-C2:")).toBeVisible();
     await expect(page.getByText(/promising/i).first()).toBeVisible();
 
     // 8. Inspect Validation Report Tab

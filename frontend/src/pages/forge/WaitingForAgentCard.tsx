@@ -20,6 +20,7 @@ export function WaitingForAgentCard({
   const navigate = useNavigate();
   const { data: capabilities } = useForgeCapabilities();
   const { data: tasks } = useAgentTasks(forge.id);
+  const mcpDir = capabilities?.mcp_server_dir ?? "/ABSOLUTE/PATH/TO/rl-studio/integrations/mcp";
   const cancelMutation = useCancelForge(forge.id);
 
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -27,7 +28,7 @@ export function WaitingForAgentCard({
   const [elapsedSecs, setElapsedSecs] = useState(0);
 
   const agentConnected = capabilities?.engines?.agent?.connected ?? false;
-  const agentClient = capabilities?.engines?.agent?.client || "claude-code";
+  const agentClient = capabilities?.engines?.agent?.client || "your agent";
 
   // Active task for this forge
   const activeTask =
@@ -57,7 +58,7 @@ export function WaitingForAgentCard({
   };
 
   const agentPrompt = `Work on RL Studio forge ${forge.id}`;
-  const mcpCommand = `claude mcp add rl-studio -- uv run --directory integrations/mcp rl-studio-mcp`;
+  const mcpCommand = `claude mcp add rl-studio -- uv run --directory ${mcpDir} rl-studio-mcp`;
 
   const copyPrompt = () => {
     navigator.clipboard.writeText(agentPrompt);
@@ -74,9 +75,12 @@ export function WaitingForAgentCard({
   };
 
   const handleSwitchEngine = () => {
-    if (confirm("Cancel this draft and return to Forge Home to select another engine?")) {
+    if (confirm("Cancel this draft and pick another engine? Your goal and environment are kept.")) {
       cancelMutation.mutate(undefined, {
-        onSuccess: () => navigate("/forge"),
+        onSuccess: () => {
+          const params = new URLSearchParams({ goal: forge.goal, env: forge.environment_id, preset: forge.preset });
+          navigate(`/forge?${params.toString()}`);
+        },
       });
     }
   };
@@ -97,7 +101,12 @@ export function WaitingForAgentCard({
           <div className="flex items-center gap-2.5">
             <div className="relative flex size-8 items-center justify-center rounded-lg bg-primary/20 text-primary">
               <Bot className="size-5" />
-              <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-emerald-400 ring-2 ring-background animate-ping" />
+              <span
+                className={`absolute -right-0.5 -top-0.5 size-2.5 rounded-full ring-2 ring-background ${
+                  agentConnected ? "bg-emerald-500 animate-pulse" : "bg-muted-foreground/60"
+                }`}
+                aria-hidden
+              />
             </div>
             <div>
               <h3 className="font-heading text-base font-bold text-foreground">
@@ -106,7 +115,7 @@ export function WaitingForAgentCard({
                   : `Waiting for your agent to ${taskTitle}`}
               </h3>
               <p className="text-xs text-muted-foreground">
-                Reward Forge delegates reward reasoning to your external AI agent via MCP.
+                Goal: <span className="text-foreground">"{forge.goal}"</span> · {forge.environment_id}
               </p>
             </div>
           </div>
@@ -115,7 +124,7 @@ export function WaitingForAgentCard({
           {agentConnected ? (
             <div className="space-y-2 rounded-xl border border-border/80 bg-background/60 p-3.5">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="size-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
                 <span>
                   Agent connected: <strong className="text-foreground font-mono">{agentClient}</strong>
                 </span>
@@ -123,7 +132,7 @@ export function WaitingForAgentCard({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs">
                 <span className="text-muted-foreground">
                   In Claude Code, tell your agent:{" "}
-                  <code className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-foreground font-semibold">
+                  <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground font-semibold">
                     {agentPrompt}
                   </code>
                 </span>
@@ -139,20 +148,21 @@ export function WaitingForAgentCard({
               </div>
             </div>
           ) : (
-            <div className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200">
-              <div className="flex items-center gap-2 font-semibold text-amber-300">
+            <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+              <div className="flex items-center gap-2 font-semibold">
                 <AlertCircle className="size-4" />
                 No agent connected yet
               </div>
-              <p className="text-amber-200/90 leading-relaxed">
+              <p className="leading-relaxed">
                 Connect Claude Code to this RL Studio instance to let it design rewards on your existing plan:
               </p>
-              <div className="relative rounded-lg border border-amber-500/30 bg-black/60 p-2.5 font-mono text-[0.7rem] text-amber-100 pr-10 break-all">
+              <div className="relative rounded-lg border border-border bg-background p-2.5 font-mono text-[0.7rem] text-foreground pr-10 break-all">
                 <code>{mcpCommand}</code>
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="absolute right-1.5 top-1.5 size-6 p-0 text-amber-200 hover:text-white"
+                  aria-label="Copy MCP setup command"
+                  className="absolute right-1.5 top-1.5 size-6 p-0 text-muted-foreground hover:text-foreground"
                   onClick={copyMcpCommand}
                 >
                   {copiedCmd ? <Check className="size-3 text-emerald-400" /> : <Copy className="size-3" />}

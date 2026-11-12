@@ -17,6 +17,9 @@ import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/studio/ThemeToggle";
 import { ShowcasePlayer } from "@/pages/showcase/ShowcasePlayer";
 
+/** Public repository URL; set VITE_REPO_URL to show GitHub links. */
+const REPO_URL: string | undefined = import.meta.env.VITE_REPO_URL || undefined;
+
 const steps = [
   {
     num: "01",
@@ -31,7 +34,7 @@ const steps = [
     title: "Rewards",
     subtitle: "Evolve & Catch Hacking",
     description:
-      "Parallel training across Redis/RQ workers. Automated diagnostics detect reward sparsity, divergence, torque cheating, and sensor gaming.",
+      "Candidates train in parallel on Redis/RQ workers. Diagnostics flag reward-fitness divergence, single-term dominance, early-termination exploits, stalling and action jitter.",
     icon: Sparkles,
   },
   {
@@ -39,7 +42,7 @@ const steps = [
     title: "Policy",
     subtitle: "Multi-Seed Validation",
     description:
-      "Winners are benchmarked against default environment baselines across 5 independent seeds with bootstrap confidence intervals, then promoted.",
+      "The winner is checked against the default environment reward on independent training seeds (3 on Quick, 5 on Standard/Thorough) with bootstrap confidence intervals before promotion.",
     icon: Crown,
   },
 ];
@@ -61,11 +64,13 @@ export default function Landing() {
           </Link>
 
           <div className="flex items-center gap-2">
-            <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
-              <a href="https://github.com" target="_blank" rel="noreferrer" className="gap-1.5">
-                <Github className="size-4" /> View on GitHub
-              </a>
-            </Button>
+            {REPO_URL && (
+              <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
+                <a href={REPO_URL} target="_blank" rel="noreferrer" className="gap-1.5">
+                  <Github className="size-4" /> View on GitHub
+                </a>
+              </Button>
+            )}
             <ThemeToggle />
             <Button asChild size="sm">
               <Link to="/forge" className="gap-1.5">
@@ -96,7 +101,7 @@ export default function Landing() {
               <h2 className="sr-only">RL research, finally in one place</h2>
 
               <p className="text-base sm:text-lg leading-relaxed text-muted-foreground">
-                RL research, finally in one place. Specify objectives in natural language, evolve sandboxed reward functions, eliminate reward hacking automatically, and promote statistically verified policies to your library.
+                Describe a behavior in plain English. An LLM (or your own coding agent over MCP) writes sandboxed reward functions, candidates train in parallel, reward hacking gets flagged, and the winner is checked against the default reward over multiple seeds. Bring your own AI agent: works with Claude Code and other MCP clients.
               </p>
 
               <div className="flex flex-col sm:flex-row gap-3 pt-2">
@@ -105,22 +110,24 @@ export default function Landing() {
                     <Sparkles className="size-4" /> Open Studio
                   </Link>
                 </Button>
-                <Button asChild variant="outline" size="lg" className="h-12 px-6 text-sm">
-                  <a href="https://github.com" target="_blank" rel="noreferrer" className="gap-2 text-muted-foreground hover:text-foreground">
-                    <Github className="size-4" /> View on GitHub
-                  </a>
-                </Button>
+                {REPO_URL && (
+                  <Button asChild variant="outline" size="lg" className="h-12 px-6 text-sm">
+                    <a href={REPO_URL} target="_blank" rel="noreferrer" className="gap-2 text-muted-foreground hover:text-foreground">
+                      <Github className="size-4" /> View on GitHub
+                    </a>
+                  </Button>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 text-xs text-muted-foreground font-mono">
                 <span className="flex items-center gap-1.5">
-                  <Check className="size-3.5 text-emerald-400" /> Sandboxed Reward DSL
+                  <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" /> Sandboxed Reward DSL
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <Check className="size-3.5 text-emerald-400" /> Automated Hacking Audit
+                  <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" /> Automated Hacking Audit
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <Check className="size-3.5 text-emerald-400" /> 5-Seed Bootstrap CIs
+                  <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" /> Multi-Seed Bootstrap CIs
                 </span>
               </div>
             </div>
@@ -193,9 +200,11 @@ export default function Landing() {
             <Link to="/policies" className="hover:text-foreground">
               Policy Library
             </Link>
-            <a href="https://github.com" target="_blank" rel="noreferrer" className="hover:text-foreground">
-              GitHub
-            </a>
+            {REPO_URL && (
+              <a href={REPO_URL} target="_blank" rel="noreferrer" className="hover:text-foreground">
+                GitHub
+              </a>
+            )}
           </div>
         </div>
       </footer>

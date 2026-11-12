@@ -32,10 +32,12 @@ export function CandidateGrid({
     setCollapsedGens((prev) => ({ ...prev, [gen]: !prev[gen] }));
   };
 
-  // Find overall best unflagged candidate
+  const labelById = useMemo(() => new Map(candidates.map((c) => [c.id, c.label])), [candidates]);
+
+  // Best candidate without a high-severity hacking flag (mirrors backend rank_candidates).
   const winnerId = useMemo(() => {
     const valid = candidates.filter(
-      (c) => c.status === "evaluated" && c.score != null && (!c.flags || c.flags.length === 0)
+      (c) => c.status === "evaluated" && c.score != null && !(c.flags || []).some((f) => f.severity === "high")
     );
     if (!valid.length) return null;
     const sorted = [...valid].sort((a, b) =>
@@ -88,6 +90,7 @@ export function CandidateGrid({
                     key={cand.id}
                     candidate={cand}
                     isWinner={cand.id === winnerId}
+                    parentLabel={cand.parent_id ? labelById.get(cand.parent_id) ?? "unknown parent" : undefined}
                     onClick={() => onSelectCandidate && onSelectCandidate(cand)}
                   />
                 ))}

@@ -1,3 +1,4 @@
+import { debugLog } from "@/lib/debug-log";
 import React, { createContext, useContext, useState, useCallback, useEffect, ReactNode } from 'react';
 
 // Import the compatibility configuration to handle auto-selection
@@ -129,7 +130,7 @@ const getInitialState = (): TrainingState => {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored) {
       const parsedState = JSON.parse(stored);
-      console.log('[TrainingContext] Loaded state from localStorage:', parsedState);
+      debugLog('[TrainingContext] Loaded state from localStorage:', parsedState);
 
       // Migration: Update deprecated environment versions
       let selectedEnvironment = parsedState.selectedEnvironment;
@@ -137,16 +138,16 @@ const getInitialState = (): TrainingState => {
       // Default to CartPole-v1 if not set or invalid
       if (!selectedEnvironment || !compatibilityConfig.environments[selectedEnvironment]) {
         selectedEnvironment = 'CartPole-v1';
-        console.log('[TrainingContext] Defaulting to CartPole-v1');
+        debugLog('[TrainingContext] Defaulting to CartPole-v1');
       }
 
       if (selectedEnvironment === 'LunarLander-v2') {
         selectedEnvironment = 'LunarLander-v3';
-        console.log('[TrainingContext] Migrated LunarLander-v2 to LunarLander-v3');
+        debugLog('[TrainingContext] Migrated LunarLander-v2 to LunarLander-v3');
       }
       if (selectedEnvironment === 'Breakout-ram-v4') {
         selectedEnvironment = 'Breakout-v4';
-        console.log('[TrainingContext] Migrated Breakout-ram-v4 to Breakout-v4');
+        debugLog('[TrainingContext] Migrated Breakout-ram-v4 to Breakout-v4');
       }
 
       return {
@@ -163,7 +164,7 @@ const getInitialState = (): TrainingState => {
     console.warn('[TrainingContext] Failed to load training state from localStorage:', error);
   }
 
-  console.log('[TrainingContext] Using default initial state');
+  debugLog('[TrainingContext] Using default initial state');
   return {
     isTraining: false,
     isPaused: false,
@@ -188,7 +189,7 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
   // TrainingContext.start.sessionId was null while localStorage had a stale id.
   useEffect(() => {
     if (state.sessionId !== wsSessionId) {
-      console.log(`[TrainingContext] Syncing sessionId from WS: ${wsSessionId}`);
+      debugLog(`[TrainingContext] Syncing sessionId from WS: ${wsSessionId}`);
       setState(prev => ({ ...prev, sessionId: wsSessionId }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -209,7 +210,7 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
         }
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(stateToSave));
-      console.log('[TrainingContext] Persisted to localStorage:', {
+      debugLog('[TrainingContext] Persisted to localStorage:', {
         environment: state.selectedEnvironment,
         algorithm: state.selectedAlgorithm
       });
@@ -495,7 +496,7 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
   }, []);
 
   const selectEnvironment = useCallback((environment: string) => {
-    console.log('[TrainingContext] Selecting environment:', environment);
+    debugLog('[TrainingContext] Selecting environment:', environment);
 
     // Rotate the WS session id if the environment is changing. This keeps
     // WebSocketContext (the single source of truth) and TrainingContext in sync
@@ -523,7 +524,7 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
       }
 
       if (shouldRotate) {
-        console.log('[TrainingContext] Environment changed - rotating session');
+        debugLog('[TrainingContext] Environment changed - rotating session');
         return {
           ...prev,
           selectedEnvironment: environment,
@@ -546,14 +547,14 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
   }, [state.selectedEnvironment, state.sessionId, rotateSessionId]);
 
   const selectAlgorithm = useCallback((algorithm: string) => {
-    console.log('[TrainingContext] Selecting algorithm:', algorithm);
+    debugLog('[TrainingContext] Selecting algorithm:', algorithm);
 
     const shouldRotate = state.selectedAlgorithm !== algorithm;
     const newSessionId = shouldRotate ? rotateSessionId() : state.sessionId;
 
     setState(prev => {
       if (shouldRotate) {
-        console.log('[TrainingContext] Algorithm changed - rotating session');
+        debugLog('[TrainingContext] Algorithm changed - rotating session');
         return {
           ...prev,
           selectedAlgorithm: algorithm,

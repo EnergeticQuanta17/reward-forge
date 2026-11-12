@@ -16,3 +16,4 @@ export * from "./TrainingControlBar";
 export * from "./TrainingWorkspace";
 export * from "./ValidationSummary";
 export * from "./EnvironmentPluginModal";
+export * from "./ErrorBoundary";

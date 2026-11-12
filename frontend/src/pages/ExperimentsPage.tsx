@@ -1,3 +1,4 @@
+import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowRight, CircleAlert, FlaskConical, GitBranch, Network, Plus, RefreshCw, Search } from "lucide-react";
@@ -25,6 +26,7 @@ function statusLabel(node: LineageNode): string {
 }
 
 export default function ExperimentsPage() {
+  useDocumentTitle("Experiments");
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const activeTab = searchParams.get("tab") || "experiments";

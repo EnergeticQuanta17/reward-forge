@@ -65,12 +65,12 @@ function CandidateFlowNode({ data }: NodeProps<CustomCandidateNode>) {
               className="inline-flex items-center gap-0.5 rounded bg-destructive/20 px-1 py-0.5 text-[0.6rem] font-bold text-destructive uppercase"
               title="Reward hacking flag raised"
             >
-              <AlertTriangle className="size-2.5" /> Flag
+              <AlertTriangle className="size-2.5" /> Hacking flag
             </span>
           )}
           {isWinner && (
             <span
-              className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[0.65rem] font-bold text-amber-400 uppercase"
+              className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[0.65rem] font-bold text-amber-700 dark:text-amber-300 uppercase"
               title="Top Discovered Policy Candidate"
             >
               <Crown className="size-3 fill-amber-400 text-amber-400" /> Winner
@@ -139,7 +139,7 @@ export function EvolutionTree({
     if (winnerId) return winnerId;
     const evaluated = candidates.filter((c) => c.status === "evaluated" && c.score !== null);
     if (evaluated.length === 0) return null;
-    const clean = evaluated.filter((c) => !c.flags || c.flags.length === 0);
+    const clean = evaluated.filter((c) => !(c.flags || []).some((f) => f.severity === "high"));
     const pool = clean.length > 0 ? clean : evaluated;
     const sorted = [...pool].sort((a, b) => {
       const sa = a.score ?? -Infinity;
@@ -179,7 +179,7 @@ export function EvolutionTree({
         const y = genIdx * GAP_Y + 40;
 
         const isWinner = cand.id === effectiveWinnerId;
-        const hasFlags = Boolean(cand.flags && cand.flags.length > 0);
+        const hasFlags = (cand.flags || []).some((f) => f.severity === "high");
 
         flowNodes.push({
           id: cand.id,
@@ -218,28 +218,8 @@ export function EvolutionTree({
                 : "hsl(var(--muted-foreground))",
             },
           });
-        } else if (gen > 0) {
-          // If no explicit parent_id, link to previous generation's top or matching index candidate
-          const prevGenCandidates = byGen.get(gen - 1) || [];
-          if (prevGenCandidates.length > 0) {
-            const parent = prevGenCandidates[Math.min(idx, prevGenCandidates.length - 1)];
-            flowEdges.push({
-              id: `edge-${parent.id}-${cand.id}`,
-              source: parent.id,
-              target: cand.id,
-              type: "smoothstep",
-              style: {
-                stroke: "hsl(var(--border))",
-                strokeWidth: 1.2,
-                strokeDasharray: "4 4",
-              },
-              markerEnd: {
-                type: MarkerType.ArrowClosed,
-                color: "hsl(var(--muted-foreground))",
-              },
-            });
-          }
         }
+        // No parent_id: draw no edge rather than guessing a lineage that never existed.
       });
     });
 
@@ -261,24 +241,26 @@ export function EvolutionTree({
         edges={edges}
         nodeTypes={nodeTypes}
         fitView
-        fitViewOptions={{ padding: 0.2 }}
-        minZoom={0.2}
+        fitViewOptions={{ padding: 0.15, maxZoom: 1.1 }}
+        minZoom={0.4}
         maxZoom={1.5}
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="hsl(var(--border))" />
         <Controls className="bg-card border-border text-foreground fill-foreground" />
-        <MiniMap
-          nodeColor={(node) => {
-            const n = node as unknown as CustomCandidateNode;
-            if (n.data?.isWinner) return "hsl(var(--warning))";
-            if (n.data?.hasFlags) return "hsl(var(--destructive))";
-            return "hsl(var(--primary))";
-          }}
-          className="bg-card border border-border rounded-lg"
-          zoomable
-          pannable
-        />
+        {nodes.length >= 20 && (
+          <MiniMap
+            nodeColor={(node) => {
+              const n = node as unknown as CustomCandidateNode;
+              if (n.data?.isWinner) return "hsl(var(--warning))";
+              if (n.data?.hasFlags) return "hsl(var(--destructive))";
+              return "hsl(var(--primary))";
+            }}
+            className="bg-card border border-border rounded-lg"
+            zoomable
+            pannable
+          />
+        )}
       </ReactFlow>
     </div>
   );

@@ -29,6 +29,7 @@ import {
   useResumeForge,
   useCancelForge,
   useAgentTasks,
+  normalizeReflections,
 } from "./forge-data";
 import { CandidateGrid } from "./CandidateGrid";
 import { CandidateDrawer } from "./CandidateDrawer";
@@ -36,6 +37,8 @@ import { EvolutionTree } from "./EvolutionTree";
 import { ForgeReport } from "./ForgeReport";
 import { ReflectionFeed } from "./ReflectionFeed";
 import { WaitingForAgentCard } from "./WaitingForAgentCard";
+import { API_BASE } from "@/lib/backend";
+import { toast } from "@/hooks/use-toast";
 
 function toStudioStatus(status: string): StudioStatus {
   switch (status) {
@@ -72,7 +75,9 @@ export default function ForgeRun({
   const cancelMutation = useCancelForge(forge.id);
   const { data: agentTasks } = useAgentTasks(forge.id);
 
-  const [selectedCandidate, setSelectedCandidate] = useState<RewardCandidate | null>(null);
+  // Track the selection by id so the drawer always shows the latest live data.
+  const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
+  const setSelectedCandidate = (c: RewardCandidate | null) => setSelectedCandidateId(c?.id ?? null);
 
   const isRunning = forge.status === "running";
   const isPaused = forge.status === "paused";
@@ -89,17 +94,26 @@ export default function ForgeRun({
   );
 
   const candidates = forge.candidates || [];
+  const selectedCandidate = candidates.find((c) => c.id === selectedCandidateId) ?? null;
+  const totalGens = forge.total_generations || 1;
+  const genLabel = isCompleted
+    ? `Complete · ${totalGens} ${totalGens === 1 ? "generation" : "generations"}`
+    : isValidating
+    ? "Validating winner"
+    : `Gen ${Math.min((forge.current_generation ?? 0) + 1, totalGens)} of ${totalGens}`;
+  const notifyError = (title: string) => (err: Error) =>
+    toast({ title, description: err.message, variant: "destructive" });
 
   // Compute status summary counts
   const runningCount = candidates.filter((c) => c.status === "training").length;
   const queuedCount = candidates.filter((c) => c.status === "queued" || c.status === "draft").length;
   const evaluatedCount = candidates.filter((c) => c.status === "evaluated").length;
 
-  const handlePause = () => pauseMutation.mutate();
-  const handleResume = () => resumeMutation.mutate();
+  const handlePause = () => pauseMutation.mutate(undefined, { onError: notifyError("Could not pause") });
+  const handleResume = () => resumeMutation.mutate(undefined, { onError: notifyError("Could not resume") });
   const handleCancel = () => {
-    if (confirm("Are you sure you want to cancel this Forge run?")) {
-      cancelMutation.mutate();
+    if (confirm("Cancel this Forge run? Queued and running training jobs will be stopped.")) {
+      cancelMutation.mutate(undefined, { onError: notifyError("Could not cancel") });
     }
   };
 
@@ -118,9 +132,7 @@ export default function ForgeRun({
             <StatusBadge status={toStudioStatus(forge.status)} label={forge.status} />
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground font-mono">
-            <span>
-              Gen {forge.current_generation ?? 0} / {forge.total_generations || (forge.preset === "thorough" ? 4 : forge.preset === "standard" ? 3 : 2)}
-            </span>
+            <span>{genLabel}</span>
             <span>·</span>
             <span>{runningCount} training</span>
             <span>·</span>
@@ -167,7 +179,7 @@ export default function ForgeRun({
 
           {isCompleted && forge.report && (
             <Button asChild size="sm" variant="outline">
-              <a href={`/backend/api/forge/${forge.id}/report.md`} download={`forge-${forge.id}-report.md`}>
+              <a href={`${API_BASE}/api/forge/${forge.id}/report.md`} download={`forge-${forge.id}-report.md`}>
                 <FileText className="size-3.5" /> Export Report
               </a>
             </Button>
@@ -192,9 +204,9 @@ export default function ForgeRun({
       )}
 
       {/* Offline Demo Mode Banner (I3) */}
-      {forge.llm_provider === "fake" && (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-200 flex items-center gap-2.5">
-          <AlertTriangle className="size-4 shrink-0 text-amber-400" />
+      {(forge.engine === "fake" || forge.llm_provider === "fake") && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100 flex items-center gap-2.5">
+          <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <span>
             <strong>Offline demo mode:</strong> reward functions come from test fixtures, not an active LLM.
           </span>
@@ -216,11 +228,11 @@ export default function ForgeRun({
 
       {/* Completed Success Headline */}
       {isCompleted && forge.report?.headline && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-xs text-emerald-300 flex items-start gap-3">
-          <CheckCircle2 className="size-5 shrink-0 mt-0.5 text-emerald-400" />
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-xs flex items-start gap-3">
+          <CheckCircle2 className="size-5 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
           <div className="space-y-1">
-            <h4 className="font-semibold text-sm text-emerald-400">Search & Validation Complete</h4>
-            <p className="text-muted-foreground leading-relaxed">{forge.report.headline}</p>
+            <h4 className="font-semibold text-sm text-emerald-700 dark:text-emerald-300">Search & Validation Complete</h4>
+            <p className="text-foreground/80 leading-relaxed">{String(forge.report.headline)}</p>
           </div>
         </div>
       )}
@@ -298,11 +310,12 @@ export default function ForgeRun({
                 <Bot className="size-4 text-primary" /> LLM Reflection Feed
               </h3>
               <span className="text-xs text-muted-foreground font-mono">
-                {Object.keys(forge.reflections || {}).length} generations
+                {normalizeReflections(forge.reflections).length}{" "}
+                {normalizeReflections(forge.reflections).length === 1 ? "generation" : "generations"}
               </span>
             </div>
 
-            <ReflectionFeed reflections={forge.reflections} />
+            <ReflectionFeed reflections={forge.reflections} candidates={candidates} />
           </section>
         </div>
       </div>
@@ -311,6 +324,8 @@ export default function ForgeRun({
       <CandidateDrawer
         candidate={selectedCandidate}
         forgeId={forge.id}
+        forgeStatus={forge.status}
+        isFixture={forge.engine === "fake" || forge.llm_model === "fake-fixture"}
         open={Boolean(selectedCandidate)}
         onClose={() => setSelectedCandidate(null)}
       />

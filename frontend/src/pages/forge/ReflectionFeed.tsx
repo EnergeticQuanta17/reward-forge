@@ -1,7 +1,7 @@
 import { useMemo, ReactNode } from "react";
 import { Bot, Sparkles, CheckCircle2, AlertOctagon, HelpCircle, ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import type { GenerationReflection } from "./forge-data";
+import { normalizeReflections, type ReflectionDraft, type ReflectionRecord, type RewardCandidate } from "./forge-data";
 
 /**
  * Safely parse markdown text into React elements without raw HTML or dangerouslySetInnerHTML.
@@ -116,17 +116,18 @@ function renderSafeMarkdown(text: string): ReactNode[] {
 }
 
 interface ReflectionFeedProps {
-  reflections?: Record<string | number, GenerationReflection> | null;
+  reflections?: ReflectionRecord[] | Record<string, ReflectionDraft> | null;
+  candidates?: RewardCandidate[];
   className?: string;
 }
 
-export function ReflectionFeed({ reflections = {}, className = "" }: ReflectionFeedProps) {
+export function ReflectionFeed({ reflections = [], candidates = [], className = "" }: ReflectionFeedProps) {
   const sortedReflections = useMemo(() => {
-    if (!reflections) return [];
-    return Object.entries(reflections)
-      .map(([gen, r]) => ({ gen: parseInt(gen, 10), reflection: r }))
+    return normalizeReflections(reflections)
+      .map((r, idx) => ({ gen: typeof r.generation === "number" ? r.generation : idx, reflection: r }))
       .sort((a, b) => b.gen - a.gen); // Newest generation on top
   }, [reflections]);
+  const labelById = useMemo(() => new Map(candidates.map((c) => [c.id, c.label])), [candidates]);
 
   if (sortedReflections.length === 0) {
     return (
@@ -183,14 +184,14 @@ export function ReflectionFeed({ reflections = {}, className = "" }: ReflectionF
                   {verdicts.map((v, i) => {
                     const isPromising = v.verdict === "promising";
                     const isHacking = v.verdict === "hacking";
-                    const isDiscard = v.verdict === "discard";
+                    const isDiscard = v.verdict === "broken" || v.verdict === "weak";
 
                     return (
                       <div
                         key={i}
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[0.7rem] border font-mono transition-colors ${
                           isPromising
-                            ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                            ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
                             : isHacking
                             ? "bg-destructive/10 text-destructive border-destructive/30"
                             : isDiscard
@@ -200,13 +201,13 @@ export function ReflectionFeed({ reflections = {}, className = "" }: ReflectionF
                         title={v.reason || undefined}
                       >
                         {isPromising ? (
-                          <CheckCircle2 className="size-3 text-emerald-400" />
+                          <CheckCircle2 className="size-3 text-emerald-600 dark:text-emerald-400" />
                         ) : isHacking ? (
                           <AlertOctagon className="size-3 text-destructive" />
                         ) : (
                           <HelpCircle className="size-3 text-muted-foreground" />
                         )}
-                        <span className="font-semibold">{v.candidate_id}:</span>
+                        <span className="font-semibold" title={v.candidate_id}>{labelById.get(v.candidate_id) ?? "unknown candidate"}:</span>
                         <span className="capitalize">{v.verdict}</span>
                       </div>
                     );

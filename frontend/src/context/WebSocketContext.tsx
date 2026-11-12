@@ -1,3 +1,4 @@
+import { debugLog } from "@/lib/debug-log";
 import React, { createContext, useContext, useRef, useState, useEffect, useCallback } from 'react';
 import { useToast } from "@/hooks/use-toast";
 import { WebSocketMessage, OutgoingWebSocketMessage } from "@/types/websocket";
@@ -37,18 +38,18 @@ const getOrCreateSessionId = (): string => {
   
   // Migrate old session ID format to new format
   if (sessionId && sessionId.startsWith('session-')) {
-    console.log(`[WebSocket] Migrating old session ID format: ${sessionId}`);
+    debugLog(`[WebSocket] Migrating old session ID format: ${sessionId}`);
     // Create new session ID using the format: sessionid-{epochtime}-{uuid}
     sessionId = `sessionid-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
     localStorage.setItem(SESSION_STORAGE_KEY, sessionId);
-    console.log(`[WebSocket] Migrated to new session ID: ${sessionId}`);
+    debugLog(`[WebSocket] Migrated to new session ID: ${sessionId}`);
   } else if (!sessionId) {
     // Create new session ID using the format: sessionid-{epochtime}-{uuid}
     sessionId = `sessionid-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
     localStorage.setItem(SESSION_STORAGE_KEY, sessionId);
-    console.log(`[WebSocket] Created new session ID: ${sessionId}`);
+    debugLog(`[WebSocket] Created new session ID: ${sessionId}`);
   } else {
-    console.log(`[WebSocket] Using existing session ID: ${sessionId}`);
+    debugLog(`[WebSocket] Using existing session ID: ${sessionId}`);
   }
   
   return sessionId;
@@ -90,7 +91,7 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   // Log connection state changes
   useEffect(() => {
-    console.log(`[WebSocket ${sessionIdRef.current}] Connection state changed:`, {
+    debugLog(`[WebSocket ${sessionIdRef.current}] Connection state changed:`, {
       isConnected: connectionState.isConnected,
       isConnecting: connectionState.isConnecting,
       error: connectionState.error,
@@ -100,21 +101,21 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const connect = useCallback(() => {
     if (isConnectingRef.current || isConnectedRef.current) {
-      console.log(`[WebSocket ${sessionIdRef.current}] Connect called but already connecting/connected`);
+      debugLog(`[WebSocket ${sessionIdRef.current}] Connect called but already connecting/connected`);
       return;
     }
 
-    console.log(`[WebSocket ${sessionIdRef.current}] Attempting to connect to ${WEBSOCKET_URL}...`);
+    debugLog(`[WebSocket ${sessionIdRef.current}] Attempting to connect to ${WEBSOCKET_URL}...`);
     setConnectionState(prev => ({ ...prev, isConnecting: true, error: null }));
 
     try {
       const ws = new WebSocket(WEBSOCKET_URL);
       websocketRef.current = ws;
       
-      console.log(`[WebSocket ${sessionIdRef.current}] WebSocket instance created`);
+      debugLog(`[WebSocket ${sessionIdRef.current}] WebSocket instance created`);
 
       ws.onopen = () => {
-        console.log(`[WebSocket ${sessionIdRef.current}] Connection opened successfully`);
+        debugLog(`[WebSocket ${sessionIdRef.current}] Connection opened successfully`);
         setConnectionState({
           isConnected: true,
           isConnecting: false,
@@ -132,7 +133,7 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             data: { session_id: sessionIdRef.current },
           };
           ws.send(JSON.stringify(initMessage));
-          console.log(`[WebSocket ${sessionIdRef.current}] Session initialization message sent`);
+          debugLog(`[WebSocket ${sessionIdRef.current}] Session initialization message sent`);
         } catch (error) {
           console.error(`[WebSocket ${sessionIdRef.current}] Failed to send session initialization:`, error);
         }
@@ -140,19 +141,19 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       };
 
       ws.onmessage = (event) => {
-        console.log(`[WebSocket ${sessionIdRef.current}] Message received:`, {
+        debugLog(`[WebSocket ${sessionIdRef.current}] Message received:`, {
           data: event.data,
           timestamp: new Date().toISOString()
         });
         
         try {
           const message: WebSocketMessage = JSON.parse(event.data);
-          console.log(`[WebSocket ${sessionIdRef.current}] Parsed message:`, message);
+          debugLog(`[WebSocket ${sessionIdRef.current}] Parsed message:`, message);
           
           // Connection status is already shown in the shell; keep successful
           // session setup silent so it does not cover the primary run action.
           if (message.type === 'session_initialized') {
-            console.log(`[WebSocket ${sessionIdRef.current}] Session initialized:`, message.data);
+            debugLog(`[WebSocket ${sessionIdRef.current}] Session initialized:`, message.data);
           }
           
           // Notify all registered callbacks
@@ -169,7 +170,7 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       };
 
       ws.onclose = (event) => {
-        console.log(`[WebSocket ${sessionIdRef.current}] Connection closed:`, {
+        debugLog(`[WebSocket ${sessionIdRef.current}] Connection closed:`, {
           code: event.code,
           reason: event.reason,
           wasClean: event.wasClean,
@@ -194,13 +195,13 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             MAX_RECONNECT_DELAY
           );
           
-          console.log(`[WebSocket ${sessionIdRef.current}] Scheduling reconnect attempt ${reconnectAttemptsRef.current}/${MAX_RECONNECT_ATTEMPTS} in ${delay}ms`);
+          debugLog(`[WebSocket ${sessionIdRef.current}] Scheduling reconnect attempt ${reconnectAttemptsRef.current}/${MAX_RECONNECT_ATTEMPTS} in ${delay}ms`);
           
           reconnectTimeoutRef.current = setTimeout(() => {
             connect();
           }, delay);
         } else if (reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
-          console.log(`[WebSocket ${sessionIdRef.current}] Max reconnect attempts reached, giving up`);
+          debugLog(`[WebSocket ${sessionIdRef.current}] Max reconnect attempts reached, giving up`);
           
           // Only show error toast if we haven't shown one recently (rate limiting)
           const timeSinceLastToast = Date.now() - lastToastTimeRef.current;
@@ -249,7 +250,7 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           MAX_RECONNECT_DELAY
         );
         
-        console.log(`[WebSocket ${sessionIdRef.current}] Scheduling reconnect after creation failure in ${delay}ms`);
+        debugLog(`[WebSocket ${sessionIdRef.current}] Scheduling reconnect after creation failure in ${delay}ms`);
         reconnectTimeoutRef.current = setTimeout(() => {
           connect();
         }, delay);
@@ -258,16 +259,16 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [toast]); // Stable: does NOT depend on connectionState
 
   const disconnect = useCallback(() => {
-    console.log(`[WebSocket ${sessionIdRef.current}] Disconnect called`);
+    debugLog(`[WebSocket ${sessionIdRef.current}] Disconnect called`);
     
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current);
       reconnectTimeoutRef.current = null;
-      console.log(`[WebSocket ${sessionIdRef.current}] Reconnect timeout cleared`);
+      debugLog(`[WebSocket ${sessionIdRef.current}] Reconnect timeout cleared`);
     }
 
     if (websocketRef.current) {
-      console.log(`[WebSocket ${sessionIdRef.current}] Closing WebSocket connection`);
+      debugLog(`[WebSocket ${sessionIdRef.current}] Closing WebSocket connection`);
       websocketRef.current.close(1000, 'Manual disconnect'); // Normal closure
       websocketRef.current = null;
     }
@@ -286,7 +287,7 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       session_id: sessionIdRef.current
     };
 
-    console.log(`[WebSocket ${sessionIdRef.current}] Attempting to send message:`, {
+    debugLog(`[WebSocket ${sessionIdRef.current}] Attempting to send message:`, {
       message: messageWithSession,
       isConnected: connectionState.isConnected,
       websocketExists: !!websocketRef.current,
@@ -298,7 +299,7 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       try {
         const messageStr = JSON.stringify(messageWithSession);
         websocketRef.current.send(messageStr);
-        console.log(`[WebSocket ${sessionIdRef.current}] Message sent successfully:`, messageStr);
+        debugLog(`[WebSocket ${sessionIdRef.current}] Message sent successfully:`, messageStr);
         return true;
       } catch (error) {
         console.error(`[WebSocket ${sessionIdRef.current}] Failed to send message:`, error);
@@ -322,22 +323,22 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const onMessage = useCallback((callback: (message: WebSocketMessage) => void) => {
     messageCallbacksRef.current.add(callback);
-    console.log(`[WebSocket ${sessionIdRef.current}] Message callback registered, total: ${messageCallbacksRef.current.size}`);
+    debugLog(`[WebSocket ${sessionIdRef.current}] Message callback registered, total: ${messageCallbacksRef.current.size}`);
   }, []);
 
   const offMessage = useCallback((callback: (message: WebSocketMessage) => void) => {
     messageCallbacksRef.current.delete(callback);
-    console.log(`[WebSocket ${sessionIdRef.current}] Message callback unregistered, total: ${messageCallbacksRef.current.size}`);
+    debugLog(`[WebSocket ${sessionIdRef.current}] Message callback unregistered, total: ${messageCallbacksRef.current.size}`);
   }, []);
 
   // Auto-connect on mount (runs once; connect is stable via refs)
   useEffect(() => {
-    console.log(`[WebSocket ${sessionIdRef.current}] WebSocketProvider mounted, auto-connecting...`);
+    debugLog(`[WebSocket ${sessionIdRef.current}] WebSocketProvider mounted, auto-connecting...`);
     connect();
 
     // Cleanup on unmount (when user closes tab/refreshes)
     return () => {
-      console.log(`[WebSocket ${sessionIdRef.current}] WebSocketProvider unmounting, cleaning up...`);
+      debugLog(`[WebSocket ${sessionIdRef.current}] WebSocketProvider unmounting, cleaning up...`);
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
       }
@@ -349,7 +350,7 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Handle browser refresh/close
   useEffect(() => {
     const handleBeforeUnload = () => {
-      console.log(`[WebSocket ${sessionIdRef.current}] Browser unloading, keeping session ID for next visit`);
+      debugLog(`[WebSocket ${sessionIdRef.current}] Browser unloading, keeping session ID for next visit`);
       // Session ID stays in localStorage for next visit
     };
 
@@ -364,23 +365,23 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     sessionIdRef.current = newId;
     localStorage.setItem(SESSION_STORAGE_KEY, newId);
     setSessionIdState(newId);
-    console.log(`[WebSocket] Rotated session ID: ${newId}`);
+    debugLog(`[WebSocket] Rotated session ID: ${newId}`);
     return newId;
   }, []);
 
   const clearSession = useCallback(() => {
-    console.log(`[WebSocket] Clearing session ${sessionIdRef.current}`);
+    debugLog(`[WebSocket] Clearing session ${sessionIdRef.current}`);
     localStorage.removeItem(SESSION_STORAGE_KEY);
     // Generate new session ID using the format: sessionid-{epochtime}-{uuid}
     const newId = `sessionid-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
     sessionIdRef.current = newId;
     localStorage.setItem(SESSION_STORAGE_KEY, newId);
     setSessionIdState(newId);
-    console.log(`[WebSocket] New session ID created: ${newId}`);
+    debugLog(`[WebSocket] New session ID created: ${newId}`);
   }, []);
 
   const forceReconnect = useCallback(() => {
-    console.log(`[WebSocket ${sessionIdRef.current}] Force reconnect requested`);
+    debugLog(`[WebSocket ${sessionIdRef.current}] Force reconnect requested`);
     
     // Reset reconnection state
     reconnectAttemptsRef.current = 0;

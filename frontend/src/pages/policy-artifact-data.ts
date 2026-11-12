@@ -15,6 +15,10 @@ export type PolicyEvaluation = {
 };
 
 export type PolicyRevision = {
+  // Present on revisions promoted from a Reward Forge candidate.
+  reward_terms?: { name: string; expression: string; weight: number; intent?: string | null }[];
+  base_reward_mode?: "add" | "replace";
+  provenance?: { forge_id?: string; candidate_id?: string; prompt_version?: string; llm_model?: string; study_id?: string | null };
   execution_start?: { source?: { git_revision?: string; dirty?: boolean; identity_sha256?: string }; runtime?: { dependencies?: Record<string, string> } };
   execution_identity?: { actual_timesteps?: number; effective_parameters?: Record<string, unknown> };
   evidence_provenance?: string;
@@ -63,7 +67,7 @@ export type PolicyArtifact = {
   environment: RevisionRef;
   algorithm: RevisionRef;
   visibility: "private";
-  verification_status: "verified" | "reference";
+  verification_status: "verified" | "reference" | "exploratory";
   created_at: string;
   updated_at: string;
   latest_revision: PolicyRevision;

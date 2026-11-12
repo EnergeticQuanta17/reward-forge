@@ -16,7 +16,7 @@ const routes = [
   ["/past-experiments", /Past experiments|Compare/i, false],
   ["/past-experiments/missing-session", /Experiment not found/i, true],
   ["/explainable-rl", /Decision trace|Explainability unavailable/i, false],
-  ["/missing-route", /Workspace not found/i, false],
+  ["/missing-route", /Page not found/i, false],
 ] as const;
 
 for (const [path, heading, allowsMissingResource] of routes) {

@@ -1,3 +1,4 @@
+import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -30,6 +31,7 @@ function EvidenceMetric({ label, value, detail }: { label: string; value: string
 }
 
 export default function PolicyLibrary() {
+  useDocumentTitle("Policy Library");
   const { toast } = useToast();
   const [searchParams] = useSearchParams();
   const candidateId = searchParams.get("candidate");

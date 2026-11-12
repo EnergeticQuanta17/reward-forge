@@ -11,9 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge, type StudioStatus } from "@/components/studio";
 import {
+  type ForgeRecord,
   RewardCandidate,
   usePromoteCandidate,
 } from "./forge-data";
+import { toast } from "@/hooks/use-toast";
 import { backendAsset } from "@/lib/backend";
 import {
   Crown,
@@ -33,37 +35,37 @@ import { cn } from "@/lib/utils";
 
 function toStudioStatus(status: string): StudioStatus {
   switch (status) {
-    case "completed":
     case "evaluated":
       return "completed";
-    case "running":
     case "training":
     case "validating":
       return "running";
     case "queued":
       return "queued";
-    case "paused":
-      return "paused";
     case "failed":
-    case "rejected":
-    case "cancelled":
+    case "invalid":
       return "failed";
-    case "draft":
-    case "drafting":
-    case "awaiting_approval":
     default:
       return "draft";
   }
 }
 
+function meanOf(values: number[]): number | null {
+  return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+}
+
 export function CandidateDrawer({
   candidate,
   forgeId,
+  forgeStatus,
+  isFixture = false,
   open,
   onClose,
 }: {
   candidate: RewardCandidate | null;
   forgeId: string;
+  forgeStatus?: ForgeRecord["status"];
+  isFixture?: boolean;
   open: boolean;
   onClose: () => void;
 }) {
@@ -77,13 +79,21 @@ export function CandidateDrawer({
       const res = await promoteMutation.mutateAsync(candidate.id);
       setPromotedPolicyId(res.policy_id);
     } catch (err) {
-      console.error("Promotion failed:", err);
+      toast({ title: "Promotion failed", description: (err as Error).message, variant: "destructive" });
     }
   };
 
   const diagnostics = candidate.diagnostics;
-  const judge = candidate.judge_verdict;
-  const contributions = diagnostics?.per_term_contributions || {};
+  const evaluation = candidate.evaluation;
+  const judge = candidate.judge;
+  const contributions = diagnostics?.term_share || {};
+  const envReturn = evaluation?.env_return_mean ?? diagnostics?.env_return_mean;
+  const videoUrl = evaluation?.video_url;
+  const episodes = evaluation?.episodes ?? [];
+  const meanAbsAction = meanOf(episodes.map((e) => e.action_stats?.mean_abs_action).filter((v): v is number => typeof v === "number"));
+  const signFlipRate = meanOf(episodes.map((e) => e.action_stats?.sign_flip_rate).filter((v): v is number => typeof v === "number"));
+  const sessionId = candidate.session_ids?.[0];
+  const promoteBlocked = forgeStatus === "validating" || candidate.status !== "evaluated";
 
   return (
     <Sheet open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
@@ -115,12 +125,12 @@ export function CandidateDrawer({
               {candidate.score != null ? candidate.score.toFixed(2) : "—"}
             </span>
             <span className="block text-[0.65rem] text-muted-foreground uppercase font-mono">
-              Fitness Score
+              Fitness{episodes.length > 1 && diagnostics ? ` (±${diagnostics.fitness_std.toFixed(1)}, ${episodes.length} eps)` : ""}
             </span>
           </div>
           <div>
             <span className="block font-mono text-xl font-bold">
-              {candidate.env_return != null ? candidate.env_return.toFixed(2) : "—"}
+              {envReturn != null ? envReturn.toFixed(2) : "—"}
             </span>
             <span className="block text-[0.65rem] text-muted-foreground uppercase font-mono">
               Environment Return
@@ -128,7 +138,7 @@ export function CandidateDrawer({
           </div>
           <div>
             <span className="block font-mono text-xl font-bold">
-              {diagnostics?.mean_abs_action != null ? diagnostics.mean_abs_action.toFixed(2) : "—"}
+              {meanAbsAction != null ? meanAbsAction.toFixed(2) : "—"}
             </span>
             <span className="block text-[0.65rem] text-muted-foreground uppercase font-mono">
               Action Magnitude
@@ -136,7 +146,7 @@ export function CandidateDrawer({
           </div>
           <div>
             <span className="block font-mono text-xl font-bold">
-              {diagnostics?.sign_flip_rate != null ? `${(diagnostics.sign_flip_rate * 100).toFixed(0)}%` : "—"}
+              {signFlipRate != null ? `${(signFlipRate * 100).toFixed(0)}%` : "—"}
             </span>
             <span className="block text-[0.65rem] text-muted-foreground uppercase font-mono">
               Sign Flip Rate
@@ -145,14 +155,34 @@ export function CandidateDrawer({
         </div>
 
         {/* Evaluation Video */}
-        {candidate.video_url && (
+        {(candidate.status === "invalid" || candidate.status === "failed") && (
+          <section role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-3.5 text-xs space-y-1">
+            <p className="font-semibold text-destructive">
+              {candidate.status === "invalid" ? "Rejected by the reward validator" : "Training did not complete"}
+            </p>
+            {candidate.failure_reason && <p className="text-muted-foreground">{candidate.failure_reason}</p>}
+            {(candidate.validation_errors ?? []).map((e, i) => (
+              <p key={i} className="font-mono text-[0.7rem] text-muted-foreground">• {e}</p>
+            ))}
+          </section>
+        )}
+        {candidate.status !== "invalid" && (candidate.validation_errors ?? []).length > 0 && (
+          <section className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100 space-y-1">
+            <p className="font-semibold">Validator warnings</p>
+            {candidate.validation_errors.map((e, i) => (
+              <p key={i} className="font-mono text-[0.7rem]">• {e}</p>
+            ))}
+          </section>
+        )}
+
+        {videoUrl && (
           <section className="space-y-2">
             <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               <Film className="size-3.5" /> Rollout Video
             </h4>
             <div className="relative overflow-hidden rounded-xl border border-border bg-black aspect-video">
               <video
-                src={backendAsset(candidate.video_url)}
+                src={backendAsset(videoUrl)}
                 controls
                 playsInline
                 className="h-full w-full object-contain"
@@ -190,7 +220,7 @@ export function CandidateDrawer({
                   {contributions[term.name] != null && (
                     <div className="pt-1">
                       <div className="flex justify-between text-[0.65rem] text-muted-foreground font-mono">
-                        <span>Contribution</span>
+                        <span>Share of |shaped reward|</span>
                         <span>{(contribution * 100).toFixed(1)}%</span>
                       </div>
                       <div className="mt-1 h-1.5 w-full rounded-full bg-muted/50 overflow-hidden">
@@ -210,32 +240,34 @@ export function CandidateDrawer({
         {/* Reward-Hacking Diagnostics */}
         {candidate.flags && candidate.flags.length > 0 && (
           <section className="space-y-2">
-            <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-destructive">
-              <AlertTriangle className="size-3.5" /> Detected Hacking Flags ({candidate.flags.length})
+            <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <AlertTriangle className="size-3.5" /> Reward-hacking flags ({candidate.flags.length})
             </h4>
             <div className="space-y-2">
               {candidate.flags.map((flag, i) => (
                 <div
                   key={i}
-                  className="rounded-xl border border-destructive/30 bg-destructive/5 p-3.5 space-y-1.5 text-xs"
+                  className={cn(
+                    "rounded-xl border p-3.5 space-y-1.5 text-xs",
+                    flag.severity === "high" ? "border-destructive/30 bg-destructive/5" : "border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950"
+                  )}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-destructive uppercase text-[0.7rem] font-mono">
-                      {(flag.type || flag.code || "flag").replaceAll("_", " ")}
+                    <span className={cn("font-semibold uppercase text-[0.7rem] font-mono flex items-center gap-1", flag.severity === "high" ? "text-destructive" : "text-amber-900 dark:text-amber-100")}>
+                      {flag.severity === "high" ? <AlertOctagon className="size-3" /> : <AlertTriangle className="size-3" />}
+                      {flag.code.replace(/_/g, " ")}
                     </span>
-                    <Badge variant="destructive" className="text-[0.6rem] font-mono">
-                      {flag.severity}
+                    <Badge variant={flag.severity === "high" ? "destructive" : "outline"} className="text-[0.6rem] font-mono">
+                      {flag.severity === "high" ? "high" : "info"}
                     </Badge>
                   </div>
-                  <p className="text-muted-foreground leading-relaxed">
-                    {flag.description || (typeof flag.evidence === "string" ? flag.evidence : "")}
-                  </p>
-                  {flag.evidence && typeof flag.evidence === "object" && Object.keys(flag.evidence).length > 0 && (
-                    <div className="rounded bg-black/40 p-2 font-mono text-[0.65rem] text-muted-foreground space-y-0.5">
-                      {Object.entries(flag.evidence).map(([k, v]) => (
-                        <div key={k} className="flex justify-between">
+                  <p className="text-muted-foreground leading-relaxed">{flag.evidence}</p>
+                  {flag.values && Object.keys(flag.values).length > 0 && (
+                    <div className="rounded bg-muted/50 p-2 font-mono text-[0.65rem] text-muted-foreground space-y-0.5">
+                      {Object.entries(flag.values).map(([k, v]) => (
+                        <div key={k} className="flex justify-between gap-3">
                           <span>{k}:</span>
-                          <span className="text-foreground">{String(v)}</span>
+                          <span className="text-foreground truncate">{typeof v === "number" ? Number(v.toFixed(3)) : String(v)}</span>
                         </div>
                       ))}
                     </div>
@@ -246,27 +278,35 @@ export function CandidateDrawer({
           </section>
         )}
 
-        {/* Multimodal VLM Judge Verdict */}
+        {/* Visual judge verdict */}
         {judge && (
           <section className="space-y-2">
             <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              <Eye className="size-3.5" /> Visual Judge Evaluation
+              <Eye className="size-3.5" /> Visual judge
+              {isFixture && (
+                <Badge variant="outline" className="text-[0.6rem] font-mono normal-case">fixture output</Badge>
+              )}
             </h4>
             <div className="rounded-xl border border-border bg-card p-4 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-foreground">Verdict: {judge.verdict}</span>
-                <Badge
-                  variant={judge.verdict === "aligned" ? "default" : "secondary"}
-                  className="capitalize font-mono text-[0.65rem]"
-                >
-                  {judge.verdict}
-                </Badge>
-              </div>
-              <p className="text-muted-foreground leading-relaxed">{judge.reasoning}</p>
-              {judge.behavior_summary && (
-                <p className="rounded bg-muted/40 p-2 italic text-muted-foreground">
-                  "{judge.behavior_summary}"
-                </p>
+              {judge.skipped ? (
+                <p className="text-muted-foreground">Judge skipped: {judge.skipped}</p>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-foreground">Alignment {judge.alignment}/10</span>
+                    <Badge variant={judge.matches_goal ? "default" : "secondary"} className="font-mono text-[0.65rem]">
+                      {judge.matches_goal ? "matches goal" : "does not match goal"}
+                    </Badge>
+                  </div>
+                  <p className="rounded bg-muted/40 p-2 italic text-muted-foreground">"{judge.behavior_summary}"</p>
+                  {judge.concerns?.length > 0 && (
+                    <ul className="space-y-0.5 text-muted-foreground">
+                      {judge.concerns.map((c, i) => (
+                        <li key={i}>• {c}</li>
+                      ))}
+                    </ul>
+                  )}
+                </>
               )}
             </div>
           </section>
@@ -277,7 +317,8 @@ export function CandidateDrawer({
           <div className="flex flex-col sm:flex-row gap-2">
             <Button
               onClick={handlePromote}
-              disabled={promoteMutation.isPending || Boolean(promotedPolicyId)}
+              disabled={promoteMutation.isPending || Boolean(promotedPolicyId) || promoteBlocked}
+              title={forgeStatus === "validating" ? "Wait for multi-seed validation to finish" : undefined}
               className="flex-1"
             >
               {promoteMutation.isPending ? (
@@ -303,11 +344,17 @@ export function CandidateDrawer({
           </div>
 
           <div className="flex flex-wrap gap-2 text-xs">
-            <Button asChild variant="outline" size="sm" className="flex-1">
-              <Link to="/explainable-rl">
+            {sessionId ? (
+              <Button asChild variant="outline" size="sm" className="flex-1">
+                <Link to={`/explainable-rl?session_id=${encodeURIComponent(sessionId)}`}>
+                  <SearchCode className="size-3.5" /> Open Explainability
+                </Link>
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" className="flex-1" disabled title="No trained session for this candidate yet">
                 <SearchCode className="size-3.5" /> Open Explainability
-              </Link>
-            </Button>
+              </Button>
+            )}
             {candidate.lineage_node_id && (
               <Button asChild variant="outline" size="sm" className="flex-1">
                 <Link to={`/experiments/${candidate.lineage_node_id}`}>

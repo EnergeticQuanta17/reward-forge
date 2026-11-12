@@ -1,224 +1,220 @@
 import { useState } from "react";
-import {
-  Crown,
-  AlertTriangle,
-  AlertOctagon,
-  CornerDownRight,
-  Play,
-  Film,
-  Loader2,
-  XCircle,
-} from "lucide-react";
+import { Crown, AlertTriangle, AlertOctagon, CornerDownRight, Film, Loader2, XCircle, Ban } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge, type StudioStatus } from "@/components/studio";
 import { cn } from "@/lib/utils";
 import { RewardCandidate } from "./forge-data";
 import { backendAsset } from "@/lib/backend";
-import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  YAxis,
-} from "recharts";
+import { ResponsiveContainer, LineChart, Line, YAxis } from "recharts";
 
 function toStudioStatus(status: string): StudioStatus {
   switch (status) {
-    case "completed":
     case "evaluated":
       return "completed";
-    case "running":
     case "training":
     case "validating":
       return "running";
     case "queued":
       return "queued";
-    case "paused":
-      return "paused";
     case "failed":
-    case "rejected":
-    case "cancelled":
+    case "invalid":
       return "failed";
-    case "draft":
-    case "drafting":
-    case "awaiting_approval":
     default:
       return "draft";
   }
 }
 
+export function flagLabel(code: string) {
+  return code.replace(/_/g, " ");
+}
+
 export function CandidateCard({
   candidate,
   isWinner,
+  parentLabel,
   onClick,
 }: {
   candidate: RewardCandidate;
   isWinner?: boolean;
+  parentLabel?: string;
   onClick?: () => void;
 }) {
   const [hovered, setHovered] = useState(false);
-  const [videoPlaying, setVideoPlaying] = useState(false);
 
-  // Generate sparkline points from candidate metrics or episode lengths without placeholder fallbacks
-  const series = candidate.diagnostics?.episode_lengths || [];
-  const sparklineData = series.length > 0
-    ? series.map((len, idx) => ({
-        step: idx,
-        return: candidate.score != null ? (candidate.score * (idx + 1)) / series.length : len,
-      }))
-    : [];
+  const curve = candidate.diagnostics?.train_curve ?? [];
+  const hasFitnessCurve = curve.some((p) => p.fitness != null);
+  const sparklineData = curve.map((p) => ({ episode: p.episode, shaped: p.shaped_return, fitness: p.fitness }));
 
-  const hasHighSeverityFlag = candidate.flags?.some((f) => f.severity === "high");
-  const hasFlags = (candidate.flags?.length ?? 0) > 0;
+  const flags = candidate.flags ?? [];
+  const hasHighSeverityFlag = flags.some((f) => f.severity === "high");
+  const envReturn = candidate.evaluation?.env_return_mean ?? candidate.diagnostics?.env_return_mean;
+  const fitnessStd = candidate.diagnostics?.fitness_std;
+  const episodes = candidate.evaluation?.episodes?.length ?? 0;
+  const keyframes = candidate.evaluation?.keyframe_urls ?? [];
+  const videoUrl = candidate.evaluation?.video_url;
+  const warnings = candidate.status !== "invalid" ? candidate.validation_errors ?? [] : [];
 
   return (
     <div
+      role="button"
+      tabIndex={0}
       onClick={onClick}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => {
-        setHovered(false);
-        setVideoPlaying(false);
+      onKeyDown={(e) => {
+        if ((e.key === "Enter" || e.key === " ") && onClick) {
+          e.preventDefault();
+          onClick();
+        }
       }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
       className={cn(
-        "group relative flex flex-col justify-between rounded-xl border p-4.5 cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-md",
+        "group relative flex flex-col justify-between rounded-xl border p-4 cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
         isWinner
           ? "border-amber-400/60 bg-amber-400/[0.03] ring-1 ring-amber-400/40"
-          : hasHighSeverityFlag
+          : hasHighSeverityFlag || candidate.status === "invalid"
           ? "border-destructive/40 bg-destructive/[0.02]"
           : "border-border bg-card hover:border-primary/40"
       )}
     >
-      {/* Top Bar: Label, Parent & Status */}
+      {/* Top: label, parent, status */}
       <div className="space-y-2">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="font-heading text-sm font-semibold truncate">
-                {candidate.label}
-              </span>
-              {isWinner && (
-                <Badge
-                  variant="outline"
-                  className="gap-1 border-amber-400/50 bg-amber-400/10 text-amber-400 text-[0.65rem] font-mono"
-                >
-                  <Crown className="size-3 fill-amber-400 text-amber-400" /> Winner
-                </Badge>
-              )}
-            </div>
+            <span className="block font-heading text-sm font-semibold leading-snug break-words">{candidate.label}</span>
+            {isWinner && (
+              <Badge
+                variant="outline"
+                className="gap-1 border-amber-500/50 bg-amber-400/10 text-amber-700 dark:text-amber-300 text-[0.65rem] font-mono"
+              >
+                <Crown className="size-3 fill-amber-400 text-amber-500" /> Best so far
+              </Badge>
+            )}
             {candidate.parent_id && (
-              <span className="flex items-center gap-1 font-mono text-[0.65rem] text-muted-foreground">
-                <CornerDownRight className="size-3" /> from {candidate.parent_id}
+              <span className="flex items-center gap-1 font-mono text-[0.65rem] text-muted-foreground" title={candidate.parent_id}>
+                <CornerDownRight className="size-3" /> from {parentLabel ?? "unknown parent"}
               </span>
             )}
           </div>
           <StatusBadge status={toStudioStatus(candidate.status)} label={candidate.status} />
         </div>
-
-        {/* Strategy description */}
-        <p className="line-clamp-2 text-xs text-muted-foreground leading-relaxed">
-          {candidate.strategy}
-        </p>
+        <p className="line-clamp-2 text-xs text-muted-foreground leading-relaxed">{candidate.strategy}</p>
       </div>
 
-      {/* Center: Sparkline, Metrics & Live State */}
+      {/* Center: score + state */}
       <div className="my-3 space-y-2">
         <div className="flex items-baseline justify-between">
           <div>
             <span className="font-mono text-xl font-bold tracking-tight">
               {candidate.score != null ? candidate.score.toFixed(1) : "—"}
             </span>
-            <span className="ml-1.5 text-[0.65rem] text-muted-foreground uppercase font-mono">
-              Fitness
-            </span>
+            {candidate.score != null && fitnessStd != null && episodes > 1 && (
+              <span className="ml-1 font-mono text-xs text-muted-foreground">± {fitnessStd.toFixed(1)}</span>
+            )}
+            <span className="ml-1.5 text-[0.65rem] text-muted-foreground uppercase font-mono">Fitness</span>
           </div>
-          {candidate.env_return != null && (
+          {envReturn != null && candidate.status === "evaluated" && (
             <div className="text-right font-mono text-xs text-muted-foreground">
-              Env: <span className="font-medium text-foreground">{candidate.env_return.toFixed(1)}</span>
+              Env: <span className="font-medium text-foreground">{envReturn.toFixed(1)}</span>
             </div>
           )}
         </div>
 
-        {/* Live Training / Queued / Failed Indicators */}
         {candidate.status === "training" ? (
           <div className="flex items-center gap-2 rounded bg-primary/10 px-3 py-2 text-xs font-mono text-primary">
             <Loader2 className="size-3.5 animate-spin shrink-0" />
-            <span className="truncate">Active training rollout…</span>
+            <span className="truncate">Training…</span>
           </div>
         ) : candidate.status === "queued" ? (
           <div className="flex items-center gap-2 rounded bg-muted/40 px-3 py-2 text-xs font-mono text-muted-foreground">
             <span className="size-2 rounded-full bg-amber-400 animate-pulse" />
-            <span>Queued in RQ queue</span>
+            <span>Queued for a worker</span>
+          </div>
+        ) : candidate.status === "invalid" ? (
+          <div className="rounded bg-destructive/10 p-2 text-[0.7rem] font-mono text-destructive space-y-0.5">
+            <div className="flex items-center gap-1 font-semibold">
+              <Ban className="size-3 shrink-0" /> Rejected by validator
+            </div>
+            <p className="line-clamp-3 text-muted-foreground">
+              {(candidate.validation_errors ?? []).join("; ") || candidate.failure_reason || "Reward terms failed validation."}
+            </p>
           </div>
         ) : candidate.status === "failed" ? (
           <div className="rounded bg-destructive/10 p-2 text-[0.7rem] font-mono text-destructive space-y-0.5">
             <div className="flex items-center gap-1 font-semibold">
-              <XCircle className="size-3 shrink-0" /> Training Failed
+              <XCircle className="size-3 shrink-0" /> {candidate.failure_reason === "Cancelled by user" ? "Cancelled" : "Training failed"}
             </div>
             <p className="line-clamp-2 text-muted-foreground">
-              {candidate.failure_reason || candidate.error || "Training process exited with an error."}
+              {candidate.failure_reason || "Training process exited with an error."}
             </p>
           </div>
-        ) : sparklineData.length > 0 ? (
-          <div className="h-10 w-full overflow-hidden rounded bg-muted/20">
+        ) : sparklineData.length > 1 ? (
+          <div className="h-10 w-full overflow-hidden rounded bg-muted/20" title="Training curve: shaped return (solid) and fitness (dashed) per episode">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={sparklineData}>
-                <YAxis domain={["auto", "auto"]} hide />
+                <YAxis yAxisId="shaped" domain={["auto", "auto"]} hide />
+                <YAxis yAxisId="fitness" domain={["auto", "auto"]} hide orientation="right" />
                 <Line
+                  yAxisId="shaped"
                   type="monotone"
-                  dataKey="return"
+                  dataKey="shaped"
                   stroke={hasHighSeverityFlag ? "#ef4444" : isWinner ? "#f59e0b" : "#3b82f6"}
                   strokeWidth={1.5}
                   dot={false}
+                  isAnimationActive={false}
                 />
+                {hasFitnessCurve && (
+                  <Line
+                    yAxisId="fitness"
+                    type="monotone"
+                    dataKey="fitness"
+                    stroke="#10b981"
+                    strokeDasharray="3 2"
+                    strokeWidth={1.25}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                )}
               </LineChart>
             </ResponsiveContainer>
           </div>
+        ) : candidate.status === "evaluated" ? (
+          <div className="h-10 flex items-center justify-center rounded bg-muted/20 text-[0.68rem] text-muted-foreground font-mono">
+            No training curve recorded
+          </div>
         ) : (
           <div className="h-10 flex items-center justify-center rounded bg-muted/20 text-[0.68rem] text-muted-foreground font-mono">
-            Waiting for first episode…
+            {candidate.status === "validating" ? "Dry-running reward terms…" : "Waiting to start…"}
           </div>
         )}
       </div>
 
-      {/* Bottom: Keyframes Filmstrip or Video Preview */}
+      {/* Bottom: filmstrip / video, flags, warnings */}
       <div className="space-y-2 pt-2 border-t border-border/50">
-        {candidate.keyframe_urls && candidate.keyframe_urls.length > 0 ? (
+        {keyframes.length > 0 ? (
           <div className="relative overflow-hidden rounded-md bg-black/40">
-            {hovered && candidate.video_url ? (
+            {hovered && videoUrl ? (
               <div className="relative aspect-video w-full overflow-hidden">
-                <video
-                  src={backendAsset(candidate.video_url)}
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                  className="h-full w-full object-cover"
-                />
+                <video src={backendAsset(videoUrl)} autoPlay loop muted playsInline className="h-full w-full object-cover" />
               </div>
             ) : (
               <div className="grid grid-cols-6 gap-0.5 p-0.5">
-                {candidate.keyframe_urls.slice(0, 6).map((kf, i) => (
-                  <img
-                    key={i}
-                    src={backendAsset(kf)}
-                    alt={`Frame ${i}`}
-                    className="aspect-square w-full object-cover rounded-sm"
-                  />
+                {keyframes.slice(0, 6).map((kf, i) => (
+                  <img key={i} src={backendAsset(kf)} alt={`Keyframe ${i + 1}`} className="aspect-square w-full object-cover rounded-sm" />
                 ))}
               </div>
             )}
           </div>
         ) : (
-          candidate.video_url && (
+          videoUrl && (
             <div className="flex items-center gap-1.5 text-[0.65rem] text-muted-foreground font-mono">
-              <Film className="size-3" /> Video recording saved
+              <Film className="size-3" /> Evaluation video saved
             </div>
           )
         )}
 
-        {/* Hacking Flags */}
-        {hasFlags && (
+        {(flags.length > 0 || warnings.length > 0) && (
           <div className="flex flex-wrap gap-1.5 pt-1">
-            {candidate.flags.map((flag, idx) => (
+            {flags.map((flag, idx) => (
               <Badge
                 key={idx}
                 variant="outline"
@@ -226,18 +222,23 @@ export function CandidateCard({
                   "gap-1 text-[0.65rem] font-mono",
                   flag.severity === "high"
                     ? "border-destructive/60 bg-destructive/10 text-destructive"
-                    : "border-amber-500/50 bg-amber-500/10 text-amber-400"
+                    : "border-amber-500/50 bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200"
                 )}
-                title={flag.description || (typeof flag.evidence === "string" ? flag.evidence : "")}
+                title={flag.evidence}
               >
-                {flag.severity === "high" ? (
-                  <AlertOctagon className="size-3" />
-                ) : (
-                  <AlertTriangle className="size-3" />
-                )}
-                {(flag.type || flag.code || "flag").replaceAll("_", " ")}
+                {flag.severity === "high" ? <AlertOctagon className="size-3" /> : <AlertTriangle className="size-3" />}
+                {flagLabel(flag.code)}
               </Badge>
             ))}
+            {warnings.length > 0 && (
+              <Badge
+                variant="outline"
+                className="gap-1 text-[0.65rem] font-mono border-border text-muted-foreground"
+                title={warnings.join("\n")}
+              >
+                <AlertTriangle className="size-3" /> {warnings.length} validator {warnings.length === 1 ? "warning" : "warnings"}
+              </Badge>
+            )}
           </div>
         )}
       </div>

@@ -48,6 +48,7 @@ frontend/test-results/
 .pytest_cache/
 **/.pytest_cache/
 **/.venv/
+.claude/qa/mcp-shots/
 :memory:.ses
 *.ses
 __pycache__/

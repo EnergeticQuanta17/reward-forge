@@ -130,7 +130,7 @@ test.describe("Reward Forge Agent Bridge E2E (route-mocked)", () => {
     await expect(page.getByText("Agent: claude-code 2.1.0")).toBeVisible();
 
     // Click "Set up" link to open dialog
-    await page.getByRole("button", { name: "Set up" }).click();
+    await page.getByRole("button", { name: "Set up", exact: true }).click();
     await expect(page.getByText("Connect Your AI Agent via MCP")).toBeVisible();
     await expect(page.getByText("claude mcp add rl-studio")).toBeVisible();
 

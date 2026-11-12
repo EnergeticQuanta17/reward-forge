@@ -20,7 +20,7 @@ export function StudioTopbar() {
   const agentClient = forgeCapabilities?.engines?.agent?.client || "MCP agent";
 
   // Find primary section from the 4 studio navigation items (U3)
-  const primarySection = useMemo(() => {
+  const primarySection = useMemo<{ label: string; to: string } | null>(() => {
     if (pathname.startsWith("/forge")) {
       return { label: "Forge", to: "/forge" };
     }
@@ -35,11 +35,15 @@ export function StudioTopbar() {
     if (pathname.startsWith("/policies")) {
       return { label: "Policies", to: "/policies" };
     }
-    return { label: "Lab", to: "/lab" };
-  }, [pathname]);
+    // Only known Lab tools get a Lab breadcrumb; unknown routes (404) get none.
+    if (pathname.startsWith("/lab") || current?.to === "/lab") {
+      return { label: "Lab", to: "/lab" };
+    }
+    return null;
+  }, [pathname, current]);
 
   const subLabel = useMemo(() => {
-    if (pathname === primarySection.to) return null;
+    if (!primarySection || pathname === primarySection.to) return null;
     if (pathname.startsWith("/forge/")) {
       return pathname.replace("/forge/", "");
     }
@@ -54,12 +58,14 @@ export function StudioTopbar() {
       <SidebarTrigger className="size-8" />
       <Separator orientation="vertical" className="mx-1 h-4" />
       <div className="flex min-w-0 items-center gap-2">
-        <Link
-          to={primarySection.to}
-          className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-        >
-          <span>{primarySection.label}</span>
-        </Link>
+        {primarySection && (
+          <Link
+            to={primarySection.to}
+            className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <span>{primarySection.label}</span>
+          </Link>
+        )}
         {subLabel && (
           <>
             <span className="text-muted-foreground/50">/</span>

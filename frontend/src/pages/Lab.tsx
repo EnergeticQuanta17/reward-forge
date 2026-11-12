@@ -1,3 +1,4 @@
+import { useDocumentTitle } from "@/hooks/use-document-title";
 import {
   Activity,
   BrainCircuit,
@@ -10,6 +11,7 @@ import {
 import { PageHeader, QuickAction } from "@/components/studio";
 
 export default function Lab() {
+  useDocumentTitle("Lab");
   return (
     <div className="studio-page space-y-8">
       <PageHeader

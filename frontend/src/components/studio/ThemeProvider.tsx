@@ -9,7 +9,7 @@ export function StudioThemeProvider({ children, ...props }: StudioThemeProviderP
   return (
     <NextThemeProvider
       attribute="class"
-      defaultTheme="light"
+      defaultTheme="system"
       enableSystem
       disableTransitionOnChange
       storageKey="rl-studio-theme"
