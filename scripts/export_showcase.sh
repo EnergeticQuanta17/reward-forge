@@ -56,5 +56,7 @@ print(f"Successfully exported report.json and report.md to {target}")
 EOF
 fi
 
+# Static hosts serve files as "other"; zip extraction can leave them owner-only.
+chmod -R a+rX "${TARGET_DIR}"
 echo "==> Showcase export complete: ${TARGET_DIR}"
 ls -la "${TARGET_DIR}"
