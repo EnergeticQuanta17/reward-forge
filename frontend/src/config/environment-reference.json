@@ -2731,15 +2731,15 @@
         "variables": [
           {
             "index": 0,
-            "name": "z-coordinate of the front tip",
-            "description": "z-coordinate of the front tip",
+            "name": "torso height offset (rootz)",
+            "description": "Torso slide-joint z position relative to its start (~0 at rest). This is the torso, NOT the front foot; use info['front_foot_z'] for foot height.",
             "unit": "position (m)",
             "range": "-inf to inf"
           },
           {
             "index": 1,
-            "name": "angle of the front tip",
-            "description": "angle of the front tip",
+            "name": "torso pitch angle (rooty)",
+            "description": "Torso pitch hinge angle; positive tilts the nose down",
             "unit": "angle (rad)",
             "range": "-inf to inf"
           },
@@ -2787,22 +2787,22 @@
           },
           {
             "index": 8,
-            "name": "velocity of the x-coordinate of front tip",
-            "description": "velocity of the x-coordinate of front tip",
+            "name": "torso x velocity (rootx)",
+            "description": "Forward velocity of the torso slide joint",
             "unit": "velocity (m/s)",
             "range": "-inf to inf"
           },
           {
             "index": 9,
-            "name": "velocity of the z-coordinate of front tip",
-            "description": "velocity of the z-coordinate of front tip",
+            "name": "torso z velocity (rootz)",
+            "description": "Vertical velocity of the torso slide joint",
             "unit": "velocity (m/s)",
             "range": "-inf to inf"
           },
           {
             "index": 10,
-            "name": "angular velocity of the front tip",
-            "description": "angular velocity of the front tip",
+            "name": "torso pitch angular velocity (rooty)",
+            "description": "Angular velocity of the torso pitch hinge",
             "unit": "angular velocity (rad/s)",
             "range": "-inf to inf"
           },
@@ -2981,7 +2981,7 @@
         "infoVariables": [
           {
             "key": "x_position",
-            "description": "x-coordinate of the front tip (m)"
+            "description": "x-coordinate of the torso (rootx) (m)"
           },
           {
             "key": "x_velocity",
@@ -2994,6 +2994,26 @@
           {
             "key": "reward_ctrl",
             "description": "native control penalty component"
+          },
+          {
+            "key": "front_foot_z",
+            "description": "world height of the front foot geom center (m); ~0.1-0.2 standing, larger when the front leg is lifted (derived from MuJoCo state)"
+          },
+          {
+            "key": "back_foot_z",
+            "description": "world height of the back foot geom center (m) (derived from MuJoCo state)"
+          },
+          {
+            "key": "head_z",
+            "description": "world height of the head geom center (m) (derived from MuJoCo state)"
+          },
+          {
+            "key": "torso_z",
+            "description": "world height of the torso body origin (m); ~0.7 standing (derived from MuJoCo state)"
+          },
+          {
+            "key": "torso_angle",
+            "description": "torso pitch angle (rad), same as obs[1] (derived from MuJoCo state)"
           }
         ],
         "actionVariables": [

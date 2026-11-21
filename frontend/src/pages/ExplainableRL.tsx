@@ -665,8 +665,8 @@ const ExplainableRL: React.FC = () => {
                         <>
                           {/* Chosen Action Banner */}
                           <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-center space-y-2">
-                            <span className="text-[0.7rem] font-mono uppercase tracking-widest text-muted-foreground">
-                              CHOSEN ACTION
+                            <span className="text-sm text-muted-foreground">
+                              Chosen action
                             </span>
                             <div className="text-2xl font-bold font-heading text-primary">
                               {explanationData.chosen_action_name}
@@ -700,8 +700,8 @@ const ExplainableRL: React.FC = () => {
 
                           {/* Top 3 Action Preferences */}
                           <div className="space-y-2.5">
-                            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                              <BarChart3 className="size-3.5" /> Action Ranking & Value Distribution
+                            <span className="text-sm font-medium text-foreground flex items-center gap-1.5">
+                              <BarChart3 className="size-3.5" /> Action ranking and values
                             </span>
                             <div className="space-y-2">
                               {explanationData.top_3_actions.map((act) => (

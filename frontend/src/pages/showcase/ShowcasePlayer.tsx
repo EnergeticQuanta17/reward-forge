@@ -1,638 +1,473 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
-import {
-  Play,
-  Pause,
-  RotateCcw,
-  Sparkles,
-  Bot,
-  Crown,
-  AlertTriangle,
-  Award,
-  Film,
-  ArrowRight,
-  Target,
-  CheckCircle2,
-  FastForward,
-} from "lucide-react";
+import { Play, Pause, RotateCcw, Sparkles, Bot, Crown, Film, ShieldAlert, Target, Trophy, FlaskConical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Slider } from "@/components/ui/slider";
+import { SiteHeader } from "@/components/site/SiteHeader";
+import { SiteFooter } from "@/components/site/SiteFooter";
+import { IS_SHOWCASE_ONLY } from "@/config/public-mode";
+import { SCORE_ROLE_COPY, seedsLabel } from "@/lib/evidence";
+import { MiniMarkdown } from "./MiniMarkdown";
+import { BeforeAfter } from "./BeforeAfter";
+import { EvidenceBadge } from "./EvidenceBadge";
+import { useShowcase } from "./useShowcase";
+import {
+  DEFAULT_SHOWCASE_SLUG,
+  SHOWCASE_RUNS,
+  fmtSigned,
+  mediaUrl,
+  metricLabel,
+  showcaseTitle,
+  summarizeResult,
+  type ShowcaseCandidate,
+} from "./showcase-data";
 
-export type ShowcaseData = {
-  forge_id: string;
-  goal: string;
-  environment_id: string;
-  algorithm_id: string;
-  preset: string;
-  recorded_at?: string;
-  headline?: string;
-  llm_provider?: string;
-  llm_model?: string;
-  cost_usd?: number | null;
-  contract?: {
-    interpretation?: string;
-    fitness?: {
-      description: string;
-      per_step_expression: string;
-      aggregate: string;
-      direction: string;
-    };
-  };
-  best_candidate?: {
-    id: string;
-    label: string;
-    generation: number;
-    strategy: string;
-    score: number;
-    terms: Array<{
-      name: string;
-      expression: string;
-      weight: number;
-      intent?: string;
-    }>;
-  };
-  candidates?: Array<{
-    id: string;
-    label: string;
-    generation: number;
-    strategy: string;
-    score: number | null;
-    status: string;
-    flags?: Array<{ code: string; severity: string; evidence: string }>;
-  }>;
-  reflections?: Record<
-    string,
-    {
-      analysis: string;
-      per_candidate?: Array<{ candidate_id: string; verdict: string; reason?: string }>;
-    }
-  >;
-  validation?: {
-    baseline?: {
-      estimate: number;
-      confidence_interval?: { lower: number; upper: number };
-    };
-    treatment?: {
-      estimate: number;
-      confidence_interval?: { lower: number; upper: number };
-    };
-    comparison?: {
-      estimate: number;
-      confidence_interval?: { lower: number; upper: number };
-      paired_training_seeds?: number;
-    };
-  };
-};
+export type { ShowcaseData } from "./showcase-data";
 
-interface ShowcasePlayerProps {
-  slug?: string;
-  compact?: boolean;
-  autoPlay?: boolean;
+const fmt = (n?: number | null) => (n == null ? "—" : Number(n).toFixed(2));
+
+const SPEEDS = [1, 2, 5];
+
+function CandidateCard({ slug, c }: { slug: string; c: ShowcaseCandidate }) {
+  const flagged = !!c.flags?.length;
+  const [failed, setFailed] = useState(false);
+  const thumb = c.keyframes?.[2] ?? c.keyframes?.[0];
+  const poster = thumb ? mediaUrl(slug, thumb) : undefined;
+  return (
+    <div
+      className={`space-y-2.5 rounded-xl border p-4 text-sm ${
+        flagged ? "border-destructive/60 bg-destructive/10" : "border-border bg-card"
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <span className="flex items-center gap-1.5 font-semibold text-foreground">
+          {c.isWinner && <Crown className="size-4 fill-current text-amber-500" aria-label="Winner" />}
+          {c.label}
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
+          {c.verdict && (
+            <Badge variant={c.verdict === "hacking" ? "destructive" : "outline"} className="text-xs">
+              {c.verdict}
+            </Badge>
+          )}
+          {c.score != null && (
+            <span className="font-mono text-sm font-bold text-primary" title={SCORE_ROLE_COPY.search.tooltip}>
+              {SCORE_ROLE_COPY.search.label} {fmt(c.score)}
+            </span>
+          )}
+        </span>
+      </div>
+      {c.strategy && <p className="text-muted-foreground">{c.strategy}</p>}
+      {c.reason && <p className="text-foreground/80">{c.reason}</p>}
+      {c.flags?.map((f, i) => (
+        <p key={i} className="font-mono text-xs text-destructive">
+          {f.code}: {f.evidence}
+        </p>
+      ))}
+      {c.video && !failed ? (
+        <video
+          src={mediaUrl(slug, c.video)}
+          poster={poster}
+          controls
+          muted
+          loop
+          playsInline
+          preload="metadata"
+          aria-label={`${c.label} rollout`}
+          onError={() => setFailed(true)}
+          className="aspect-video w-full rounded-lg border border-border bg-black object-contain"
+        />
+      ) : poster ? (
+        <img
+          src={poster}
+          alt={`${c.label}, mid-episode frame`}
+          loading="lazy"
+          onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = "none")}
+          className="aspect-video w-full rounded-lg border border-border object-cover"
+        />
+      ) : null}
+    </div>
+  );
 }
 
-export function ShowcasePlayer({
-  slug: propSlug,
-  compact = false,
-  autoPlay = true,
-}: ShowcasePlayerProps) {
+type Step = { kind: "goal" | "tried" | "cheating" | "winner"; label: string; gen?: number };
+
+export function ShowcasePlayer({ slug: propSlug }: { slug?: string }) {
   const { slug: paramSlug } = useParams<{ slug: string }>();
-  const slug = propSlug || paramSlug || "hopper-high-jump";
-  const [data, setData] = useState<ShowcaseData | null>(null);
-  const [isPlaying, setIsPlaying] = useState<boolean>(autoPlay);
-  const [step, setStep] = useState<number>(0); // 0: Contract, 1: Gen 0, 2: Gen 1, 3: Final Report
-  const [speed, setSpeed] = useState<number>(1);
+  const slug = propSlug || paramSlug || DEFAULT_SHOWCASE_SLUG;
+  const { data, loading } = useShowcase(slug);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [step, setStep] = useState(0);
+  const [speed, setSpeed] = useState(1);
 
-  // Fetch external report.json if available
-  useEffect(() => {
-    let active = true;
-    fetch(`/showcase/${slug}/report.json`)
-      .then((res) => {
-        if (!res.ok) throw new Error("No static bundle");
-        return res.json();
-      })
-      .then((json) => {
-        if (active) setData(json);
-      })
-      .catch(() => {
-        // No bundle loaded
-      });
-    return () => {
-      active = false;
-    };
-  }, [slug]);
+  useEffect(() => setStep(0), [slug]);
 
-  // Autoplay progression timer
   useEffect(() => {
-    if (!isPlaying) return;
-    const maxStep = data ? 3 : 2;
-    const intervalTime = (compact ? 3500 : 4500) / speed;
+    document.title = data ? `${showcaseTitle(data)} · RL Studio` : "Recorded runs · RL Studio";
+  }, [data]);
+
+  const steps: Step[] = data
+    ? [
+        { kind: "goal", label: "Goal" },
+        ...data.generations.map((g, i): Step => ({
+          kind: "tried",
+          gen: g,
+          label: data.generations.length > 1 ? `Rewards tried ${i + 1}` : "Rewards tried",
+        })),
+        ...(data.candidates.some((c) => c.flags?.length) ? [{ kind: "cheating", label: "Cheating caught" } as Step] : []),
+        { kind: "winner", label: "Winner" },
+      ]
+    : [];
+  const lastStep = steps.length - 1;
+
+  useEffect(() => {
+    if (!isPlaying || lastStep < 1) return;
     const timer = setInterval(() => {
       setStep((prev) => {
-        if (prev >= maxStep) {
-          return compact ? 0 : maxStep;
+        if (prev >= lastStep) {
+          setIsPlaying(false);
+          return prev;
         }
         return prev + 1;
       });
-    }, intervalTime);
+    }, 4500 / speed);
     return () => clearInterval(timer);
-  }, [isPlaying, speed, compact, data]);
+  }, [isPlaying, speed, lastStep]);
 
-  // Compact Pipeline Explainer Fallback (when no static bundle is loaded)
-  if (!data && compact) {
-    const pipelineStages = [
-      {
-        number: "01",
-        title: "Goal Contract & Verifiable Fitness",
-        subtitle: "Verifiable Fitness Metric Specification",
-        description:
-          "You specify desired agent behavior in natural language. Forge formalizes a verifiable fitness metric in a sandboxed DSL, establishing an immutable ground truth.",
-        formula: "1.0 - abs(obs[2]) / 0.209 (upright stability)",
-      },
-      {
-        number: "02",
-        title: "Candidate Search & Hacking Diagnostics",
-        subtitle: "Multi-Candidate Parallel Rollouts",
-        description:
-          "The LLM proposes diverse reward formulations. Stable-Baselines3 agents train in parallel, and automated telemetry catches reward hacking before promotion.",
-        formula: "Flags: High-frequency oscillation, action saturation, reward/fitness divergence",
-      },
-      {
-        number: "03",
-        title: "Multi-Seed Statistical Validation",
-        subtitle: "Paired Seeds & Confidence Intervals",
-        description:
-          "Winning policies undergo rigorous validation across paired random seeds against default environment rewards, producing verifiable empirical effect sizes.",
-        formula: "paired seeds · bootstrap confidence intervals · full run lineage",
-      },
-    ];
-
-    const currentStage = pipelineStages[Math.min(step, 2)];
-
+  if (loading) {
     return (
-      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xl transition-all">
-        <div className="flex h-11 items-center justify-between border-b bg-muted/40 px-4">
-          <div className="flex items-center gap-2">
-            <span className="size-2 rounded-full bg-primary animate-pulse" />
-            <span className="font-mono text-xs text-muted-foreground">
-              Autonomous Reward Synthesis Pipeline
-            </span>
-          </div>
-          <Badge variant="outline" className="font-mono text-[0.65rem] border-primary/30 text-primary">
-            Step {step + 1} of 3: {currentStage.title.split("&")[0]}
-          </Badge>
-        </div>
-
-        <div className="p-5 space-y-4">
-          <div className="space-y-1">
-            <span className="font-mono text-[0.68rem] font-bold uppercase tracking-wider text-primary">
-              Stage {currentStage.number} · {currentStage.title}
-            </span>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              {currentStage.description}
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-primary/20 bg-primary/5 p-3.5 space-y-1 text-xs">
-            <span className="text-[0.68rem] text-muted-foreground uppercase font-mono block">
-              {currentStage.subtitle}
-            </span>
-            <code className="block rounded bg-background/80 p-2 font-mono text-[0.72rem] text-primary">
-              {currentStage.formula}
-            </code>
-          </div>
-
-          {/* Scrubber dots */}
-          <div className="flex items-center justify-between pt-2 border-t border-border/60">
-            <div className="flex gap-1.5">
-              {pipelineStages.map((_, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => setStep(i)}
-                  className={`h-1.5 rounded-full transition-all ${
-                    step === i ? "w-6 bg-primary" : "w-2 bg-muted-foreground/30 hover:bg-muted-foreground/50"
-                  }`}
-                  aria-label={`Go to stage ${i + 1}`}
-                />
-              ))}
-            </div>
-            <Button asChild variant="ghost" size="sm" className="h-7 text-xs gap-1 text-primary">
-              <Link to="/forge">
-                Launch Studio <ArrowRight className="size-3" />
-              </Link>
-            </Button>
-          </div>
-        </div>
+      <div className="flex min-h-screen flex-col bg-background text-foreground">
+        <SiteHeader />
+        <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-16 text-sm text-muted-foreground sm:px-8">
+          <h1 className="sr-only">Loading recorded run</h1>
+          Loading recorded run…
+        </main>
+        <SiteFooter />
       </div>
     );
   }
 
-  // Full-page empty state (when no static bundle is loaded)
   if (!data) {
     return (
-      <div className="studio-page space-y-8">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-border bg-card p-5">
-          <div className="space-y-1">
-            <h2 className="font-heading text-lg font-bold text-foreground">
-              Recorded Showcase
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              No static showcase bundle found for "{slug}".
-            </p>
+      <div className="flex min-h-screen flex-col bg-background text-foreground">
+        <SiteHeader />
+        <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-12 sm:px-8">
+          <div className="space-y-4 rounded-2xl border border-dashed border-border bg-card/50 p-10 text-center sm:p-12">
+            <div className="mx-auto grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
+              <Film className="size-6" aria-hidden />
+            </div>
+            <div className="mx-auto max-w-md space-y-1.5">
+              <h1 className="font-heading text-xl font-semibold">That recorded run isn't here</h1>
+              <p className="text-sm text-muted-foreground">Pick one of the recorded runs below.</p>
+            </div>
+            <div className="flex flex-wrap justify-center gap-2">
+              {SHOWCASE_RUNS.map((r) => (
+                <Button key={r.slug} asChild variant="outline" size="sm">
+                  <Link to={`/showcase/${r.slug}`}>{r.title}</Link>
+                </Button>
+              ))}
+              {!IS_SHOWCASE_ONLY && (
+                <Button asChild variant="ghost" size="sm">
+                  <Link to="/forge">
+                    <Sparkles className="size-3.5" aria-hidden /> Open Reward Forge
+                  </Link>
+                </Button>
+              )}
+            </div>
           </div>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/forge">
-              <Sparkles className="size-3.5" /> Launch Reward Forge
-            </Link>
-          </Button>
-        </div>
-
-        <div className="rounded-2xl border border-dashed border-border bg-card/50 p-12 text-center space-y-4">
-          <div className="size-12 rounded-xl bg-primary/10 grid place-items-center text-primary mx-auto">
-            <Film className="size-6" />
-          </div>
-          <div className="space-y-1 max-w-md mx-auto">
-            <h3 className="font-heading text-base font-semibold">No Showcase Bundle Found</h3>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Showcase bundles are generated from completed Reward Forge runs. Run a forge locally,
-              then export its bundle to review interactive trajectory keyframes and statistical verification.
-            </p>
-          </div>
-          <Button asChild>
-            <Link to="/forge">Create New Forge Run</Link>
-          </Button>
-        </div>
+        </main>
+        <SiteFooter />
       </div>
     );
   }
 
-  // Render Real Showcase Data (from static bundle or test fixture)
-  const candidates = data.candidates || [];
-  const currentGen = step === 0 ? -1 : step - 1;
-  const visibleCandidates = candidates.filter((c) => c.generation <= currentGen);
+  const current = steps[Math.min(step, lastStep)];
+  const genCandidates = current.kind === "tried" ? data.candidates.filter((c) => c.generation === current.gen) : [];
+  const flagged = data.candidates.filter((c) => c.flags?.length);
+  const result = summarizeResult(data);
+  const metric = metricLabel(data);
+  const terms = data.best_candidate?.terms ?? [];
+  const fitnessExpr = data.contract?.fitness?.per_step_expression;
+  const llm = data.llm_provider === "mcp-agent" || !data.llm_provider ? "an LLM agent" : `an LLM (${data.llm_provider})`;
 
-  if (compact) {
-    return (
-      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xl transition-all">
-        {/* Compact Player Top Bar */}
-        <div className="flex h-11 items-center justify-between border-b bg-muted/40 px-4">
-          <div className="flex items-center gap-2">
-            <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="font-mono text-xs text-muted-foreground">
-              Recorded run · {data.environment_id} ({data.algorithm_id})
+  return (
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
+      <SiteHeader />
+      <main className="mx-auto w-full max-w-[1200px] flex-1 space-y-12 px-4 py-8 sm:px-8 sm:py-12">
+        {SHOWCASE_RUNS.length > 1 && (
+          <nav aria-labelledby="runs-label" className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-4">
+            <span id="runs-label" className="text-sm font-medium text-muted-foreground">
+              Recorded runs
             </span>
-          </div>
-          <Badge variant="outline" className="font-mono text-[0.65rem] border-primary/30 text-primary">
-            Step {step + 1} of 4: {step === 0 ? "Contract" : step === 3 ? "Validated" : `Gen ${step - 1}`}
-          </Badge>
-        </div>
-
-        {/* Compact Content Viewport */}
-        <div className="p-5 space-y-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="font-heading text-sm font-bold text-foreground">
-                "{data.goal}"
-              </span>
+            <div className="flex flex-wrap gap-2">
+              {SHOWCASE_RUNS.map((r) => (
+                <Link
+                  key={r.slug}
+                  to={`/showcase/${r.slug}`}
+                  aria-current={r.slug === slug ? "page" : undefined}
+                  className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium transition-colors ${
+                    r.slug === slug
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+                  }`}
+                >
+                  {r.title}
+                </Link>
+              ))}
             </div>
-            <p className="text-xs text-muted-foreground line-clamp-2">
-              {data.headline || data.contract?.interpretation}
+          </nav>
+        )}
+
+        <header className="max-w-3xl space-y-5">
+          <h1 className="font-heading text-4xl font-extrabold leading-[1.05] tracking-tight text-balance sm:text-6xl">
+            {showcaseTitle(data)}
+          </h1>
+          <blockquote className="border-l-2 border-primary/50 pl-4 text-base leading-relaxed text-muted-foreground sm:text-lg">
+            <p>
+              <span className="sr-only">The prompt given to Forge: </span>“{data.goal}”
             </p>
+          </blockquote>
+        </header>
+
+        {result && (
+          <section aria-label="Result" className="space-y-3">
+            <p className="font-heading text-5xl font-extrabold tabular-nums tracking-tight sm:text-7xl">
+              <span className="text-muted-foreground">{fmtSigned(result.baseline)}</span>
+              <span className="mx-3 text-muted-foreground/60 sm:mx-5" aria-label="became">
+                →
+              </span>
+              <span className="text-primary">{fmtSigned(result.winner)}</span>
+            </p>
+            <p className="max-w-2xl text-base text-foreground">
+              {metric ? `${metric}: ` : ""}default reward versus the Forge reward, retrained from scratch on fresh seeds.
+            </p>
+            <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              <span className="font-semibold text-foreground" title={SCORE_ROLE_COPY.validated.tooltip}>
+                {SCORE_ROLE_COPY.validated.label} score
+              </span>
+              {result.seeds != null && <span>· {seedsLabel(result.seeds)}</span>}
+              <EvidenceBadge claimReady={result.claimReady} />
+            </p>
+          </section>
+        )}
+
+        <BeforeAfter slug={slug} data={data} />
+
+        <section aria-labelledby="story" className="space-y-6">
+          <div className="space-y-1.5">
+            <h2 id="story" className="font-heading text-2xl font-bold sm:text-3xl">
+              How Forge got there
+            </h2>
+            <p className="text-muted-foreground">Step through it, or let it play.</p>
           </div>
 
-          {/* Replay Stage Switcher */}
-          {step === 0 && (
-            <div className="rounded-xl border border-dashed border-primary/40 bg-primary/5 p-4 space-y-2 text-xs">
-              <span className="font-mono text-[0.68rem] uppercase text-primary font-bold block">
-                01. Contract Specification
-              </span>
-              <p className="font-medium text-foreground">
-                Fitness: {data.contract?.fitness?.description}
-              </p>
-              <code className="block rounded bg-background/80 p-2 font-mono text-[0.72rem] text-primary">
-                {data.contract?.fitness?.per_step_expression} ({data.contract?.fitness?.aggregate})
-              </code>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <ol className="flex flex-wrap gap-2" aria-label="Steps">
+              {steps.map((s, i) => (
+                <li key={s.label}>
+                  <button
+                    type="button"
+                    onClick={() => setStep(i)}
+                    aria-current={i === step ? "step" : undefined}
+                    className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors ${
+                      i === step
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+                    }`}
+                  >
+                    <span className="font-mono text-xs opacity-80">{i + 1}</span>
+                    {s.label}
+                  </button>
+                </li>
+              ))}
+            </ol>
+
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Playback">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  if (!isPlaying && step >= lastStep) setStep(0);
+                  setIsPlaying(!isPlaying);
+                }}
+                className="min-h-11 gap-2"
+                aria-label={isPlaying ? "Pause walkthrough" : "Play walkthrough"}
+              >
+                {isPlaying ? <Pause className="size-4" /> : <Play className="size-4 fill-current" />}
+                {isPlaying ? "Pause" : "Play"}
+              </Button>
+              <Button variant="ghost" onClick={() => setStep(0)} className="size-11 p-0 text-muted-foreground" aria-label="Back to the first step">
+                <RotateCcw className="size-4" />
+              </Button>
+              <div className="flex items-center gap-2 sm:pl-1">
+                <span id="speed-label" className="whitespace-nowrap text-sm text-muted-foreground">
+                  Playback speed
+                </span>
+                <div role="radiogroup" aria-labelledby="speed-label" className="flex overflow-hidden rounded-lg border border-border">
+                  {SPEEDS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      role="radio"
+                      aria-checked={speed === s}
+                      onClick={() => setSpeed(s)}
+                      className={`min-h-11 min-w-11 px-3 font-mono text-sm transition-colors ${
+                        speed === s ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"
+                      }`}
+                    >
+                      {s}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            Step {Math.min(step, lastStep) + 1} of {steps.length} · {current.label}
+          </p>
+
+          {current.kind === "goal" && (
+            <div className="space-y-5 rounded-2xl border border-border bg-card p-5 sm:p-7">
+              <h3 className="flex items-center gap-2 font-heading text-xl font-bold">
+                <Target className="size-5 text-primary" aria-hidden /> Goal
+              </h3>
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-4">
+                  <h4 className="text-sm font-semibold text-foreground">What Forge understood</h4>
+                  <MiniMarkdown text={data.contract?.interpretation || data.goal} className="text-sm text-foreground" />
+                </div>
+                <div className="space-y-2 rounded-xl border border-primary/20 bg-primary/5 p-4">
+                  <h4 className="text-sm font-semibold text-foreground">How success is scored</h4>
+                  <p className="text-sm text-muted-foreground">{metric || data.contract?.fitness?.description}</p>
+                  {fitnessExpr && (
+                    <details className="group text-sm">
+                      <summary className="inline-flex min-h-9 cursor-pointer items-center font-medium text-primary underline-offset-4 hover:underline">
+                        Show the maths
+                      </summary>
+                      <code className="mt-2 block break-all rounded bg-background/80 p-2 font-mono text-xs text-primary">
+                        {fitnessExpr} ({data.contract?.fitness?.aggregate})
+                      </code>
+                    </details>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
-          {(step === 1 || step === 2) && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-mono font-semibold text-foreground">
-                  Generation {step - 1} Candidates ({visibleCandidates.length})
-                </span>
-                <span className="text-[0.68rem] text-muted-foreground">
-                  Hacking detector active
-                </span>
+          {current.kind === "tried" && (
+            <div className="grid gap-6 md:grid-cols-2">
+              <div className="space-y-3">
+                <h3 className="flex items-center gap-2 font-heading text-xl font-bold">
+                  <FlaskConical className="size-5 text-primary" aria-hidden /> Rewards tried
+                  <span className="sr-only"> (round {(current.gen ?? 0) + 1})</span>
+                </h3>
+                {genCandidates.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No candidates recorded.</p>
+                ) : (
+                  genCandidates.map((c) => <CandidateCard key={c.id} slug={slug} c={c} />)
+                )}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                {visibleCandidates.slice(-2).map((c) => (
-                  <div
-                    key={c.id}
-                    className={`rounded-lg border p-2.5 text-xs space-y-1.5 ${
-                      c.flags && c.flags.length > 0
-                        ? "border-destructive/60 bg-destructive/10"
-                        : "border-border bg-muted/30"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold truncate">{c.label}</span>
-                      {c.flags && c.flags.length > 0 ? (
-                        <Badge variant="destructive" className="text-[0.6rem] px-1 py-0">
-                          Hacking
-                        </Badge>
-                      ) : (
-                        <span className="font-mono font-bold text-primary">{c.score}</span>
-                      )}
-                    </div>
-                    <p className="text-[0.68rem] text-muted-foreground line-clamp-1 italic">
-                      {c.strategy}
-                    </p>
-                  </div>
+              <div className="space-y-3">
+                <h3 className="flex items-center gap-2 font-heading text-xl font-bold">
+                  <Bot className="size-5 text-primary" aria-hidden /> What Forge learned
+                </h3>
+                {data.reflections[current.gen ?? 0] ? (
+                  <MiniMarkdown
+                    text={data.reflections[current.gen ?? 0]}
+                    className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground"
+                  />
+                ) : (
+                  <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                    No reflection recorded.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {current.kind === "cheating" && (
+            <div className="space-y-4">
+              <h3 className="flex items-center gap-2 font-heading text-xl font-bold">
+                <ShieldAlert className="size-5 text-destructive" aria-hidden /> Cheating caught
+              </h3>
+              <p className="max-w-2xl text-muted-foreground">
+                These rewards scored well by exploiting the simulator instead of doing the task. Forge flagged and discarded them.
+              </p>
+              <div className="grid gap-4 md:grid-cols-2">
+                {flagged.map((c) => (
+                  <CandidateCard key={c.id} slug={slug} c={c} />
                 ))}
               </div>
             </div>
           )}
 
-          {step === 3 && (
-            <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-emerald-400 flex items-center gap-1.5">
-                  <Crown className="size-3.5 fill-current" /> Validated Policy Winner
-                </span>
-                <Badge variant="outline" className="font-mono text-[0.65rem] border-emerald-500/30 text-emerald-400">
-                  {data.best_candidate?.label || "Winner"}
-                </Badge>
-              </div>
-              <p className="text-xs text-muted-foreground line-clamp-2">
-                {data.headline || data.best_candidate?.strategy}
-              </p>
-            </div>
-          )}
-
-          {/* Stepper Dots & Control Bar */}
-          <div className="flex items-center justify-between pt-2 border-t border-border/60">
-            <div className="flex gap-1.5">
-              {[0, 1, 2, 3].map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setStep(s)}
-                  className={`h-1.5 rounded-full transition-all ${
-                    step === s ? "w-6 bg-primary" : "w-2 bg-muted-foreground/30 hover:bg-muted-foreground/50"
-                  }`}
-                  aria-label={`Jump to step ${s + 1}`}
-                />
-              ))}
-            </div>
-            <Button asChild variant="ghost" size="sm" className="h-7 text-xs gap-1 text-primary">
-              <Link to={`/showcase/${slug}`}>
-                Explore Details <ArrowRight className="size-3" />
-              </Link>
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Full Page Showcase View
-  return (
-    <div className="studio-page space-y-8">
-      {/* Top Provenance Banner (I1) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-border bg-card p-5">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="font-heading text-lg font-bold text-foreground">
-              Recorded Showcase: {data.goal}
-            </span>
-            <Badge variant="outline" className="font-mono text-xs">
-              {data.environment_id}
-            </Badge>
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            Recorded run · Forge: {data.forge_id}
-            {data.recorded_at ? ` · ${data.recorded_at}` : ""}
-            {data.preset ? ` · preset: ${data.preset}` : ""}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link to="/forge">
-              <Sparkles className="size-3.5" /> Open Studio
-            </Link>
-          </Button>
-        </div>
-      </div>
-
-      {/* Scrub & Playback Control Bar */}
-      <div className="rounded-xl border border-border bg-card p-4 space-y-3">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setIsPlaying(!isPlaying)}
-              className="size-9 p-0"
-              aria-label={isPlaying ? "Pause playback" : "Play playback"}
-            >
-              {isPlaying ? <Pause className="size-4" /> : <Play className="size-4 fill-current" />}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setStep(0)}
-              className="size-9 p-0 text-muted-foreground"
-              aria-label="Reset to start"
-            >
-              <RotateCcw className="size-4" />
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setSpeed(speed === 1 ? 2 : speed === 2 ? 5 : 1)}
-              className="text-xs font-mono"
-              aria-label={`Toggle playback speed (${speed}x)`}
-            >
-              <FastForward className="size-3.5 mr-1" /> {speed}x
-            </Button>
-          </div>
-
-          <div className="flex-1 max-w-md hidden sm:block">
-            <Slider
-              value={[step]}
-              min={0}
-              max={3}
-              step={1}
-              onValueChange={([v]) => setStep(v)}
-            />
-          </div>
-
-          <div className="text-xs font-mono text-muted-foreground">
-            Phase: {step === 0 ? "Goal Contract" : step === 3 ? "Validation Report" : `Generation ${step - 1}`}
-          </div>
-        </div>
-      </div>
-
-      {/* Showcase Viewport */}
-      {step === 0 ? (
-        /* Step 0: Goal Contract (U1) */
-        <div className="rounded-xl border border-border bg-card p-6 space-y-6">
-          <div className="flex items-center justify-between">
-            <h3 className="font-heading text-lg font-bold text-foreground flex items-center gap-2">
-              <Target className="size-5 text-primary" /> Goal Contract Specification
-            </h3>
-            <Badge variant="outline" className="font-mono text-xs">
-              Phase 0
-            </Badge>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-4">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Goal Interpretation
-              </span>
-              <p className="text-sm leading-relaxed text-foreground">
-                {data.contract?.interpretation || data.goal}
-              </p>
-            </div>
-
-            <div className="space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-4">
-              <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-                Verifiable Fitness Metric
-              </span>
-              <p className="text-xs text-muted-foreground">
-                {data.contract?.fitness?.description || "Fitness evaluated across multi-seed rollouts."}
-              </p>
-              <code className="block rounded bg-background/80 p-2 font-mono text-xs text-primary">
-                {data.contract?.fitness?.per_step_expression} ({data.contract?.fitness?.aggregate})
-              </code>
-            </div>
-          </div>
-        </div>
-      ) : step === 3 ? (
-        /* Step 3: Multi-Seed Statistical Validation */
-        <div className="rounded-xl border border-emerald-500/30 bg-card p-6 space-y-6">
-          <div className="flex items-center justify-between">
-            <h3 className="font-heading text-lg font-bold text-foreground flex items-center gap-2">
-              <Award className="size-5 text-emerald-400" /> Multi-Seed Statistical Validation
-            </h3>
-            <Badge className="bg-emerald-500/20 text-emerald-300 font-mono text-xs">
-              {data.validation?.comparison?.paired_training_seeds || 5} Seeds Tested
-            </Badge>
-          </div>
-
-          <div className="rounded-lg bg-muted/60 p-4 border border-border">
-            <p className="text-sm font-semibold text-foreground leading-relaxed">
-              {data.headline}
-            </p>
-          </div>
-
-          {data.best_candidate && (
-            <div className="space-y-3">
-              <h4 className="font-heading text-sm font-semibold text-foreground">
-                Discovered Reward Terms ({data.best_candidate.label})
-              </h4>
-              <div className="overflow-x-auto rounded-lg border border-border">
-                <table className="w-full text-left text-xs font-mono">
-                  <thead className="bg-muted text-muted-foreground uppercase text-[0.68rem]">
-                    <tr>
-                      <th className="p-3">Term</th>
-                      <th className="p-3">Expression</th>
-                      <th className="p-3 text-right">Weight</th>
-                      <th className="p-3">Intent</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {data.best_candidate.terms.map((t, idx) => (
-                      <tr key={idx}>
-                        <td className="p-3 font-semibold">{t.name}</td>
-                        <td className="p-3 text-primary">{t.expression}</td>
-                        <td className="p-3 text-right font-bold">{t.weight}</td>
-                        <td className="p-3 text-muted-foreground font-sans">{t.intent}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-      ) : (
-        /* Step 1 or 2: Candidates and Reflection */
-        <div className="grid gap-6 md:grid-cols-2">
-          {/* Generation Candidates */}
-          <div className="space-y-4">
-            <h3 className="font-heading text-sm font-semibold text-foreground">
-              Candidate Pool (Generation {step - 1})
-            </h3>
-            <div className="space-y-3">
-              {visibleCandidates.map((c) => (
-                <div
-                  key={c.id}
-                  className={`rounded-xl border p-4 space-y-2 text-xs transition-all ${
-                    c.flags && c.flags.length > 0
-                      ? "border-destructive/60 bg-destructive/10"
-                      : "border-border bg-card"
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-foreground">{c.label}</span>
-                    {c.flags && c.flags.length > 0 ? (
-                      <Badge variant="destructive" className="font-mono text-[0.65rem]">
-                        Hacking Flag
-                      </Badge>
-                    ) : (
-                      <span className="font-mono font-bold text-primary text-sm">
-                        Score: {c.score ?? "—"}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-muted-foreground italic">{c.strategy}</p>
-                  {c.flags && c.flags.length > 0 && (
-                    <p className="text-destructive font-mono text-[0.7rem]">
-                      {c.flags[0].evidence}
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Reflection Feed */}
-          <div className="space-y-4">
-            <h3 className="font-heading text-sm font-semibold text-foreground flex items-center gap-2">
-              <Bot className="size-4 text-primary" /> Automated Reflection
-            </h3>
-            {data.reflections && data.reflections[String(step - 1)] ? (
-              <div className="rounded-xl border border-border bg-card p-5 space-y-3 text-xs">
-                <span className="font-mono text-xs text-primary font-bold">
-                  Generation {step - 1} Summary
-                </span>
-                <p className="text-muted-foreground leading-relaxed whitespace-pre-line">
-                  {data.reflections[String(step - 1)].analysis}
+          {current.kind === "winner" && (
+            <div className="space-y-5 rounded-2xl border border-emerald-500/30 bg-card p-5 sm:p-7">
+              <h3 className="flex items-center gap-2 font-heading text-xl font-bold">
+                <Trophy className="size-5 text-emerald-500" aria-hidden /> Winner
+                {data.best_candidate && <span className="font-normal text-muted-foreground">· {data.best_candidate.label}</span>}
+              </h3>
+              {data.headline && (
+                <p className="rounded-xl border border-border bg-muted/60 p-4 text-sm font-semibold leading-relaxed text-foreground">
+                  {data.headline}
                 </p>
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
-                Reflection will trigger upon generation evaluation completion.
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+              )}
+              {result && (
+                <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                  {result.seeds != null && <span>{seedsLabel(result.seeds)}</span>}
+                  <EvidenceBadge claimReady={result.claimReady} />
+                </p>
+              )}
+              {terms.length > 0 && (
+                <div className="space-y-3">
+                  <h4 className="font-heading text-base font-semibold text-foreground">
+                    Reward terms ({data.best_candidate?.label})
+                  </h4>
+                  <ul className="space-y-2 text-sm">
+                    {terms.map((t, i) => (
+                      <li key={i} className="text-muted-foreground">
+                        <span className="font-semibold text-foreground">{t.name.replace(/_/g, " ")}</span>
+                        {t.intent ? ` — ${t.intent}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                  <details className="text-sm">
+                    <summary className="inline-flex min-h-9 cursor-pointer items-center font-medium text-primary underline-offset-4 hover:underline">
+                      Show the maths
+                    </summary>
+                    <div className="mt-2 overflow-x-auto rounded-lg border border-border">
+                      <table className="w-full text-left font-mono text-xs">
+                        <thead className="bg-muted text-muted-foreground">
+                          <tr>
+                            <th className="p-3">Term</th>
+                            <th className="p-3">Expression</th>
+                            <th className="p-3 text-right">Weight</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {terms.map((t, idx) => (
+                            <tr key={idx}>
+                              <td className="p-3 font-semibold">{t.name}</td>
+                              <td className="p-3 text-primary">{t.expression}</td>
+                              <td className="p-3 text-right font-bold">{t.weight}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </details>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
 
-      {/* Showcase Provenance Footer (5.4) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4 text-xs text-muted-foreground font-mono">
-        <div>
-          Reward design: <strong className="text-foreground">{data.llm_provider === "mcp-agent" ? "MCP agent" : (data.llm_provider || "Automated")}</strong> ({data.llm_model || "claude-code"})
-        </div>
-        <div>
-          LLM Cost: <strong className="text-foreground">{data.llm_provider === "mcp-agent" || data.cost_usd == null ? "— (your own plan)" : `$${Number(data.cost_usd).toFixed(3)}`}</strong>
-        </div>
-      </div>
+        <p className="border-t border-border/60 pt-5 text-sm text-muted-foreground">
+          Reward designed by {llm} · trained with {data.algorithm_id || "PPO"}
+          {result?.seeds != null ? ` · ${seedsLabel(result.seeds)}` : ""}
+        </p>
+      </main>
+      <SiteFooter />
     </div>
   );
 }

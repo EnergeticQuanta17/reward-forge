@@ -46,7 +46,7 @@ export function RunSetup({ environment, algorithm, episodes, target, phase, conn
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">New training run</p>
+            <p className="text-sm text-muted-foreground">New training run</p>
             <CardTitle className="mt-1 text-lg">Set up your experiment</CardTitle>
           </div>
           <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground" aria-live="polite">

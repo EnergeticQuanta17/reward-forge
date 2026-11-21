@@ -1,20 +1,7 @@
 import { useState, useMemo, useRef } from "react";
+import { estimateForgeSeconds, formatEstimate } from "./forge-estimate";
 import { useNavigate } from "react-router-dom";
-import {
-  Sparkles,
-  Play,
-  ArrowLeft,
-  AlertTriangle,
-  Info,
-  CheckCircle2,
-  Trash2,
-  Plus,
-  Scale,
-  Target,
-  Edit2,
-  HelpCircle,
-} from "lucide-react";
-import { PageHeader, StatusBadge } from "@/components/studio";
+import { Sparkles, Play, ArrowLeft, AlertTriangle, CheckCircle2, Trash2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,6 +17,9 @@ import {
 import envRefData from "@/config/environment-reference.json";
 import { toast } from "@/hooks/use-toast";
 import { useForgeCapabilities, ForgeApiError } from "./forge-data";
+import { InterpretationList } from "./contract/InterpretationList";
+import { FitnessCard } from "./contract/FitnessCard";
+import { RunSummary, RunStat } from "./contract/RunSummary";
 
 const TERM_NAME_RE = /^[a-z][a-z0-9_]{1,31}$/;
 
@@ -60,7 +50,6 @@ export default function ForgeContract({
   const [errorsByCandidate, setErrorsByCandidate] = useState<Record<number, string[]>>({});
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [newTermError, setNewTermError] = useState<string | null>(null);
-  const [editingFitness, setEditingFitness] = useState(false);
   const [customTermCandIdx, setCustomTermCandIdx] = useState<number | null>(null);
   const [newTermName, setNewTermName] = useState("");
   const [newTermExpr, setNewTermExpr] = useState("");
@@ -84,31 +73,52 @@ export default function ForgeContract({
   }, [forge.goal, fitness?.per_step_expression]);
 
   const preStartEstimate = useMemo(() => {
-    const isMujoco = forge.environment_id.includes("Hopper") || forge.environment_id.includes("HalfCheetah");
     const presetCfg = capabilities?.presets?.[forge.preset];
     const gens = forge.total_generations || presetCfg?.generations || 2;
     const valSeeds = presetCfg?.validation_seeds ?? (forge.preset === "quick" ? 3 : 5);
     // Search runs + validation runs for both arms (winner and default-reward baseline).
     const totalRuns = candidates.length * gens + 2 * valSeeds;
 
-    let timeEst: string;
-    if (forge.preset === "standard") timeEst = isMujoco ? "≈ 15–20 min" : "≈ 5–7 min";
-    else if (forge.preset === "thorough") timeEst = isMujoco ? "≈ 35–50 min" : "≈ 12–15 min";
-    else timeEst = isMujoco ? "≈ 6–8 min" : "≈ 2–3 min";
+    const workers = capabilities?.workers ?? null;
+    const searchSteps = capabilities?.search_timesteps?.[forge.environment_id];
+    const timeEst =
+      presetCfg && searchSteps
+        ? formatEstimate(estimateForgeSeconds(presetCfg, searchSteps, workers || 1, candidates.length, capabilities?.validation_timesteps?.[forge.environment_id]))
+        : "—";
 
     const isFake = forge.engine === "fake" || forge.llm_provider === "fake";
     const isAgent = forge.engine === "agent" || forge.llm_provider === "mcp-agent";
     const llmCost = isFake
       ? "$0.00 (offline)"
       : isAgent
-      ? "LLM cost: — (your own agent plan)"
+      ? "your agent plan"
       : forge.preset === "thorough"
-      ? "≈ $0.85 approx. LLM"
+      ? "≈$0.85"
       : forge.preset === "standard"
-      ? "≈ $0.35 approx. LLM"
-      : "≈ $0.15 approx. LLM";
+      ? "≈$0.35"
+      : "≈$0.15";
 
-    return `${totalRuns} training runs · ${timeEst} on 3 workers · ${llmCost}`;
+    const stats: RunStat[] = [
+      {
+        label: "Runs",
+        value: String(totalRuns),
+        title: `${candidates.length} candidates × ${gens} generations + ${valSeeds} validation seeds for the winner and the default-reward baseline`,
+      },
+      {
+        label: "Time",
+        value: timeEst,
+        title: searchSteps
+          ? `Estimate from ${searchSteps.toLocaleString()} search steps per candidate (${(capabilities?.validation_timesteps?.[forge.environment_id] ?? 2 * searchSteps).toLocaleString()} per validation run) on ${workers || 1} worker(s)`
+          : "Estimate unavailable",
+      },
+      { label: "Workers", value: workers == null ? "?" : String(workers), title: workers === 0 ? "No RQ workers are running: jobs will wait in the queue" : "RQ workers currently registered" },
+      {
+        label: "LLM cost",
+        value: llmCost,
+        title: isAgent ? "Reasoning runs on your own connected agent, billed to its plan" : "Approximate estimate",
+      },
+    ];
+    return stats;
   }, [forge.preset, forge.environment_id, forge.total_generations, forge.engine, forge.llm_provider, candidates.length, capabilities]);
 
   if (!contract) return null;
@@ -240,44 +250,48 @@ export default function ForgeContract({
   };
 
   return (
-    <div className="studio-page space-y-8">
-      <PageHeader
-        eyebrow="Review Goal Contract & Reward Candidates"
-        title="Contract Approval"
-        description={`${candidates.length} reward strategies for "${forge.goal}". Review and refine before training.`}
-        actions={
-          <div className="flex flex-col sm:flex-row items-end sm:items-center gap-3">
-            <span className="font-mono text-[0.7rem] text-muted-foreground hidden md:inline-block">
-              {preStartEstimate}
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => navigate("/forge")}
-                disabled={isSubmitting}
-              >
-                <ArrowLeft className="size-4" /> Re-draft
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleSaveAndStart}
-                disabled={isSubmitting || candidates.length === 0}
-              >
-                {isSubmitting ? (
-                  <>
-                    <Sparkles className="size-4 animate-spin" /> {patchMutation.isPending ? "Validating…" : "Starting Forge…"}
-                  </>
-                ) : (
-                  <>
-                    <Play className="size-4 fill-current" /> Start Forge Run
-                  </>
-                )}
-              </Button>
-            </div>
+    <div className="studio-page space-y-6">
+      <header className="space-y-4 border-b border-border/70 pb-5">
+        <div className="min-w-0 space-y-1.5">
+          <p className="studio-kicker">Review · {forge.environment_id}</p>
+          <h1 className="font-heading text-2xl font-semibold tracking-[-0.03em] text-foreground sm:text-3xl break-words">
+            {forge.goal}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {candidates.length} reward {candidates.length === 1 ? "strategy" : "strategies"} ready to train.
+          </p>
+        </div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RunSummary stats={preStartEstimate} />
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigate("/forge")}
+              disabled={isSubmitting}
+              className="flex-1 sm:flex-none"
+            >
+              <ArrowLeft className="size-4" /> Re-draft
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleSaveAndStart}
+              disabled={isSubmitting || candidates.length === 0}
+              className="flex-1 sm:flex-none"
+            >
+              {isSubmitting ? (
+                <>
+                  <Sparkles className="size-4 animate-spin" /> {patchMutation.isPending ? "Validating…" : "Starting Forge…"}
+                </>
+              ) : (
+                <>
+                  <Play className="size-4 fill-current" /> Start
+                </>
+              )}
+            </Button>
           </div>
-        }
-      />
+        </div>
+      </header>
 
       {generalError && (
         <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive flex items-start gap-2">
@@ -286,18 +300,27 @@ export default function ForgeContract({
         </div>
       )}
 
+      <FitnessCard
+        fitness={fitness}
+        randomBaseline={forge.settings?.random_baseline_fitness}
+        warning={fitnessWarning}
+      />
+
       <div className="grid gap-6 lg:grid-cols-3">
-        {/* Left Column: Interpretation, Ambiguities & Fitness Spec */}
-        <div className="space-y-6">
+        {/* Left Column: Interpretation & Ambiguities */}
+        <div className="min-w-0 space-y-6">
           {/* Interpretation Card */}
           <section className="rounded-xl border border-border bg-card p-5 space-y-3">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="size-4 text-emerald-400" />
-              <h3 className="font-heading text-sm font-semibold">Goal Interpretation</h3>
+              <h3 className="font-heading text-sm font-semibold">How I read your goal</h3>
             </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {contract.interpretation}
-            </p>
+            <InterpretationList text={contract.interpretation} />
+            {contract.training_timesteps ? (
+              <p className="text-xs text-muted-foreground">
+                Training budget: {Math.round(contract.training_timesteps / 1000)}k steps per candidate
+              </p>
+            ) : null}
           </section>
 
           {/* Ambiguities Card */}
@@ -306,7 +329,7 @@ export default function ForgeContract({
               <div className="flex items-center gap-2 text-amber-400">
                 <AlertTriangle className="size-4" />
                 <h3 className="font-heading text-sm font-semibold text-foreground">
-                  Identified Ambiguities
+                  Unclear parts
                 </h3>
               </div>
               <ul className="space-y-2 text-xs text-muted-foreground">
@@ -319,64 +342,14 @@ export default function ForgeContract({
               </ul>
             </section>
           )}
-
-          {/* Fitness Metric Specification */}
-          <section className="rounded-xl border border-primary/30 bg-primary/5 p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-primary">
-                <Target className="size-4" />
-                <h3 className="font-heading text-sm font-semibold text-foreground">
-                  Evaluation Metric (Fitness)
-                </h3>
-              </div>
-              <Badge variant="outline" className="font-mono text-[0.65rem] uppercase">
-                Fixed Target
-              </Badge>
-            </div>
-
-            <p className="text-xs text-muted-foreground">
-              {fitness?.description || "Primary fitness metric evaluated deterministically across multi-seed rollouts."}
-            </p>
-
-            {fitnessWarning && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100 flex items-start gap-2">
-                <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
-                <span className="leading-relaxed">{fitnessWarning}</span>
-              </div>
-            )}
-
-            <div className="rounded-lg bg-card/90 border border-border/80 p-3 space-y-2">
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>Per-step Formula</span>
-                <span className="font-mono text-[0.65rem] uppercase text-primary">
-                  {fitness?.aggregate} ({fitness?.direction})
-                </span>
-              </div>
-              <code className="block rounded bg-muted/60 p-2 font-mono text-xs text-foreground overflow-x-auto">
-                {fitness?.per_step_expression}
-              </code>
-            </div>
-
-            <div className="flex items-center justify-between text-xs pt-1 border-t border-border/40 text-muted-foreground font-mono">
-              <span title="Mean fitness of a uniform-random policy over 5 dry-run episodes">Random Policy Baseline</span>
-              <span className="font-semibold text-foreground">
-                {typeof forge.settings?.random_baseline_fitness === "number"
-                  ? forge.settings.random_baseline_fitness.toFixed(2)
-                  : "—"}
-              </span>
-            </div>
-          </section>
         </div>
 
         {/* Right Column: Candidate Reward Functions */}
-        <div className="lg:col-span-2 space-y-5">
+        <div className="min-w-0 lg:col-span-2 space-y-5">
           <div className="flex items-center justify-between">
             <h3 className="font-heading text-base font-semibold">
-              Candidate Reward Functions ({candidates.length})
+              Rewards ({candidates.length})
             </h3>
-            <span className="text-xs text-muted-foreground">
-              Trained concurrently on worker nodes
-            </span>
           </div>
 
           <div className="space-y-4">
@@ -417,9 +390,9 @@ export default function ForgeContract({
 
                 {/* Terms Table */}
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                  <table className="w-full min-w-[560px] text-left text-xs">
                     <thead>
-                      <tr className="border-b border-border/60 text-muted-foreground text-[0.68rem] uppercase font-mono">
+                      <tr className="border-b border-border/60 text-muted-foreground text-[0.6875rem] uppercase font-mono">
                         <th className="pb-2 font-medium">Term</th>
                         <th className="pb-2 font-medium w-24">Weight</th>
                         <th className="pb-2 font-medium">Formula</th>

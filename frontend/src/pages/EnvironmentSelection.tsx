@@ -85,6 +85,7 @@ const EnvironmentSelection = () => {
   const environments = Object.entries(configData.environments).map(([id, config]) => ({
     id,
     ...config,
+    multiAgent: (config as { multiAgent?: EnvironmentConfig["multiAgent"] }).multiAgent,
     rewardRange: config.rewardRange,
     successCriteria: config.successCriteria,
     recommendedAlgorithms: Object.entries(config.compatibleAlgorithms)

@@ -85,7 +85,7 @@ function DraftingView({ forge }: { forge: NonNullable<ReturnType<typeof useForge
           <RefreshCw className="size-5 animate-spin text-primary shrink-0" />
           <span>
             {forge.engine === "fake"
-              ? "Loading the offline demo contract…"
+              ? "Loading the test fixture contract…"
               : "Claude is drafting a fitness metric and candidate reward functions…"}{" "}
             This page updates automatically.
           </span>

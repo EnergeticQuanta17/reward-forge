@@ -26,26 +26,37 @@ test.describe("Showcase Replay Offline Flow", () => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: /Describe a behavior/i })).toBeVisible();
 
-    // Verify embedded compact showcase player is rendered
+    // Verify the hero before/after card is rendered from the bundle
     await expect(page.getByText(/Recorded run · Hopper-v4/i)).toBeVisible();
     await expect(page.getByText(/Jump as high as possible/i).first()).toBeVisible();
 
     // 2. Visit Full Showcase Page
     await page.goto("/showcase/hopper-high-jump");
-    await expect(page.getByText(/Recorded Showcase: Jump as high as possible/i)).toBeVisible();
+    await expect(page.getByText(/Jump as high as possible/i).first()).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Jump as high as possible/i);
     await expect(page.getByText(/Hopper-v4/i).first()).toBeVisible();
 
-    // Verify playback scrubber controls
-    await expect(page.getByRole("button", { name: /Pause|Play/i }).first()).toBeVisible();
-    await expect(page.getByText(/Phase:/i)).toBeVisible();
+    // Verify step controls
+    await expect(page.getByRole("button", { name: "Play walkthrough" })).toBeVisible();
+    await expect(page.getByText(/Step 1 of/i)).toBeVisible();
 
-    // 3. Jump to final report phase
-    const slider = page.getByRole("slider").first();
-    await slider.focus();
-    await slider.press("End");
-    await expect(page.getByText(/Multi-Seed Statistical Validation/i)).toBeVisible();
-    await expect(page.getByText(/Forge reward beat the default reward on max height/i)).toBeVisible();
-    await expect(page.getByText(/Discovered Reward Terms/i)).toBeVisible();
+    // 3. Jump to the winner step
+    await page.getByRole("button", { name: /Winner/ }).click();
+    await expect(page.getByRole("heading", { name: /^Winner/ })).toBeVisible();
+    await expect(page.getByText(/Forge reward beat the default reward on max height/i).first()).toBeVisible();
+    await expect(page.getByText(/Reward terms/i)).toBeVisible();
+    await expect(page.getByText("Show the maths")).toBeVisible();
+    // No baseline/winner recording in the fixture bundle: honest empty state
+    await expect(page.getByText("No recording").first()).toBeVisible();
+
+    // 4. Rewards tried renders real candidates and markdown (no raw **)
+    await page.getByRole("button", { name: /Rewards tried/ }).first().click();
+    await expect(page.getByRole("heading", { name: /Rewards tried/ })).toBeVisible();
+    await expect(page.getByText("velocity_reward", { exact: true })).toBeVisible();
+    await expect(page.getByText("torque_burst").first()).toBeVisible();
+    await expect(page.getByText(/force_cheating/)).toBeVisible();
+    await expect(page.locator("strong", { hasText: "hacking" })).toBeVisible();
+    await expect(page.getByText("**")).toHaveCount(0);
 
     // Verify no unhandled page crash errors occurred
     expect(browserErrors).toEqual([]);

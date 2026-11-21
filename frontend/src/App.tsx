@@ -24,6 +24,8 @@ import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 import NotFound from "./pages/NotFound";
+import About from "./pages/About";
+import { IS_PUBLIC_MODE, IS_SHOWCASE_ONLY, REPO_URL } from "@/config/public-mode";
 import { StudioShell } from "./components/studio/StudioShell";
 import { RouteErrorBoundary } from "./components/studio/ErrorBoundary";
 
@@ -46,22 +48,36 @@ function ShowcaseOnlyNotice() {
         <Button asChild>
           <Link to="/">View Showcase Demo</Link>
         </Button>
-        <Button asChild variant="outline">
-          <a href="https://github.com" target="_blank" rel="noreferrer">
-            Clone on GitHub
-          </a>
-        </Button>
+        {REPO_URL && (
+          <Button asChild variant="outline">
+            <a href={REPO_URL} target="_blank" rel="noreferrer">
+              Clone on GitHub
+            </a>
+          </Button>
+        )}
       </div>
     </div>
   );
 }
 
-const isShowcaseOnly =
-  import.meta.env.VITE_SHOWCASE_ONLY === "1" ||
-  import.meta.env.VITE_SHOWCASE_ONLY === "true";
+/** Operator-only routes: in public mode they redirect to /forge. */
+const OPERATOR_ROUTES = [
+  "/lab",
+  "/dashboard",
+  "/experiments",
+  "/experiments/*",
+  "/environments",
+  "/algorithms",
+  "/reward-policy",
+  "/explainable-rl",
+  "/past-experiments",
+  "/past-experiments/*",
+  "/overview",
+  "/experiment-queue",
+];
 
 const App = () => {
-  if (isShowcaseOnly) {
+  if (IS_SHOWCASE_ONLY) {
     return (
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
@@ -72,6 +88,7 @@ const App = () => {
               <Route path="/" element={<Landing />} />
               <Route path="/showcase" element={<ShowcasePlayer />} />
               <Route path="/showcase/:slug" element={<ShowcasePlayer />} />
+              <Route path="/about" element={<About standalone />} />
               <Route path="*" element={<ShowcaseOnlyNotice />} />
             </Routes>
           </BrowserRouter>
@@ -98,6 +115,12 @@ const App = () => {
                     <Route path="/forge" element={<ForgeHome />} />
                     <Route path="/forge/:id" element={<ForgeDetail />} />
 
+                    {IS_PUBLIC_MODE ? (
+                      OPERATOR_ROUTES.map((path) => (
+                        <Route key={path} path={path} element={<Navigate to="/forge" replace />} />
+                      ))
+                    ) : (
+                      <>
                     {/* Unified Experiments & Backwards-Compatible Redirects */}
                     <Route path="/experiments" element={<ExperimentsPage />} />
                     <Route path="/experiments/:nodeId" element={<ExperimentDetail />} />
@@ -106,12 +129,16 @@ const App = () => {
                     <Route path="/experiment-queue" element={<Navigate to="/experiments?tab=runs" replace />} />
                     <Route path="/past-experiments" element={<Navigate to="/experiments?tab=compare" replace />} />
                     <Route path="/past-experiments/:sessionId" element={<PastExperiments />} />
+                      </>
+                    )}
 
                     {/* Policy Library */}
                     <Route path="/policies" element={<PolicyLibrary />} />
                     <Route path="/policies/:policyId" element={<PolicyDetail />} />
                     <Route path="/policy-library" element={<Navigate to="/policies" replace />} />
 
+                    {!IS_PUBLIC_MODE && (
+                      <>
                     {/* Lab Hub & Manual Operations */}
                     <Route path="/lab" element={<Lab />} />
                     <Route path="/dashboard" element={<Dashboard />} />
@@ -119,6 +146,10 @@ const App = () => {
                     <Route path="/algorithms" element={<AlgorithmSelection />} />
                     <Route path="/reward-policy" element={<RewardPolicyEditor />} />
                     <Route path="/explainable-rl" element={<ExplainableRL />} />
+                      </>
+                    )}
+
+                    <Route path="/about" element={<About />} />
 
                     {/* Fallback 404 */}
                     <Route path="*" element={<NotFound />} />

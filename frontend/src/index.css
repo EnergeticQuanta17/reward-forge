@@ -19,16 +19,16 @@
     --secondary: 220 18% 94%;
     --secondary-foreground: 224 20% 18%;
     --muted: 220 18% 94%;
-    --muted-foreground: 220 9% 43%;
+    --muted-foreground: 220 9% 40%;
     --accent: 258 54% 95%;
     --accent-foreground: 258 62% 34%;
-    --destructive: 0 72% 52%;
+    --destructive: 0 72% 48%;
     --destructive-foreground: 0 0% 100%;
-    --success: 151 60% 38%;
+    --success: 151 64% 30%;
     --success-glow: 151 56% 50%;
-    --warning: 35 92% 48%;
-    --error: 0 72% 52%;
-    --info: 205 82% 48%;
+    --warning: 32 92% 32%;
+    --error: 0 72% 48%;
+    --info: 205 85% 40%;
     --border: 220 16% 88%;
     --input: 220 16% 86%;
     --ring: 258 72% 57%;
@@ -66,21 +66,21 @@
     --card-foreground: 220 22% 94%;
     --popover: 224 23% 12%;
     --popover-foreground: 220 22% 94%;
-    --primary: 258 78% 69%;
+    --primary: 258 80% 74%;
     --primary-glow: 258 82% 75%;
     --primary-foreground: 224 28% 10%;
     --secondary: 224 19% 16%;
     --secondary-foreground: 220 20% 92%;
     --muted: 224 19% 16%;
-    --muted-foreground: 220 11% 64%;
+    --muted-foreground: 220 11% 68%;
     --accent: 258 32% 19%;
     --accent-foreground: 258 76% 82%;
-    --destructive: 0 68% 58%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive: 0 70% 64%;
+    --destructive-foreground: 224 28% 10%;
     --success: 151 57% 49%;
     --success-glow: 151 58% 58%;
     --warning: 38 91% 57%;
-    --error: 0 68% 58%;
+    --error: 0 70% 64%;
     --info: 205 85% 61%;
     --border: 224 17% 20%;
     --input: 224 17% 22%;
@@ -148,7 +148,7 @@
   }
 
   .studio-kicker {
-    @apply font-mono text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-primary;
+    @apply font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-primary;
   }
 
   .metric-value {

@@ -1,8 +1,8 @@
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRight, CircleAlert, FlaskConical, GitBranch, Network, Plus, RefreshCw, Search } from "lucide-react";
-import { PageHeader } from "@/components/studio";
+import { ChevronLeft, ChevronRight, CircleAlert, FlaskConical, GitBranch, Network, Plus, RefreshCw, Search } from "lucide-react";
+import { IS_PUBLIC_MODE } from "@/config/public-mode";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -19,6 +19,8 @@ import ProjectsPage from "./ProjectsPage";
 import "./research-catalog.css";
 
 type LoadState = "loading" | "ready" | "offline";
+
+const PAGE_SIZE = 25;
 
 function statusLabel(node: LineageNode): string {
   if (node.status === "completed" && node.evaluation?.gate_decision === "passed") return "Evidence passed";
@@ -63,16 +65,18 @@ export default function ExperimentsPage() {
   const [selectedProject, setSelectedProject] = useState(projectFilter ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [page, setPage] = useState(1);
+  const [showLegacy, setShowLegacy] = useState(false);
 
   const tabHeader = (
     <div className="border-b border-border/60 pb-3 mb-6">
       <Tabs value={activeTab} onValueChange={handleTabChange}>
-        <TabsList className="grid w-full grid-cols-5 max-w-2xl bg-muted/80">
-          <TabsTrigger value="experiments">Experiments</TabsTrigger>
-          <TabsTrigger value="lineage">Lineage</TabsTrigger>
-          <TabsTrigger value="runs">Runs</TabsTrigger>
-          <TabsTrigger value="compare">Compare</TabsTrigger>
-          <TabsTrigger value="projects">Projects</TabsTrigger>
+        <TabsList className="flex w-full max-w-2xl justify-start gap-0.5 overflow-x-auto bg-muted/80 sm:grid sm:grid-cols-5">
+          <TabsTrigger className="shrink-0 px-2 text-[0.8125rem] sm:px-3 sm:text-sm" value="experiments">Experiments</TabsTrigger>
+          <TabsTrigger className="shrink-0 px-2 text-[0.8125rem] sm:px-3 sm:text-sm" value="lineage">Lineage</TabsTrigger>
+          <TabsTrigger className="shrink-0 px-2 text-[0.8125rem] sm:px-3 sm:text-sm" value="runs">Runs</TabsTrigger>
+          <TabsTrigger className="shrink-0 px-2 text-[0.8125rem] sm:px-3 sm:text-sm" value="compare">Compare</TabsTrigger>
+          <TabsTrigger className="shrink-0 px-2 text-[0.8125rem] sm:px-3 sm:text-sm" value="projects">Projects</TabsTrigger>
         </TabsList>
       </Tabs>
     </div>
@@ -97,7 +101,8 @@ export default function ExperimentsPage() {
   useEffect(() => {
     const controller = load();
     return () => controller.abort();
-  }, [load]);
+    // Reload when the project filter changes: projects created on the embedded Projects tab must be visible here.
+  }, [load, projectFilter]);
 
   useEffect(() => {
     if (!policyId) { setSourcePolicy(null); setPolicyState("none"); return; }
@@ -128,6 +133,15 @@ export default function ExperimentsPage() {
       (!term || `${node.name} ${node.hypothesis} ${node.environment_id} ${node.algorithm_id}`.toLowerCase().includes(term))
     );
   }, [scopedNodes, query, statusFilter]);
+
+  const legacyNodes = useMemo(() => filtered.filter((node) => node.legacy), [filtered]);
+  const currentNodes = useMemo(() => filtered.filter((node) => !node.legacy), [filtered]);
+  const listed = useMemo(() => (showLegacy && !IS_PUBLIC_MODE ? [...currentNodes, ...legacyNodes] : currentNodes), [currentNodes, legacyNodes, showLegacy]);
+  const pageCount = Math.max(1, Math.ceil(listed.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const pageStart = (safePage - 1) * PAGE_SIZE;
+  const pageNodes = listed.slice(pageStart, pageStart + PAGE_SIZE);
+  useEffect(() => { setPage(1); }, [query, statusFilter, projectFilter, showLegacy]);
 
   const openCreate = () => {
     if (policyId && policyState !== "ready") return;
@@ -233,9 +247,15 @@ export default function ExperimentsPage() {
   }
 
   return (
-    <main className="studio-page research-catalog">
+    <div className="studio-page research-catalog">
       {tabHeader}
-      <PageHeader eyebrow="Research inventory" title="Experiments" description="Browse saved experiments, inspect their evidence, and start a new hypothesis as a durable draft." actions={<Button onClick={openCreate} disabled={loadState !== "ready" || Boolean(policyId && policyState !== "ready")}><Plus />New experiment</Button>} />
+      <div className="flex flex-col gap-4 border-b border-border/70 pb-5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">Experiments</h1>
+          <p className="text-sm leading-6 text-muted-foreground sm:text-base">Every saved experiment, the hypothesis it set out to test, and how it turned out.</p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2"><Button onClick={openCreate} disabled={loadState !== "ready" || Boolean(policyId && policyState !== "ready")}><Plus />New experiment</Button></div>
+      </div>
 
       {policyId ? <div className="catalog-context"><GitBranch /><div><strong>{sourcePolicy ? `Follow up on ${sourcePolicy.name}` : policyState === "unavailable" ? "Source policy unavailable" : `Loading source policy ${policyId}`}</strong><p>{policyState === "unavailable" ? "Open the policy library to select an available source before creating a linked draft." : "Create a new draft with the source policy recorded. Review the configuration before running it."}</p></div>{policyState === "unavailable" ? <Button asChild variant="outline"><Link to="/policies">Open Policy Library</Link></Button> : <Button variant="outline" onClick={openCreate} disabled={loadState !== "ready" || policyState !== "ready"}>Create follow-up</Button>}</div> : null}
       {runPlanHash ? <div className="catalog-context"><CircleAlert /><div><strong>{runPlan ? "Compiled plan ready for review" : `Plan ${runPlanHash} is unavailable in this browser`}</strong><p>{runPlan ? "The saved configuration will inherit this plan's environment, algorithm, evaluation protocol, and training settings. State a hypothesis before saving." : "Recompile the description in Policy Library to restore its full configuration."}</p></div>{runPlan ? <Button variant="outline" onClick={openCreate} disabled={loadState !== "ready"}>Create from plan</Button> : <Button asChild variant="outline"><Link to="/policies">Open Policy Library</Link></Button>}</div> : null}
@@ -243,10 +263,17 @@ export default function ExperimentsPage() {
       {loadState === "offline" ? <div className="catalog-state catalog-state--error" role="status"><CircleAlert /><div><strong>Experiments are unavailable</strong><p>The browser cannot reach the lineage service. No local copy is being shown as saved work.</p></div><Button variant="outline" onClick={load}>Retry</Button></div> : null}
 
       {loadState === "ready" ? <>
-        <section className="catalog-summary" aria-label="Experiment summary"><div><span>{projectFilter ? "Project experiments" : "Total experiments"}</span><strong>{scopedNodes.length}</strong></div><div><span>Roots</span><strong>{scopedNodes.filter((node) => !node.parent_id).length}</strong></div><div><span>Drafts</span><strong>{scopedNodes.filter((node) => node.status === "draft").length}</strong></div><div><span>Evaluated</span><strong>{scopedNodes.filter((node) => node.evaluation).length}</strong></div></section>
-        <div className="catalog-toolbar"><label><Search /><Input aria-label="Search experiments" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search names, hypotheses, environments…" /></label><select aria-label="Filter experiments by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="draft">Draft</option><option value="running">Running</option><option value="completed">Completed</option><option value="failed">Failed</option><option value="stopped">Stopped</option></select><Button asChild variant="outline"><Link to="/experiments/lineage"><Network />View tree</Link></Button></div>
+        <section className="catalog-summary" aria-label="Experiment summary">
+          <div><span>{projectFilter ? "Project experiments" : "Total experiments"}</span><strong>{scopedNodes.length}</strong><small>Everything saved, including imported sessions.</small></div>
+          <div><span>Starting points</span><strong>{scopedNodes.filter((node) => !node.parent_id).length}</strong><small>Experiments that open a new line of work rather than branching from another.</small></div>
+          <div><span>Not yet run</span><strong>{scopedNodes.filter((node) => node.status === "draft").length}</strong><small>Saved plans that have not started training.</small></div>
+          <div><span>With results</span><strong>{scopedNodes.filter((node) => node.evaluation).length}</strong><small>Experiments that have a recorded evaluation.</small></div>
+        </section>
+        <div className="catalog-toolbar"><label><Search aria-hidden="true" /><Input aria-label="Search experiments" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search names, hypotheses, environments…" /></label><select aria-label="Filter experiments by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="draft">Draft</option><option value="running">Running</option><option value="completed">Completed</option><option value="failed">Failed</option><option value="stopped">Stopped</option></select><Button asChild variant="outline"><Link to="/experiments?tab=lineage"><Network />View tree</Link></Button></div>
         {projectFilter ? <p className="catalog-filter">Showing {selectedProjectRecord?.name ?? "selected project"} <Link to="/experiments">Clear filter</Link></p> : null}
-        {filtered.length ? <section className="catalog-list" aria-label="Saved experiments">{filtered.map((node) => <article className="catalog-row catalog-row--experiment" key={node.id}><span className="catalog-row__icon"><FlaskConical /></span><div><span className="catalog-eyebrow">{node.relation === "ablation" ? "Ablation variant" : node.relation === "fork" ? "Branch" : "Root experiment"}</span><strong>{node.name}</strong><p>{node.hypothesis}</p><span>{node.environment_id} · {node.algorithm_id} · {projectByRoot.get(node.root_id)?.name ?? "Unassigned"}</span></div><div className="catalog-row__outcome"><span className={`catalog-status catalog-status--${node.status}`}>{statusLabel(node)}</span><strong>{node.evaluation?.estimate != null ? node.evaluation.estimate.toFixed(1) : "—"}</strong><small>{node.evaluation?.primary_metric.replaceAll("_", " ") ?? "No evaluation yet"}</small></div><Link to={`/experiments/${node.id}`}>Open <ArrowRight /></Link></article>)}</section> : <div className="catalog-empty"><FlaskConical /><h2>{projectFilter && !scopedNodes.length ? selectedProjectRecord ? `No experiments in ${selectedProjectRecord.name}` : "Project not found" : nodes.length ? "No experiments match" : "No experiments yet"}</h2><p>{projectFilter && !scopedNodes.length ? selectedProjectRecord ? "This project exists, but no experiment trees have been assigned to it yet. Create a draft here or assign an existing tree from Projects." : "This project is unavailable. Return to Projects to choose a saved project." : nodes.length ? "Try a different search or filter." : "Create a draft to record a hypothesis before you train."}</p>{!scopedNodes.length && selectedProjectRecord ? <Button onClick={openCreate}><Plus />Create experiment in {selectedProjectRecord.name}</Button> : !nodes.length ? <Button onClick={openCreate}><Plus />Create first experiment</Button> : null}</div>}
+        {pageNodes.length ? <section className="catalog-list" aria-label="Saved experiments">{pageNodes.map((node) => <Link className="catalog-row catalog-row--experiment" key={node.id} to={`/experiments/${node.id}`}><span className="catalog-row__icon" aria-hidden="true"><FlaskConical /></span><div className="catalog-row__body">{node.relation !== "root" ? <span className="catalog-eyebrow">{node.relation === "ablation" ? "Ablation variant" : "Branch"}</span> : null}<strong>{node.name}</strong><p>{node.hypothesis}</p><span>{node.environment_id} · {node.algorithm_id} · {projectByRoot.get(node.root_id)?.name ?? "Unassigned"}</span></div><div className="catalog-row__outcome"><span className={`catalog-status catalog-status--${node.status}`}>{statusLabel(node)}</span><strong>{node.evaluation?.estimate != null ? node.evaluation.estimate.toFixed(1) : "—"}</strong><small>{node.evaluation?.primary_metric.replaceAll("_", " ") ?? "No evaluation yet"}</small></div><ChevronRight className="catalog-row__chevron" aria-hidden="true" /></Link>)}</section> : currentNodes.length === 0 && legacyNodes.length > 0 && !IS_PUBLIC_MODE ? <div className="catalog-empty"><FlaskConical /><h2>Only imported sessions so far</h2><p>Nothing here was started from an experiment with a hypothesis. Create one, or show the imported sessions below.</p></div> : <div className="catalog-empty"><FlaskConical /><h2>{projectFilter && !scopedNodes.length ? selectedProjectRecord ? `No experiments in ${selectedProjectRecord.name}` : "Project not found" : nodes.length ? "No experiments match" : "No experiments yet"}</h2><p>{projectFilter && !scopedNodes.length ? selectedProjectRecord ? "This project exists, but no experiment trees have been assigned to it yet. Create a draft here or assign an existing tree from Projects." : "This project is unavailable. Return to Projects to choose a saved project." : nodes.length ? "Try a different search or filter." : "Create a draft to record a hypothesis before you train."}</p>{!scopedNodes.length && selectedProjectRecord ? <Button onClick={openCreate}><Plus />Create experiment in {selectedProjectRecord.name}</Button> : !nodes.length ? <Button onClick={openCreate}><Plus />Create first experiment</Button> : null}</div>}
+        {listed.length > PAGE_SIZE ? <nav className="catalog-pager" aria-label="Experiments pagination"><span role="status" aria-live="polite">Showing {pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, listed.length)} of {listed.length}</span><div><Button variant="outline" size="sm" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)} aria-label="Previous page"><ChevronLeft />Previous</Button><span>Page {safePage} of {pageCount}</span><Button variant="outline" size="sm" disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)} aria-label="Next page">Next<ChevronRight /></Button></div></nav> : null}
+        {legacyNodes.length > 0 && !IS_PUBLIC_MODE ? <div className="catalog-legacy"><Button variant="ghost" size="sm" aria-expanded={showLegacy} onClick={() => setShowLegacy((value) => !value)}>{showLegacy ? `Hide ${legacyNodes.length} legacy session${legacyNodes.length === 1 ? "" : "s"}` : `Show ${legacyNodes.length} legacy session${legacyNodes.length === 1 ? "" : "s"}`}</Button><span>Training sessions imported from before experiments recorded a hypothesis.</span></div> : null}
       </> : null}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -257,6 +284,6 @@ export default function ExperimentsPage() {
           <DialogFooter><Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button><Button onClick={saveExperiment} aria-describedby={draftValidation ? "draft-validation" : undefined} disabled={saving || Boolean(draftValidation)}>{saving ? "Saving…" : "Save draft"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-    </main>
+    </div>
   );
 }

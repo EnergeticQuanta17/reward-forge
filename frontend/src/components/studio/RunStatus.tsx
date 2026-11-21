@@ -2,6 +2,7 @@ import { Activity, Pause, WifiOff } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useTrainingState } from "@/context/TrainingContext";
 import { useWebSocket } from "@/context/WebSocketContext";
+import { IS_PUBLIC_MODE } from "@/config/public-mode";
 import { cn } from "@/lib/utils";
 
 export function RunStatus({ compact = false }: { compact?: boolean }) {
@@ -16,6 +17,8 @@ export function RunStatus({ compact = false }: { compact?: boolean }) {
         ? { label: `Episode ${state.metrics.episode}`, icon: Activity, className: "text-info" }
         : { label: "Ready to train", icon: Activity, className: "text-success" };
   const Icon = status.icon;
+
+  if (IS_PUBLIC_MODE) return null;
 
   return (
     <Link

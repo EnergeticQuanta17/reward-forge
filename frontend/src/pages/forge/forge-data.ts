@@ -33,6 +33,7 @@ export type GoalContractDraft = {
   fitness: FitnessSpec;
   ambiguities: string[];
   candidates: RewardCandidateDraft[];
+  training_timesteps?: number | null;
 };
 
 export type HackingFlag = {
@@ -152,11 +153,15 @@ export function normalizeReflections(
 export type ConfidenceInterval = { lower: number; upper: number; level?: number; method?: string; unit?: string };
 
 export type ConditionSummary = {
+  /** Treatment only: the candidate the validation picked (from up to 2 finalists). */
+  candidate_id?: string;
+  finalists?: { candidate_id: string; label: string; search_score: number | null; validation_estimate: number | null }[];
   metric?: string;
   estimate: number | null;
   confidence_interval: ConfidenceInterval | null;
   independent_training_runs?: number;
   planned_training_runs?: number;
+  evaluation_episodes?: number;
   per_training_seed?: { training_seed: number; estimate: number }[];
   failed_training_seeds?: number[];
   missing_training_seeds?: number[];
@@ -240,6 +245,11 @@ export type ForgeSummary = {
   current_generation: number;
   candidate_count: number;
   best_score: number | null;
+  /** Multi-seed validation estimate for the winner; null until validation has run. */
+  validated_score?: number | null;
+  baseline_score?: number | null;
+  validation_seeds?: number | null;
+  claim_ready?: boolean | null;
   created_at: string;
   updated_at: string;
 };
@@ -258,6 +268,9 @@ export type ForgeCapabilities = {
   };
   anthropic_model?: string;
   search_timesteps?: Record<string, number>;
+  validation_timesteps?: Record<string, number>;
+  /** Live RQ worker count; null/absent when Redis is unreachable. */
+  workers?: number | null;
   mcp_server_dir?: string;
 };
 
@@ -267,6 +280,7 @@ export type DraftForgeRequest = {
   algorithm_id?: string;
   preset?: string;
   engine?: "agent" | "anthropic" | "fake";
+  auto_start?: boolean;
 };
 
 export type AgentTask = {
@@ -540,6 +554,9 @@ export function useForge(id: string | undefined) {
     queryKey: ["forge", id],
     queryFn: () => (id ? fetchForge(id) : Promise.reject(new Error("No ID"))),
     enabled: Boolean(id),
+    // Fail fast: show the error state with a Retry button rather than a long spinner.
+    retry: (count, err) => !(err instanceof ForgeApiError && err.status === 404) && count < 1,
+    retryDelay: 1000,
     // WS pushes live updates; still poll while the forge is active so a dropped
     // event (or a dead socket that still looks connected) can never freeze the page.
     refetchInterval: (query) => {

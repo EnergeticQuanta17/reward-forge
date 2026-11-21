@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Job } from '@/types/job';
+import { Job, jobEpisodeLabel, jobProgressPercent } from '@/types/job';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -104,10 +104,10 @@ const JobDetailsPanel = ({ job, open, onClose, onDelete, onClone }: JobDetailsPa
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold">
-                      {job.currentEpisode} / {job.episodes}
+                      {jobEpisodeLabel(job)}
                     </div>
                     <p className="text-xs text-muted-foreground mt-1">
-                      {job.episodes > 0 ? ((job.currentEpisode / job.episodes) * 100).toFixed(1) : 0}% complete
+                      {jobProgressPercent(job) === null ? 'progress not measurable' : `${jobProgressPercent(job)!.toFixed(1)}% complete`}
                     </p>
                   </CardContent>
                 </Card>

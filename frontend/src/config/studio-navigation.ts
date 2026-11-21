@@ -1,22 +1,6 @@
 import type { LucideIcon } from "lucide-react";
-import {
-  Activity,
-  Beaker,
-  BrainCircuit,
-  Boxes,
-  FileChartColumn,
-  FlaskConical,
-  FolderKanban,
-  Gamepad2,
-  GitCompareArrows,
-  ListOrdered,
-  Network,
-  Puzzle,
-  PackageCheck,
-  SearchCode,
-  SlidersHorizontal,
-  Sparkles,
-} from "lucide-react";
+import { IS_PUBLIC_MODE } from "@/config/public-mode";
+import { Beaker, FlaskConical, Info, PackageCheck, Sparkles } from "lucide-react";
 
 export type NavigationItem = {
   label: string;
@@ -29,6 +13,8 @@ export type NavigationItem = {
 export type NavigationGroup = {
   label: string;
   items: NavigationItem[];
+  /** Operator-only group: rendered collapsed in dev and hidden entirely in public mode. */
+  advanced?: boolean;
 };
 
 export const studioNavigation: NavigationGroup[] = [
@@ -42,16 +28,28 @@ export const studioNavigation: NavigationGroup[] = [
         icon: Sparkles,
       },
       {
-        label: "Experiments",
-        description: "Hypotheses, runs, lineage & compare",
-        to: "/experiments",
-        icon: FlaskConical,
-      },
-      {
         label: "Policies",
         description: "Find and reuse evaluated policies",
         to: "/policies",
         icon: PackageCheck,
+      },
+      {
+        label: "About",
+        description: "What this is and how it works",
+        to: "/about",
+        icon: Info,
+      },
+    ],
+  },
+  {
+    label: "Advanced",
+    advanced: true,
+    items: [
+      {
+        label: "Experiments",
+        description: "Hypotheses, runs, lineage & compare",
+        to: "/experiments",
+        icon: FlaskConical,
       },
       {
         label: "Lab",
@@ -62,6 +60,9 @@ export const studioNavigation: NavigationGroup[] = [
     ],
   },
 ];
+
+/** Navigation groups visible for the current build (advanced tools are hidden in public mode). */
+export const visibleNavigation: NavigationGroup[] = studioNavigation.filter((g) => !(g.advanced && IS_PUBLIC_MODE));
 
 export function findNavigationItem(pathname: string): NavigationItem | undefined {
   const direct = studioNavigation
@@ -90,9 +91,6 @@ export function findNavigationItem(pathname: string): NavigationItem | undefined
   return undefined;
 }
 
-export const studioUtilityLinks = [
-  { label: "Forge", to: "/forge", icon: Sparkles },
-  { label: "Experiments", to: "/experiments", icon: FlaskConical },
-  { label: "Policies", to: "/policies", icon: PackageCheck },
-  { label: "Lab", to: "/lab", icon: Beaker },
-] as const;
+export const studioUtilityLinks = visibleNavigation.flatMap((group) =>
+  group.items.map(({ label, to, icon }) => ({ label, to, icon })),
+);

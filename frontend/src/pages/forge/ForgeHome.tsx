@@ -1,4 +1,9 @@
 import { useState, useMemo, useRef } from "react";
+import { formatFitness } from "./format";
+import { IS_PUBLIC_MODE, REPO_URL } from "@/config/public-mode";
+import { SCORE_ROLE_COPY, seedsLabel } from "@/lib/evidence";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { estimateForgeSeconds, formatEstimate } from "./forge-estimate";
 import { useNavigate, Link, useSearchParams } from "react-router-dom";
 import {
   Sparkles,
@@ -13,7 +18,6 @@ import {
   Cpu,
   Eye,
   Trash2,
-  AlertTriangle,
   Copy,
   Check,
 } from "lucide-react";
@@ -83,24 +87,24 @@ function formatRelativeTime(dateString: string): string {
 
 const EXAMPLE_GOALS = [
   {
-    env: "CartPole-v1",
-    label: "CartPole: Centered Balance",
-    goal: "Keep the pole balanced while staying near the center of the track.",
-  },
-  {
-    env: "LunarLander-v3",
-    label: "LunarLander: Soft Landing",
-    goal: "Land softly between the flags using as little fuel as possible.",
-  },
-  {
     env: "HalfCheetah-v5",
-    label: "HalfCheetah: Run Backwards",
-    goal: "Run backwards as fast as possible.",
+    label: "Cheetah: backflips",
+    goal: "Do as many full backflips as possible in one episode, landing each one instead of lying on its back.",
   },
   {
     env: "Hopper-v5",
-    label: "Hopper: Smooth Forward",
-    goal: "Hop forward smoothly while keeping the torso upright.",
+    label: "Hopper: hop backwards",
+    goal: "Hop backwards as far as possible while staying upright, without falling or sliding.",
+  },
+  {
+    env: "HalfCheetah-v5",
+    label: "Cheetah: wheelie",
+    goal: "Lift the front leg as high as possible and keep it up while staying upright, without flipping over.",
+  },
+  {
+    env: "LunarLander-v3",
+    label: "Lander: hover in place",
+    goal: "Hover at a fixed height above the pad for the whole episode without touching the ground or drifting sideways.",
   },
 ];
 
@@ -147,28 +151,25 @@ const PRESETS = [
   {
     id: "quick",
     name: "Quick",
-    estimate: "≈ 2–3 min",
     details: "2 gens · 3 cands · 3 seeds",
     description: "Fast smoke test and feasibility check",
   },
   {
     id: "standard",
     name: "Standard",
-    estimate: "≈ 8–12 min",
     details: "3 gens · 4 cands · 5 seeds",
     description: "Recommended: thorough exploration and reflection",
   },
   {
     id: "thorough",
     name: "Thorough",
-    estimate: "≈ 20–30 min",
     details: "4 gens · 6 cands · 5 seeds",
     description: "Publication-grade evaluation and multi-seed bounds",
   },
 ];
 
 type StatusFilter = "all" | "active" | "completed" | "failed";
-type EngineChoice = "agent" | "anthropic" | "fake";
+type EngineChoice = "agent" | "anthropic";
 
 const GOAL_MIN = 10;
 const GOAL_MAX = 600;
@@ -176,7 +177,7 @@ const GOAL_MAX = 600;
 function getSavedEngine(): EngineChoice | null {
   try {
     const saved = localStorage.getItem("forge_engine_choice");
-    if (saved === "agent" || saved === "anthropic" || saved === "fake") {
+    if (saved === "agent" || saved === "anthropic") {
       return saved;
     }
   } catch {
@@ -198,7 +199,7 @@ export default function ForgeHome() {
   const [goal, setGoal] = useState(() => searchParams.get("goal") ?? "");
   const [selectedEnv, setSelectedEnv] = useState(() => {
     const env = searchParams.get("env");
-    return env && ENVIRONMENTS.some((e) => e.id === env) ? env : "CartPole-v1";
+    return env && ENVIRONMENTS.some((e) => e.id === env) ? env : "Hopper-v5";
   });
   const [selectedPreset, setSelectedPreset] = useState(() => {
     const preset = searchParams.get("preset");
@@ -206,6 +207,7 @@ export default function ForgeHome() {
   });
   // Explicit choice (remembered per browser); otherwise we default to the first engine that works.
   const [chosenEngine, setChosenEngine] = useState<EngineChoice | null>(getSavedEngine);
+  const [autoStart, setAutoStart] = useState(true);
   const [setupDialogOpen, setSetupDialogOpen] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -214,7 +216,8 @@ export default function ForgeHome() {
   const agentConnected = capabilities?.engines?.agent?.connected ?? false;
   const agentClient = capabilities?.engines?.agent?.client || "unknown client";
   const anthropicReady = capabilities?.engines?.anthropic?.ready ?? false;
-  const defaultEngine: EngineChoice = agentConnected ? "agent" : anthropicReady ? "anthropic" : "fake";
+  // Always a real engine: a connected agent first, then a configured API key, else agent setup.
+  const defaultEngine: EngineChoice = agentConnected ? "agent" : anthropicReady ? "anthropic" : "agent";
   const selectedEngine: EngineChoice = chosenEngine ?? defaultEngine;
   const mcpDir = capabilities?.mcp_server_dir ?? "/ABSOLUTE/PATH/TO/rl-studio/integrations/mcp";
   const mcpCommand = `claude mcp add rl-studio -- uv run --directory ${mcpDir} rl-studio-mcp`;
@@ -279,6 +282,7 @@ export default function ForgeHome() {
         algorithm_id: currentEnv.defaultAlgo,
         preset: selectedPreset,
         engine: selectedEngine,
+        auto_start: autoStart,
       });
       navigate(`/forge/${record.id}`);
     } catch (err: unknown) {
@@ -315,11 +319,21 @@ export default function ForgeHome() {
     }
   };
 
-  const isFakeProvider = capabilities?.provider === "fake";
-  const providerReady = capabilities?.provider_ready ?? true;
-
   const filteredForges = useMemo(() => {
     if (!forges) return [];
+    if (IS_PUBLIC_MODE) {
+      // Curated: completed runs only, newest per goal.
+      const seen = new Set<string>();
+      return [...forges]
+        .filter((f) => f.status === "completed")
+        .sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""))
+        .filter((f) => {
+          const key = f.goal.trim().toLowerCase();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+    }
     if (statusFilter === "all") return forges;
     if (statusFilter === "active") {
       return forges.filter((f) =>
@@ -340,9 +354,8 @@ export default function ForgeHome() {
   return (
     <div className="studio-page space-y-10">
       <PageHeader
-        eyebrow="Autonomous Reward Design & Policy Synthesis"
         title="Reward Forge"
-        description="Describe an agent behavior in natural language. Forge designs candidate reward formulas in a sandboxed DSL, trains policies in parallel, detects reward hacking, and validates improvements."
+        description="Describe what the agent should do. Forge writes the rewards, trains them, and keeps the best one."
         actions={
           <Button asChild variant="outline" size="sm">
             <Link to="/showcase">
@@ -352,21 +365,6 @@ export default function ForgeHome() {
         }
       />
 
-      {/* Offline demo notice: only when the chosen engine is the offline fixture */}
-      {!capsLoading && selectedEngine === "fake" && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
-            <div className="space-y-1">
-              <h4 className="font-semibold">Offline demo engine selected</h4>
-              <p className="text-xs leading-relaxed">
-                Reward functions come from built-in fixtures, not an LLM. Training and validation are real. Pick
-                another engine below to design rewards for your own goal.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Hero Composer Section */}
       <section className="space-y-6 rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
@@ -375,15 +373,14 @@ export default function ForgeHome() {
             <label htmlFor="forge-goal" className="flex items-center gap-2 text-sm font-semibold">
               <Sparkles className="size-4 text-primary" /> What should the agent do?
             </label>
-            <span className="text-xs text-muted-foreground">Natural language behavior description</span>
           </div>
           <Textarea
             id="forge-goal"
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
-            placeholder="e.g. Keep the pole balanced upright while staying centered on the track without oscillating rapidly..."
+            placeholder="e.g. Teach the hopper to hop backwards as far as possible while staying upright, without falling or sliding..."
             className="min-h-[110px] text-base leading-relaxed resize-y"
-            disabled={draftMutation.isPending}
+            disabled={draftMutation.isPending || IS_PUBLIC_MODE}
             aria-invalid={goalTooShort || goalTooLong}
             aria-describedby="forge-goal-hint"
           />
@@ -393,7 +390,7 @@ export default function ForgeHome() {
                 ? `Describe the behaviour in at least ${GOAL_MIN} characters.`
                 : goalTooLong
                 ? `Keep the goal under ${GOAL_MAX} characters.`
-                : "Plain English is fine: what should the agent do, and what should it avoid?"}
+                : "What should the agent do, and what should it avoid?"}
             </span>
             <span className={cn("font-mono", goalTooLong ? "text-destructive" : "text-muted-foreground")}>
               {trimmedGoal.length}/{GOAL_MAX}
@@ -403,8 +400,8 @@ export default function ForgeHome() {
 
         {/* Example goal chips */}
         <div className="space-y-2">
-          <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            Example Goals
+          <span className="text-xs font-medium text-muted-foreground">
+            Example goals
           </span>
           <div className="flex flex-wrap gap-2">
             {EXAMPLE_GOALS.map((eg, idx) => (
@@ -412,7 +409,8 @@ export default function ForgeHome() {
                 key={idx}
                 type="button"
                 onClick={() => handleSelectExample(eg)}
-                className="rounded-full border border-border/80 bg-accent/40 px-3 py-1 text-xs text-muted-foreground transition hover:border-primary/40 hover:bg-accent hover:text-foreground"
+                disabled={IS_PUBLIC_MODE}
+                className="rounded-full border border-border/80 bg-accent/40 px-3 py-1 text-xs text-muted-foreground transition disabled:cursor-not-allowed disabled:opacity-60 hover:border-primary/40 hover:bg-accent hover:text-foreground"
               >
                 {eg.label}
               </button>
@@ -449,11 +447,8 @@ export default function ForgeHome() {
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-sm">{env.name}</span>
-                    <span className="font-mono text-[0.68rem] text-muted-foreground">
-                      {env.defaultAlgo}
-                    </span>
                   </div>
-                  <span className="mt-0.5 text-[0.7rem] font-medium text-muted-foreground">
+                  <span className="mt-0.5 text-[0.6875rem] font-medium text-muted-foreground">
                     {env.domain}
                   </span>
                   <p className="mt-2 line-clamp-2 text-xs text-muted-foreground leading-normal">
@@ -465,6 +460,31 @@ export default function ForgeHome() {
           </div>
         </div>
 
+        {/* Advanced options: collapsed so the default flow is just goal -> go */}
+        {!IS_PUBLIC_MODE && (
+        <details className="group rounded-xl border border-border/70 bg-card/40 px-4 py-3 [&_summary::-webkit-details-marker]:hidden">
+          <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium">
+            <span>Advanced options</span>
+            <span className="text-xs text-muted-foreground">
+              {selectedPreset} budget · {selectedEngine === "agent" ? "your agent" : "API key"} ·{" "}
+              {autoStart ? "autopilot" : "manual review"}
+            </span>
+          </summary>
+          <div className="space-y-6 pt-4">
+            <label className="flex cursor-pointer items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                checked={autoStart}
+                onChange={(e) => setAutoStart(e.target.checked)}
+                className="mt-1 size-4 accent-[hsl(var(--primary))]"
+              />
+              <span>
+                <span className="font-medium">Autopilot</span>
+                <span className="block text-xs text-muted-foreground">
+                  Start training right after drafting. Turn off to review the contract first.
+                </span>
+              </span>
+            </label>
         {/* Preset Cards (B5) */}
         <div className="space-y-3 pt-2">
           <div className="flex items-center justify-between">
@@ -495,10 +515,21 @@ export default function ForgeHome() {
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-semibold">{p.name}</span>
                     <span className="flex items-center gap-1 font-mono text-xs text-primary">
-                      <Clock className="size-3" /> {p.estimate}
+                      <Clock className="size-3" />{" "}
+                      {capabilities?.presets?.[p.id] && capabilities.search_timesteps?.[selectedEnv]
+                        ? formatEstimate(
+                            estimateForgeSeconds(
+                              capabilities.presets[p.id],
+                              capabilities.search_timesteps[selectedEnv],
+                              capabilities.workers || 1,
+                              undefined,
+                              capabilities.validation_timesteps?.[selectedEnv],
+                            ),
+                          )
+                        : "—"}
                     </span>
                   </div>
-                  <span className="mt-1 block font-mono text-[0.68rem] text-muted-foreground">
+                  <span className="mt-1 block font-mono text-[0.6875rem] text-muted-foreground">
                     {capabilities?.presets?.[p.id]
                       ? `${capabilities.presets[p.id].generations} gens · ${capabilities.presets[p.id].candidates} cands · ${capabilities.presets[p.id].validation_seeds} seeds`
                       : p.details}
@@ -523,7 +554,7 @@ export default function ForgeHome() {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* 1. Your AI Agent (MCP) */}
             <div
               role="button"
@@ -549,7 +580,7 @@ export default function ForgeHome() {
                     <Bot className="size-4 text-primary" />
                     <span className="text-sm font-semibold">Your AI Agent (MCP)</span>
                   </div>
-                  <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[0.65rem] font-semibold text-primary">
+                  <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[0.6875rem] font-semibold text-primary">
                     Recommended
                   </span>
                 </div>
@@ -560,12 +591,12 @@ export default function ForgeHome() {
 
               <div className="mt-3 pt-3 border-t border-border/50 flex items-center justify-between text-xs">
                 {agentConnected ? (
-                  <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-mono text-[0.7rem]">
+                  <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-mono text-[0.6875rem]">
                     <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
                     Connected · {agentClient}
                   </span>
                 ) : (
-                  <span className="flex items-center gap-1.5 text-muted-foreground font-mono text-[0.7rem]">
+                  <span className="flex items-center gap-1.5 text-muted-foreground font-mono text-[0.6875rem]">
                     <span className="size-2 rounded-full bg-muted-foreground/50" />
                     Not connected
                   </span>
@@ -616,71 +647,54 @@ export default function ForgeHome() {
 
               <div className="mt-3 pt-3 border-t border-border/50 flex items-center justify-between text-xs">
                 {anthropicReady ? (
-                  <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-mono text-[0.7rem]">
+                  <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-mono text-[0.6875rem]">
                     <span className="size-2 rounded-full bg-emerald-500" />
                     Ready
                   </span>
                 ) : (
-                  <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-mono text-[0.7rem]">
+                  <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-mono text-[0.6875rem]">
                     <span className="size-2 rounded-full bg-amber-400" />
                     Key required
                   </span>
                 )}
-                <span className="text-[0.7rem] text-muted-foreground font-mono">Direct API</span>
-              </div>
-            </div>
-
-            {/* 3. Offline Demo */}
-            <div
-              role="button"
-              tabIndex={0}
-              aria-pressed={selectedEngine === "fake"}
-              onClick={() => handleSelectEngine("fake")}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  handleSelectEngine("fake");
-                }
-              }}
-              className={cn(
-                "cursor-pointer rounded-xl border p-4 text-left transition-all flex flex-col justify-between",
-                selectedEngine === "fake"
-                  ? "border-primary bg-primary/5 ring-1 ring-primary shadow-sm"
-                  : "border-border/80 bg-card hover:border-border hover:bg-accent/40"
-              )}
-            >
-              <div>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Cpu className="size-4 text-primary" />
-                    <span className="text-sm font-semibold">Offline Demo</span>
-                  </div>
-                </div>
-                <p className="mt-2 text-xs text-muted-foreground leading-normal">
-                  Pre-computed domain fixture responses. Test pipelines without spending any tokens.
-                </p>
-              </div>
-
-              <div className="mt-3 pt-3 border-t border-border/50 flex items-center justify-between text-xs">
-                <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-mono text-[0.7rem]">
-                  <span className="size-2 rounded-full bg-emerald-500" />
-                  Ready
-                </span>
-                <span className="text-[0.7rem] text-muted-foreground font-mono">No AI</span>
+                <span className="text-[0.6875rem] text-muted-foreground font-mono">Direct API</span>
               </div>
             </div>
           </div>
         </div>
 
+          </div>
+        </details>
+        )}
+
         {/* Action Button & Error */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-border/70">
           <div className="text-xs text-muted-foreground">
-            Generates a Goal Contract with candidate formulas for review before training begins.
+            {IS_PUBLIC_MODE ? (
+              <>
+                Run it locally to start your own forge.
+                {REPO_URL && (
+                  <>
+                    {" "}
+                    <a
+                      href={REPO_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-primary underline underline-offset-2 hover:text-primary/80"
+                    >
+                      Get the code
+                    </a>
+                  </>
+                )}
+              </>
+            ) : autoStart
+              ? "Forge designs rewards, trains, and keeps iterating on its own."
+              : "You'll review the drafted contract before training begins."}
           </div>
           <Button
             size="lg"
             onClick={() => handleDraft()}
-            disabled={!goalValid || draftMutation.isPending || isSubmittingRef.current}
+            disabled={IS_PUBLIC_MODE || !goalValid || draftMutation.isPending || isSubmittingRef.current}
             className="w-full sm:w-auto min-w-[200px]"
           >
             {draftMutation.isPending ? (
@@ -691,7 +705,7 @@ export default function ForgeHome() {
             ) : (
               <>
                 <Sparkles className="size-4" />
-                Draft reward functions
+                {autoStart ? "Start forging" : "Draft reward functions"}
               </>
             )}
           </Button>
@@ -708,10 +722,14 @@ export default function ForgeHome() {
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="font-heading text-lg font-semibold tracking-tight">Recent Forges</h2>
-            <p className="text-xs text-muted-foreground">Active, validating, and completed reward evolution runs</p>
+            <h2 className="font-heading text-lg font-semibold tracking-tight">
+              {IS_PUBLIC_MODE ? "Forge runs" : "Recent Forges"}
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              {IS_PUBLIC_MODE ? "Finished runs with their winning reward" : "Running and finished runs"}
+            </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className={cn("flex items-center gap-2", IS_PUBLIC_MODE && "hidden")}>
             {/* Status filter tabs */}
             <div className="flex rounded-lg border border-border bg-muted/40 p-0.5 text-xs">
               {(["all", "active", "completed", "failed"] as StatusFilter[]).map((tab) => (
@@ -720,7 +738,7 @@ export default function ForgeHome() {
                   type="button"
                   onClick={() => setStatusFilter(tab)}
                   className={cn(
-                    "rounded-md px-2.5 py-1 font-medium capitalize transition",
+                    "min-h-6 rounded-md px-2.5 py-1 font-medium capitalize transition",
                     statusFilter === tab
                       ? "bg-background text-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
@@ -754,14 +772,16 @@ export default function ForgeHome() {
             title={statusFilter === "all" ? "No Forges Yet" : `No ${statusFilter} forges`}
             description={
               statusFilter === "all"
-                ? "Type a goal above and click 'Draft reward functions' to launch your first policy search."
+                ? "Type a goal above and hit Start to launch your first policy search."
                 : `No forge runs match the '${statusFilter}' filter.`
             }
           />
         ) : (
           <div className="divide-y divide-border/60 rounded-xl border border-border bg-card">
             {filteredForges.map((f: ForgeSummary) => {
-              const bestScore = f.best_score;
+              const hasValidated = f.validated_score != null;
+              const shownScore = hasValidated ? f.validated_score : f.best_score;
+              const scoreRole = hasValidated ? SCORE_ROLE_COPY.validated : SCORE_ROLE_COPY.search;
               const candidateCount = f.candidate_count ?? 0;
               const totalGen = f.total_generations || 1;
               const genText =
@@ -804,25 +824,34 @@ export default function ForgeHome() {
                   </Link>
 
                   <div className="flex items-center gap-4 shrink-0">
-                    <div className="text-right">
-                      <span className="block font-mono text-sm font-semibold">
-                        {bestScore != null ? Number(bestScore).toFixed(2) : "—"}
-                      </span>
-                      <span className="block text-[0.65rem] text-muted-foreground uppercase">
-                        Best Fitness
-                      </span>
-                    </div>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <div className="cursor-help text-right">
+                          <span className="block font-mono text-sm font-semibold">
+                            {shownScore != null ? formatFitness(Number(shownScore)) : "—"}
+                          </span>
+                          <span className="block text-[0.6875rem] text-muted-foreground">
+                            {hasValidated && f.validation_seeds ? `${scoreRole.label} · ${seedsLabel(f.validation_seeds)}` : scoreRole.label}
+                          </span>
+                        </div>
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-64">
+                        {scoreRole.tooltip}
+                        {hasValidated && f.baseline_score != null ? ` Default reward scored ${formatFitness(Number(f.baseline_score))}.` : ""}
+                      </TooltipContent>
+                    </Tooltip>
 
-                    {/* Delete action button */}
-                    <button
-                      type="button"
-                      title="Delete forge run"
-                      aria-label={`Delete forge run: ${f.goal}`}
-                      onClick={(e) => handleDeleteForge(e, f.id)}
-                      className="rounded-lg p-2 text-muted-foreground/60 transition hover:bg-destructive/10 hover:text-destructive"
-                    >
-                      <Trash2 className="size-4" />
-                    </button>
+                    {!IS_PUBLIC_MODE && (
+                      <button
+                        type="button"
+                        title="Delete forge run"
+                        aria-label={`Delete forge run: ${f.goal}`}
+                        onClick={(e) => handleDeleteForge(e, f.id)}
+                        className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    )}
 
                     <Link to={`/forge/${f.id}`} aria-label={`Open forge: ${f.goal}`}>
                       <ArrowRight className="size-4 text-muted-foreground group-hover:text-foreground transition-colors" />
@@ -849,7 +878,7 @@ export default function ForgeHome() {
 
           <div className="space-y-4 pt-2 text-sm">
             <div className="space-y-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <span className="text-xs font-semibold text-muted-foreground">
                 Option 1: Add MCP Server in Claude Code (Recommended)
               </span>
               <div className="relative rounded-lg border border-border bg-black/50 p-3 font-mono text-xs pr-10">
@@ -857,6 +886,7 @@ export default function ForgeHome() {
                 <Button
                   size="sm"
                   variant="ghost"
+                  aria-label="Copy MCP command"
                   className="absolute right-2 top-2 size-7 p-0"
                   onClick={() =>
                     copyToClipboard(mcpCommand, "mcp-cmd")
@@ -868,7 +898,7 @@ export default function ForgeHome() {
             </div>
 
             <div className="space-y-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <span className="text-xs font-semibold text-muted-foreground">
                 Option 2: Load the Claude Code plugin from this repo
               </span>
               <div className="relative rounded-lg border border-border bg-black/50 p-3 font-mono text-xs pr-10">
@@ -876,6 +906,7 @@ export default function ForgeHome() {
                 <Button
                   size="sm"
                   variant="ghost"
+                  aria-label="Copy plugin command"
                   className="absolute right-2 top-2 size-7 p-0"
                   onClick={() => copyToClipboard(pluginCommand, "plugin-cmd")}
                 >
@@ -890,9 +921,11 @@ export default function ForgeHome() {
 
             {confirmAgentDraft && (
               <div className="flex flex-col sm:flex-row gap-2 justify-end border-t border-border pt-3">
-                <Button variant="outline" size="sm" onClick={() => { setConfirmAgentDraft(false); handleSelectEngine("fake"); setSetupDialogOpen(false); }}>
-                  Use offline demo instead
-                </Button>
+                {anthropicReady && (
+                  <Button variant="outline" size="sm" onClick={() => { setConfirmAgentDraft(false); handleSelectEngine("anthropic"); setSetupDialogOpen(false); }}>
+                    Use Anthropic API instead
+                  </Button>
+                )}
                 <Button size="sm" onClick={() => handleDraft({ force: true })} disabled={draftMutation.isPending}>
                   Draft anyway and wait for my agent
                 </Button>

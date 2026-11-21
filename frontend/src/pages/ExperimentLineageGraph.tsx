@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Background, BackgroundVariant, BaseEdge, EdgeLabelRenderer, getSmoothStepPath, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps, type NodeChange, type CoordinateExtent, MarkerType } from "@xyflow/react";
-import { ChevronDown, ChevronRight, Crosshair, Download, Expand, GitBranch, LayoutGrid, Route, GripHorizontal } from "lucide-react";
+import { ChevronDown, ChevronRight, Crosshair, Download, Expand, LayoutGrid, Route, GripHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { LineageNode, LineageTree } from "./experiment-lineage-data";
 import { formatValue } from "./experiment-lineage-data";
@@ -161,7 +161,7 @@ function Graph({ tree, visibleIds, selectedId, query, renderCard, onSelect }: Pr
   const transitionParent = transition ? byId.get(transition.parentId) : undefined;
   const transitionChild = transition ? byId.get(transition.childId) : undefined;
   return <section className={`lineage-graph ${expanded ? "is-expanded" : ""}`} aria-label="Experiment ancestry tree">
-    <header className="lineage-graph-header"><div><span className="policy-eyebrow"><GitBranch size={13} /> Research tree</span><h2>{effectiveFamily === "all" || query.trim() ? "Experiment forest" : byId.get(effectiveFamily ?? "")?.name}</h2></div><span>{graphNodes.length} experiments · {graphEdges.length} connections</span></header>
+    <header className="lineage-graph-header"><div><h2>{effectiveFamily === "all" || query.trim() ? "Experiment forest" : byId.get(effectiveFamily ?? "")?.name}</h2></div><span>{graphNodes.length} experiments · {graphEdges.length} connections</span></header>
     <div className="lineage-graph-tools">
       <label className="lineage-family-picker"><span>Research family</span><select aria-label="Research family" value={effectiveFamily ?? "all"} onChange={e => { const id = e.target.value; setFamily(id); if (id !== "all") onSelect(id); setPathOnly(false); }}><option value="all">All families ({roots.length})</option>{roots.map(n => <option key={n.id} value={n.id}>{n.name} · {n.id.slice(-6)} · {children.has(n.id) ? "active tree" : "independent root"}</option>)}</select></label>
       <div className="lineage-graph-actions">

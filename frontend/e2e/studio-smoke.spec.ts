@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const routes = [
-  ["/", /RL research, finally in one place/i, false],
+  ["/", /Describe a behavior/i, false],
   ["/forge", /Reward Forge/i, false],
   ["/experiments", /^Experiments$/i, false],
   ["/policies", /Policy Library/i, false],
@@ -16,7 +16,7 @@ const routes = [
   ["/past-experiments", /Past experiments|Compare/i, false],
   ["/past-experiments/missing-session", /Experiment not found/i, true],
   ["/explainable-rl", /Decision trace|Explainability unavailable/i, false],
-  ["/missing-route", /Page not found/i, false],
+  ["/missing-route", /This page does not exist/i, false],
 ] as const;
 
 for (const [path, heading, allowsMissingResource] of routes) {
@@ -48,6 +48,8 @@ test("mobile navigation exposes the complete workspace", async ({ page }) => {
   await page.getByRole("button", { name: "Toggle Sidebar" }).first().click();
   const nav = page.locator('[data-sidebar="menu"]');
   await expect(nav.getByRole("link", { name: /Forge/i })).toBeVisible();
+  // Internal tools live under a collapsed "Advanced" group.
+  await page.getByRole("button", { name: /Advanced/ }).click();
   await expect(nav.getByRole("link", { name: /Experiments/i })).toBeVisible();
   await expect(nav.getByRole("link", { name: /Policies/i })).toBeVisible();
   await expect(nav.getByRole("link", { name: /Lab/i })).toBeVisible();

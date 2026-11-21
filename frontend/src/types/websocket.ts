@@ -10,6 +10,7 @@ export interface BaseWebSocketMessage {
 export interface OutgoingWebSocketMessage {
   type: string;
   data: any;
+  timestamp?: string;
 }
 
 export interface TrainingStartSuccessMessage extends BaseWebSocketMessage {

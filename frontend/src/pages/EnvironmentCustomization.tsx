@@ -195,8 +195,8 @@ export default function EnvironmentCustomization() {
               {/* Presets */}
               {templates.length > 0 && (
                 <div className="space-y-1.5 mb-4">
-                  <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                    Starter Presets
+                  <Label className="text-sm font-medium text-foreground">
+                    Starter presets
                   </Label>
                   <div className="flex flex-wrap gap-2">
                     {templates.map((tpl) => (

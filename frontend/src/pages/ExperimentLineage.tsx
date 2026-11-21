@@ -31,6 +31,7 @@ import {
 } from "./experiment-lineage-data";
 import ExperimentLineageGraph from "./ExperimentLineageGraph";
 import LineageExperimentResults from "./LineageExperimentResults";
+import { gateLabel } from "./policy-evidence";
 import "./experiment-lineage.css";
 
 type LoadState = "loading" | "ready" | "offline";
@@ -78,7 +79,7 @@ function LineageCard({ node, study, selected, compared, compareDisabled, onSelec
       <label className={`lineage-node__compare ${compared ? "is-compared" : ""}`} onClick={event => event.stopPropagation()} title={compareDisabled ? "Remove a selected experiment before adding another (maximum 4)." : "Tick to include this experiment in comparison"}>
         <input type="checkbox" disabled={compareDisabled} checked={compared} onChange={(event) => onCompare(event.target.checked)} aria-label={`Compare ${node.name}`} />
         Compare
-        {node.evaluation?.seed_count ? <span>{node.evaluation.seed_count} seeds · {node.evaluation.gate_decision}</span> : <span>No evaluation gate</span>}
+        {node.evaluation?.seed_count ? <span>{node.evaluation.seed_count} seeds · {gateLabel(node.evaluation.gate_decision)}</span> : <span>No evaluation gate</span>}
       </label>
     </article>
   );
@@ -88,8 +89,7 @@ function Inspector({ node, study, parent, onBranch, onAblate }: { node: LineageN
   return (
     <aside className="lineage-inspector" aria-label="Selected experiment details">
       <div className="lineage-inspector__heading">
-        <span className="policy-eyebrow">Selected experiment</span>
-        <h2>{node.name}</h2>
+                <h2>{node.name}</h2>
         <span className={`lineage-status lineage-status--${node.status}`}>{node.status}</span>
         <p>{node.hypothesis}</p>
       </div>
@@ -101,7 +101,7 @@ function Inspector({ node, study, parent, onBranch, onAblate }: { node: LineageN
       </div>
       {node.status === "draft" ? <div className="lineage-draft-note"><CircleAlert />Draft — no compute started</div> : null}
       {parent ? <section className="lineage-inspector__section"><h3>Parent experiment</h3><Link className="lineage-parent-link" to={`/experiments/lineage?node=${encodeURIComponent(parent.id)}`}><GitBranch size={14} />{parent.name}<ArrowRight size={14} /></Link></section> : null}
-      {node.evaluation ? <section className="lineage-inspector__section"><h3>Recorded evidence</h3><p className="lineage-evidence-value">{node.evaluation.estimate != null ? node.evaluation.estimate.toFixed(1) : "No estimate"}<small>{node.evaluation.primary_metric.replaceAll("_", " ")}</small></p><p className="lineage-muted">Gate: {node.evaluation.gate_decision} · {node.evaluation.seed_count != null ? `${node.evaluation.seed_count} evaluation seeds` : "Seed count unavailable"}</p></section> : null}
+      {node.evaluation ? <section className="lineage-inspector__section"><h3>Recorded evidence</h3><p className="lineage-evidence-value">{node.evaluation.estimate != null ? node.evaluation.estimate.toFixed(1) : "No estimate"}<small>{node.evaluation.primary_metric.replaceAll("_", " ")}</small></p><p className="lineage-muted">Gate: {gateLabel(node.evaluation.gate_decision)} · {node.evaluation.seed_count != null ? `${node.evaluation.seed_count} evaluation seeds` : "Seed count unavailable"}</p></section> : null}
       <section className="lineage-inspector__section">
         <h3>What changed</h3>
         {node.change_set.length ? node.change_set.map((change) => (
@@ -317,7 +317,7 @@ export default function ExperimentLineage() {
                     <span>{node.evaluation?.estimate != null ? node.evaluation.estimate.toFixed(1) : "Not evaluated"}</span>
                     <small>{node.change_set[0]?.path.split(".").at(-1) ?? "Root control"}</small>
                     {node.change_set.map(change => <p className="lineage-compare-change" key={change.path}>{formatChangePath(change.path)}: {formatValue(change.before)} → {formatValue(change.after)}</p>)}
-                    <small>{node.evaluation?.seed_count ? `${node.evaluation.seed_count} evaluation seeds · ${node.evaluation.gate_decision}` : "No seed evaluation recorded"}</small>
+                    <small>{node.evaluation?.seed_count ? `${node.evaluation.seed_count} evaluation seeds · ${gateLabel(node.evaluation.gate_decision)}` : "No seed evaluation recorded"}</small>
                     <code>{node.config_hash}</code>
                   </article>
                 ))}
@@ -325,20 +325,8 @@ export default function ExperimentLineage() {
   );
 
   return (
-    <main className="lineage-page">
-      <header className="lineage-hero">
-        <div>
-          <span className="policy-eyebrow"><Network /> Research provenance</span>
-          <h1>Experiment Lineage</h1>
-          <p>Trace every result back to the experiment it came from. Branch safely, run controlled ablations, and compare evidence without losing what stayed fixed.</p>
-        </div>
-        <div className="lineage-summary" aria-label="Lineage summary">
-          <span><small>Workspace roots</small><strong>{tree.nodes.filter((node) => node.relation === "root").length}</strong></span>
-          <span><small>Branches</small><strong>{tree.nodes.filter((node) => node.relation === "fork").length}</strong></span>
-          <span><small>Ablations</small><strong>{tree.studies.length}</strong></span>
-          <span><small>Evidence ready</small><strong>{tree.nodes.filter((node) => node.evaluation?.gate_decision === "passed").length}</strong></span>
-        </div>
-      </header>
+    <div className="lineage-page">
+      <h1 className="sr-only">Experiment lineage</h1>
       <StudyEvidence />
 
       {loadState === "offline" ? (
@@ -439,6 +427,6 @@ export default function ExperimentLineage() {
           <DialogFooter><Button variant="outline" onClick={() => setAblationOpen(false)}>Cancel</Button><Button onClick={submitAblation} disabled={ablationSaving || parsedAblationValues.length < 2 || parsedAblationValues.some(Number.isNaN)}>{ablationSaving ? <RefreshCw className="animate-spin" /> : <Beaker />}Create {parsedAblationValues.length} variant drafts</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-    </main>
+    </div>
   );
 }

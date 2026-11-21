@@ -11,9 +11,7 @@ test("live lineage shows real workspace roots and opens a comparison without sta
   const graph = page.getByRole('region', { name: 'Experiment ancestry tree' });
   await expect(graph.locator('.react-flow__node').first()).toBeVisible();
   await expect(graph.getByRole('button', { name: 'Switch tree orientation' })).toHaveText('Top → down');
-  const summary = page.locator('[aria-label="Lineage summary"]');
-  const count = await summary.getByText('Workspace roots', { exact: true }).locator('..').locator('strong').innerText();
-  await expect(graph.getByText(`Showing 1 of ${count} workspace roots`, { exact: true })).toBeVisible();
+  await expect(graph.getByText(/^Showing 1 of \d+ workspace roots$/)).toBeVisible();
   await graph.getByRole('button', { name: /^Inspect changes from/ }).first().click();
   const transition = page.getByRole('dialog', { name: 'Experiment transition' });
   await expect(transition.getByRole('heading', { name: 'What this experiment tests' })).toBeVisible();

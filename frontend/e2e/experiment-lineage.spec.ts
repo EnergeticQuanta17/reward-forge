@@ -76,8 +76,7 @@ test("lineage tree explains ancestry and inspects exact experiment changes", asy
   await page.route("**/api/experiment-lineage", (route) => route.fulfill({ json: lineageResponse }));
   await page.goto("/experiments/lineage");
 
-  await expect(page.getByRole("heading", { name: "Experiment Lineage" })).toBeVisible();
-  await expect(page.getByText("Trace every result back to the experiment it came from.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Experiment lineage" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Select CartPole DQN baseline.*root experiment/i })).toBeVisible();
   await expect(page.getByRole("button", { name: /Select Slower target updates.*fork/i })).toBeVisible();
   await expect(page.locator('[data-id="lin_root-lin_ablation"]')).toHaveCount(1);
@@ -128,8 +127,6 @@ test("research families show actual parent links and keep ancestor context in se
   const graph = page.getByRole("region", { name: "Experiment ancestry tree" });
   await expect(graph.getByRole("button", { name: /Select CartPole DQN baseline/ })).toBeVisible();
   await expect(graph.getByRole("button", { name: /Select Independent PPO control/ })).toHaveCount(0);
-  const summary = page.locator('[aria-label="Lineage summary"]');
-  await expect(summary.getByText("Branches").locator("..").locator("strong")).toHaveText("1");
   await page.getByRole("combobox", { name: "Research family" }).selectOption("lin_independent");
   await expect(graph.getByRole("button", { name: /Select Independent PPO control/ })).toBeVisible();
   await expect(graph.getByRole("button", { name: /Select Slower target updates/ })).toHaveCount(0);
@@ -171,14 +168,17 @@ test("lineage tree avoids document-level overflow on mobile", async ({ page }) =
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/experiments/lineage");
 
-  await expect(page.getByRole("heading", { name: "Experiment Lineage" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Experiment lineage" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });
 
 test("navigation explains what lineage is for", async ({ page }) => {
   await page.route("**/api/experiment-lineage", (route) => route.fulfill({ json: lineageResponse }));
   await page.goto("/experiments/lineage");
-  await expect(page.getByRole("link", { name: /Lineage.*Branch experiments and run ablations/i })).toBeVisible();
+  // The legacy /experiments/lineage URL redirects to the Lineage tab of the Experiments hub.
+  await expect(page).toHaveURL(/\/experiments\?tab=lineage/);
+  await expect(page.getByRole("link", { name: /^Experiments/ }).first()).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Lineage" })).toHaveAttribute("aria-selected", "true");
 });
 
 test("branch workflow explains mutations and creates a draft without starting compute", async ({ page }) => {
@@ -393,7 +393,6 @@ test("comparison tray explains workspace roots and preserves four explicit selec
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.route("**/api/experiment-lineage", route => route.fulfill({ json: { ...lineageResponse, nodes: [...lineageResponse.nodes, ...extraNodes, independent] } }));
   await page.goto("/experiments/lineage");
-  await expect(page.getByText('Workspace roots', { exact: true })).toBeVisible();
   await expect(page.getByText('Showing 1 of 2 workspace roots', { exact: true })).toBeVisible();
   const button = page.getByRole('button', { name: /Compare selected/ });
   await expect(button).toBeDisabled();

@@ -1,6 +1,6 @@
 import { StudyEvidence } from "@/components/runs/StudyEvidence";
 import type { RunArtifacts } from "./training-studio/run-artifacts";
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -29,11 +29,13 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import PerformanceCharts from '@/components/PerformanceCharts';
 import {
-  Clock, ArrowLeft, FlaskConical, Cpu, CheckCircle, XCircle, Pause, Play, AlertCircle, Plus, Pencil, Trash2, Loader2, Network, GitBranch
+  Clock, ArrowLeft, FlaskConical, Cpu, CheckCircle, XCircle, Pause, Play, AlertCircle, Plus, Pencil, Trash2, Loader2, Network, GitBranch, Search, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { EmptyState, PageHeader } from '@/components/studio';
 import { API_BASE, backendAsset } from '@/lib/backend';
 import { getLineageTree, type LineageNode } from './experiment-lineage-data';
+
+const PAGE_SIZE = 25;
 
 interface SessionSummary {
   session_id: string;
@@ -98,6 +100,9 @@ const PastExperimentsList: React.FC = () => {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [lineageNodes, setLineageNodes] = useState<LineageNode[]>([]);
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
 
   // Rename state
   const [renameTarget, setRenameTarget] = useState<SessionSummary | null>(null);
@@ -128,6 +133,34 @@ const PastExperimentsList: React.FC = () => {
     getLineageTree(controller.signal).then((tree) => setLineageNodes(tree.nodes)).catch(() => setLineageNodes([]));
     return () => controller.abort();
   }, []);
+
+  const lineageBySession = useMemo(() => {
+    const map = new Map<string, LineageNode>();
+    for (const node of lineageNodes) if (node.session_id) map.set(node.session_id, node);
+    return map;
+  }, [lineageNodes]);
+
+  const statusOptions = useMemo(
+    () => Array.from(new Set(sessions.map((s) => s.state || s.status || 'unknown'))).sort(),
+    [sessions],
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return sessions.filter((s) => {
+      const status = s.state || s.status || 'unknown';
+      if (statusFilter !== 'all' && status !== statusFilter) return false;
+      if (!q) return true;
+      return [s.name, s.environment_id, s.algorithm_name, s.session_id].some((v) => v?.toLowerCase().includes(q));
+    });
+  }, [sessions, query, statusFilter]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const pageStart = (safePage - 1) * PAGE_SIZE;
+  const pageSessions = filtered.slice(pageStart, pageStart + PAGE_SIZE);
+
+  useEffect(() => { setPage(1); }, [query, statusFilter]);
 
   const handleOpenRename = (s: SessionSummary, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -181,29 +214,51 @@ const PastExperimentsList: React.FC = () => {
     }
   };
 
-  if (loading) return (
-    <div className="studio-page space-y-4">
-      <Skeleton className="h-8 w-48" />
-      {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-16 w-full" />)}
-    </div>
-  );
-
   return (
     <div className="studio-page space-y-6">
       <PageHeader
-        eyebrow="Analyze / Library"
         title="Past experiments"
         description="Review outcomes, recover provenance, rename, or manage previous reinforcement-learning sessions."
-        meta={<Badge variant="outline" className="font-mono">{sessions.length} recorded sessions</Badge>}
+        meta={loading ? undefined : <Badge variant="outline" className="font-mono">{sessions.length} recorded sessions</Badge>}
         actions={<Button onClick={() => navigate('/dashboard')}><Plus /> New experiment</Button>}
       />
       <StudyEvidence />
 
-      {sessions.length === 0 ? (
+      {loading ? (
+        <div className="space-y-3" aria-busy="true" aria-label="Loading past experiments">
+          {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-16 w-full" />)}
+        </div>
+      ) : sessions.length === 0 ? (
         <EmptyState icon={FlaskConical} title="No experiments yet" description="Train an agent or submit a queued run to build a reproducible experiment history." action={<Button onClick={() => navigate('/dashboard')}>Open Training Studio</Button>} />
       ) : (
         <div className="space-y-3">
-          {sessions.map(s => (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[220px] flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search by name, environment or algorithm"
+                aria-label="Search past experiments"
+                className="pl-8"
+              />
+            </div>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter by status"
+              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+            >
+              <option value="all">All statuses</option>
+              {statusOptions.map((st) => <option key={st} value={st}>{st.charAt(0).toUpperCase() + st.slice(1)}</option>)}
+            </select>
+          </div>
+          {filtered.length === 0 ? (
+            <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No experiments match. Try a different search or status.</p>
+          ) : null}
+          {pageSessions.map(s => {
+            const lineageNode = lineageBySession.get(s.session_id);
+            return (
             <Card
               key={s.session_id}
               className="group cursor-pointer transition-all hover:border-primary/30 hover:shadow-md"
@@ -246,9 +301,9 @@ const PastExperimentsList: React.FC = () => {
 
                   {/* Actions (Rename & Delete) */}
                   <div className="flex items-center gap-1">
-                    {lineageNodes.find((node) => node.session_id === s.session_id) ? (
+                    {lineageNode ? (
                       <Button asChild variant="ghost" size="sm" className="h-8 text-muted-foreground hover:text-primary">
-                        <Link to={`/experiments/lineage?node=${lineageNodes.find((node) => node.session_id === s.session_id)!.id}`} onClick={(event) => event.stopPropagation()}><Network className="h-4 w-4" />Open in lineage</Link>
+                        <Link to={`/experiments/lineage?node=${lineageNode.id}`} onClick={(event) => event.stopPropagation()}><Network className="h-4 w-4" />Open in lineage</Link>
                       </Button>
                     ) : null}
                     <Button
@@ -275,7 +330,18 @@ const PastExperimentsList: React.FC = () => {
                 </div>
               </CardContent>
             </Card>
-          ))}
+            );
+          })}
+          {filtered.length > PAGE_SIZE ? (
+            <nav className="flex flex-wrap items-center justify-between gap-3 pt-2 text-sm text-muted-foreground" aria-label="Past experiments pagination">
+              <span role="status" aria-live="polite">Showing {pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, filtered.length)} of {filtered.length}</span>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)} aria-label="Previous page"><ChevronLeft />Previous</Button>
+                <span>Page {safePage} of {pageCount}</span>
+                <Button variant="outline" size="sm" disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)} aria-label="Next page">Next<ChevronRight /></Button>
+              </div>
+            </nav>
+          ) : null}
         </div>
       )}
 

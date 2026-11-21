@@ -141,7 +141,8 @@ export function RLCycleGraph(props: RLCycleGraphProps) {
   }, []);
   const leaveInspection = useCallback(() => {
     if (inspectionRef.current?.pinned) return;
-    leaveTimer.current = setTimeout(closeInspection, 350);
+    clearTimeout(leaveTimer.current);
+    leaveTimer.current = setTimeout(() => { if (!inspectionRef.current?.pinned) closeInspection(); }, 350);
   }, [closeInspection]);
   useEffect(() => () => clearTimeout(leaveTimer.current), []);
 

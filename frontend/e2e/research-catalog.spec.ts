@@ -43,6 +43,7 @@ test("Projects and Experiments show distinct saved work and organize an existing
   await page.getByRole("link", { name: /Open experiments/i }).click();
   await expect(page).toHaveURL(/\/experiments\?project=prj_cartpole/);
   await expect(page.getByRole("heading", { name: "Experiments", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Show 1 legacy session/ }).click();
   await expect(page.getByText("CartPole DQN control")).toBeVisible();
 });
 
@@ -69,6 +70,8 @@ test("Experiments creates a durable draft and opens its real detail", async ({ p
 
   await page.goto("/experiments");
   await expect(page.getByRole("heading", { name: "Experiments", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show 1 legacy session" })).toBeVisible();
+  await page.getByRole("button", { name: "Show 1 legacy session" }).click();
   await expect(page.getByText("CartPole DQN control")).toBeVisible();
   await page.getByRole("button", { name: "New experiment" }).click();
   await page.getByLabel("Experiment name").fill("Learning rate control");
@@ -76,7 +79,7 @@ test("Experiments creates a durable draft and opens its real detail", async ({ p
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page).toHaveURL(/\/experiments\/lin_draft$/);
   await expect(page.getByRole("heading", { name: created.name })).toBeVisible();
-  await expect(page.getByText("This draft is saved. Training has not started.")).toBeVisible();
+  await expect(page.getByText(/This draft is saved\. Training has not started/)).toBeVisible();
 });
 
 test("Projects and Experiments fit a mobile viewport", async ({ page }) => {
@@ -85,6 +88,8 @@ test("Projects and Experiments fit a mobile viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   for (const route of ["/overview", "/experiments"]) {
     await page.goto(route);
+    const showLegacy = page.getByRole("button", { name: /Show 1 legacy session/ });
+    if (await showLegacy.isVisible().catch(() => false)) await showLegacy.click();
     await expect(page.getByText("CartPole DQN control")).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   }

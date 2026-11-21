@@ -1,6 +1,6 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Job } from '@/types/job';
+import { Job, jobEpisodeLabel, jobProgressPercent } from '@/types/job';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -60,7 +60,7 @@ const JobCard = ({ job, onPause, onResume, onStop, onWatch, onClick }: JobCardPr
     return `${mins}m ${secs}s`;
   };
 
-  const progress = (job.currentEpisode / job.episodes) * 100;
+  const progress = jobProgressPercent(job);
   const rewardTrend = job.averageReward > job.bestReward * 0.9 ? 'up' : 
                       job.averageReward < job.bestReward * 0.5 ? 'down' : 'stable';
 
@@ -108,7 +108,7 @@ const JobCard = ({ job, onPause, onResume, onStop, onWatch, onClick }: JobCardPr
         <div className="space-y-2 text-xs">
           <div className="flex justify-between">
             <span className="text-muted-foreground">Episode:</span>
-            <span className="font-medium">{job.currentEpisode} / {job.episodes}</span>
+            <span className="font-medium">{jobEpisodeLabel(job)}</span>
           </div>
           <div className="flex justify-between items-center">
             <span className="text-muted-foreground">Reward:</span>
@@ -144,7 +144,7 @@ const JobCard = ({ job, onPause, onResume, onStop, onWatch, onClick }: JobCardPr
 
         {/* Progress Bar */}
         <Progress 
-          value={progress} 
+          value={progress ?? 0} 
           className={`h-2 ${job.status === 'running' ? 'animate-pulse' : ''}`}
         />
 

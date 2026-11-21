@@ -6,13 +6,13 @@ import {
   Braces,
   CircleAlert,
   LockKeyhole,
-  PackageCheck,
   RefreshCw,
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { IS_PUBLIC_MODE } from "@/config/public-mode";
 import {
   compileRunPlan,
   formatConfidence,
@@ -23,6 +23,7 @@ import {
   saveRunPlanForHandoff,
 } from "./policy-artifact-data";
 import { PolicyRegistry } from "./PolicyRegistry";
+import { gateLabel } from "./policy-evidence";
 import { CheckpointArchive } from "./CheckpointArchive";
 import "./policy-artifacts.css";
 
@@ -113,18 +114,17 @@ export default function PolicyLibrary() {
   };
 
   return (
-    <main className={`policy-page${candidateId ? " policy-page--candidate" : ""}`}>
-      <header className="policy-hero">
+    <div className={`policy-page${candidateId ? " policy-page--candidate" : ""}`}>
+      <div className="policy-hero">
         <div>
-          <span className="policy-eyebrow"><PackageCheck /> A collection of robot skills</span>
-          <h1>Policy Library</h1>
+          <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">Policy Library</h1>
           <p>Watch a skill. Inspect the evidence. Take the policy.</p>
         </div>
-      </header>
+      </div>
 
-      {!candidateId && <PolicyRegistry refreshToken={registryVersion} onTotalChange={setPolicyTotal} />}
+      {(!candidateId || IS_PUBLIC_MODE) && <PolicyRegistry refreshToken={registryVersion} onTotalChange={setPolicyTotal} />}
 
-      {candidateId && <section className="policy-section" aria-labelledby="promotion-candidates-title">
+      {candidateId && !IS_PUBLIC_MODE && <section className="policy-section" aria-labelledby="promotion-candidates-title">
         <div className="policy-section__heading">
           <div><span className="policy-eyebrow">From a training run</span><h2 id="promotion-candidates-title">Review policy candidate</h2></div>
           <p>Registration requires evaluation recorded by the server against a saved checkpoint.</p>
@@ -137,17 +137,17 @@ export default function PolicyLibrary() {
           <article className="policy-candidate-review">
             <div className="policy-candidate-review__top">
               <div>
-                <span className="policy-eyebrow">{candidate.status === "eligible" ? "Eligible for private registration" : `Evaluation ${candidate.status.replaceAll("_", " ")}`}</span>
+                <span className="policy-eyebrow">{candidate.status === "eligible" ? "Eligible for private registration" : `Evaluation: ${gateLabel(candidate.status).toLowerCase()}`}</span>
                 <h3>{candidate.environment?.id ?? candidate.source?.environment_id ?? "Saved checkpoint"} · {candidate.algorithm?.id ?? candidate.source?.algorithm_name ?? "Policy"}</h3>
                 <p>Source run <strong>{candidate.run_id}</strong> · checkpoint <strong>{candidate.checkpoint_id}</strong></p>
               </div>
-              <span className="policy-badge policy-badge--private"><LockKeyhole />Private</span>
+              {!IS_PUBLIC_MODE && <span className="policy-badge policy-badge--private"><LockKeyhole />Private</span>}
             </div>
             {candidate.evaluation ? (
               <div className="policy-candidate-review__evidence">
                 <EvidenceMetric label="Mean return" value={candidate.evaluation.estimate != null ? candidate.evaluation.confidence_interval ? formatConfidence(candidate.evaluation as Parameters<typeof formatConfidence>[0]) : candidate.evaluation.estimate.toFixed(1) : "—"} detail="Declared evaluation protocol" />
                 <EvidenceMetric label="Seed coverage" value={`${candidate.evaluation.completed_seeds ?? 0} / ${candidate.evaluation.planned_seeds ?? "—"} seeds`} detail={candidate.evaluation.protocol_revision ?? "Protocol pending"} />
-                <EvidenceMetric label="Gate" value={candidate.evaluation.gate_decision ?? candidate.status} detail={candidate.evaluation.threshold != null ? `Threshold ${candidate.evaluation.threshold}` : "Threshold pending"} />
+                <EvidenceMetric label="Gate" value={gateLabel(candidate.evaluation.gate_decision ?? candidate.status)} detail={candidate.evaluation.threshold != null ? `Threshold ${candidate.evaluation.threshold}` : "Threshold pending"} />
               </div>
             ) : <p>Evaluation results are still pending.</p>}
             {candidate.evaluation?.episodes?.length ? (
@@ -158,7 +158,7 @@ export default function PolicyLibrary() {
                     <li key={episode.seed}>
                       <strong>Seed {episode.seed}</strong>
                       <span>Return {Number.isFinite(episode.return) ? episode.return.toFixed(1) : "—"}</span>
-                      <span>{episode.success ? "Target met" : episode.failure_label?.replaceAll("_", " ") ?? "Target missed"}</span>
+                      <span>{episode.success ? "Target met" : episode.failure_label?.replace(/_/g, " ") ?? "Target missed"}</span>
                     </li>
                   ))}
                 </ul>
@@ -177,9 +177,9 @@ export default function PolicyLibrary() {
         )}
       </section>}
 
-      {candidateId && <PolicyRegistry refreshToken={registryVersion} onTotalChange={setPolicyTotal} />}
+      {(candidateId && !IS_PUBLIC_MODE) && <PolicyRegistry refreshToken={registryVersion} onTotalChange={setPolicyTotal} />}
 
-      <details className="policy-advanced"><summary>Checkpoint archive & baseline experiment tools</summary>
+      {!IS_PUBLIC_MODE && <details className="policy-advanced"><summary>Checkpoint archive & baseline experiment tools</summary>
       <CheckpointArchive onTotalChange={setCheckpointTotal} />
 
       <section className="policy-section policy-compiler" aria-labelledby="describe-behavior-title">
@@ -234,7 +234,7 @@ export default function PolicyLibrary() {
         </div>
       </section>
 
-      </details>
-    </main>
+      </details>}
+    </div>
   );
 }

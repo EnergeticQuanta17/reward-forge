@@ -45,6 +45,8 @@ for (const width of [390, 1487]) {
     expect(box!.x + box!.width).toBeLessThanOrEqual(width);
     expect(box!.y + box!.height).toBeLessThanOrEqual(900);
     await page.screenshot({ path: `../output/playwright/loop-edge-inspector-${width}.png` });
+    // Park the pointer away from the graph so a late fit-view re-layout cannot re-hover the edge label and reopen the preview.
+    await page.mouse.move(0, 0);
     await page.keyboard.press('Escape');
     await expect(popup).toHaveCount(0);
   });

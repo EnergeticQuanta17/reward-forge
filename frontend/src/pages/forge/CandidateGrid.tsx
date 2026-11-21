@@ -8,9 +8,12 @@ export function CandidateGrid({
   candidates,
   direction = "maximize",
   onSelectCandidate,
+  winnerId: validatedWinnerId,
 }: {
   candidates: RewardCandidate[];
   direction?: "maximize" | "minimize";
+  /** Winner picked by multi-seed validation; overrides the search-score ranking. */
+  winnerId?: string | null;
   onSelectCandidate?: (candidate: RewardCandidate) => void;
 }) {
   // Group candidates by generation
@@ -28,14 +31,11 @@ export function CandidateGrid({
   // Track expanded state for each generation (default: newest expanded)
   const [collapsedGens, setCollapsedGens] = useState<Record<number, boolean>>({});
 
-  const toggleGen = (gen: number) => {
-    setCollapsedGens((prev) => ({ ...prev, [gen]: !prev[gen] }));
-  };
-
   const labelById = useMemo(() => new Map(candidates.map((c) => [c.id, c.label])), [candidates]);
 
   // Best candidate without a high-severity hacking flag (mirrors backend rank_candidates).
   const winnerId = useMemo(() => {
+    if (validatedWinnerId) return validatedWinnerId;
     const valid = candidates.filter(
       (c) => c.status === "evaluated" && c.score != null && !(c.flags || []).some((f) => f.severity === "high")
     );
@@ -44,7 +44,18 @@ export function CandidateGrid({
       direction === "maximize" ? (b.score ?? 0) - (a.score ?? 0) : (a.score ?? 0) - (b.score ?? 0)
     );
     return sorted[0].id;
-  }, [candidates, direction]);
+  }, [candidates, direction, validatedWinnerId]);
+
+  // Default open: the generation holding the winner, else the newest. User toggles override.
+  const defaultOpenGen = useMemo(() => {
+    const winner = candidates.find((c) => c.id === winnerId);
+    if (winner) return winner.generation ?? 0;
+    return groupedByGen.length ? groupedByGen[0][0] : 0;
+  }, [candidates, winnerId, groupedByGen]);
+
+  const toggleGen = (gen: number) => {
+    setCollapsedGens((prev) => ({ ...prev, [gen]: !(prev[gen] ?? gen !== defaultOpenGen) }));
+  };
 
   if (!candidates || candidates.length === 0) {
     return (
@@ -55,18 +66,19 @@ export function CandidateGrid({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {groupedByGen.map(([gen, cands]) => {
-        const isCollapsed = collapsedGens[gen] ?? false;
+        const isCollapsed = collapsedGens[gen] ?? gen !== defaultOpenGen;
 
         return (
-          <div key={gen} className="space-y-3">
+          <div key={gen} className="space-y-2">
             {/* Generation Section Header */}
-            <div className="flex items-center justify-between border-b border-border/60 pb-2">
+            <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
               <button
                 type="button"
                 onClick={() => toggleGen(gen)}
-                className="flex items-center gap-2 text-left hover:text-foreground transition-colors group"
+                aria-expanded={!isCollapsed}
+                className="flex min-h-6 items-center gap-2 text-left hover:text-foreground transition-colors group"
               >
                 {isCollapsed ? (
                   <ChevronRight className="size-4 text-muted-foreground group-hover:text-foreground" />
@@ -74,17 +86,20 @@ export function CandidateGrid({
                   <ChevronDown className="size-4 text-muted-foreground group-hover:text-foreground" />
                 )}
                 <span className="font-heading text-sm font-semibold">
-                  Generation {gen}
+                  Generation {gen + 1}
                 </span>
                 <span className="font-mono text-xs text-muted-foreground">
                   ({cands.length} {cands.length === 1 ? "candidate" : "candidates"})
                 </span>
+                {gen === defaultOpenGen && winnerId && cands.some((c) => c.id === winnerId) && (
+                  <span className="text-xs font-medium text-muted-foreground">· has the winner</span>
+                )}
               </button>
             </div>
 
             {/* Candidates Grid */}
             {!isCollapsed && (
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-x-3 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
                 {cands.map((cand) => (
                   <CandidateCard
                     key={cand.id}

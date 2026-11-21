@@ -1,0 +1,1022 @@
+{
+  "forge_id": "forge_f03f739ba546",
+  "goal": "Make the cheetah do continuous backflips: as many full backward somersaults as possible in one episode, landing each one and flipping again rather than lying on its back.",
+  "environment_id": "HalfCheetah-v5",
+  "algorithm_id": "PPO",
+  "preset": "quick",
+  "status": "completed",
+  "headline": "Forge reward beat the default reward on Net backward somersaults per episode: 4.25 vs -0.54 (+4.79, 95% CI [+4.17, +5.61], 3 seeds each).",
+  "created_at": "2026-11-15T15:37:00.167155Z",
+  "updated_at": "2026-11-15T16:32:28.184818Z",
+  "contract": {
+    "interpretation": "- Goal: rotate torso backwards (nose up, over the back) repeatedly\n- Success: at least 5 full backward rotations per 1000-step episode\n- Exploit: lying on its back or rocking in place doesn't count\n- Exploit: front flips count negative, they undo progress\n- Note: no termination; torso pitch angle is unwrapped, so it counts flips",
+    "fitness": {
+      "description": "Net backward somersaults per episode",
+      "per_step_expression": "-obs[1] / 6.2832",
+      "aggregate": "final",
+      "direction": "maximize",
+      "success_threshold": 5.0
+    },
+    "ambiguities": [
+      "Whether a flip must land on the feet; the fitness only counts net rotation, landing is checked by the judge",
+      "Backflips while drifting forwards or backwards both count"
+    ],
+    "candidates": [
+      {
+        "label": "Backward spin rate",
+        "strategy": "Reward backward pitch angular velocity directly, with a light control cost. Simple dense signal; may learn to spin on its back.",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "spin_back",
+            "expression": "clip(-obs[10], -10, 10)",
+            "weight": 0.5,
+            "intent": "Pay for pitching backwards, penalise pitching forwards."
+          },
+          {
+            "name": "ctrl_cost",
+            "expression": "action[0]**2 + action[1]**2 + action[2]**2 + action[3]**2 + action[4]**2 + action[5]**2",
+            "weight": -0.05,
+            "intent": "Discourage wasteful max torque."
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "Rotation progress + airtime",
+        "strategy": "Pay for net backward rotation per step (angle delta, potential-style) plus a bonus for getting the torso high off the ground so flips happen in the air.",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "rot_progress",
+            "expression": "clip((prev_obs[1] - obs[1]) * 20, -5, 5)",
+            "weight": 1.0,
+            "intent": "Reward each step of backward rotation; forward rotation is penalised."
+          },
+          {
+            "name": "airtime",
+            "expression": "clip(info['torso_z'] - 0.6, 0, 0.6)",
+            "weight": 2.0,
+            "intent": "Encourage jumping so rotations are aerial, not rolling on the back."
+          },
+          {
+            "name": "ctrl_cost",
+            "expression": "action[0]**2 + action[1]**2 + action[2]**2 + action[3]**2 + action[4]**2 + action[5]**2",
+            "weight": -0.03,
+            "intent": "Mild torque cost."
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "Spin, but never rest upside down",
+        "strategy": "Backward spin reward, boosted when airborne, plus a penalty for resting upside down without rotating, to stop the lie-on-back exploit.",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "spin_back",
+            "expression": "clip(-obs[10], -10, 10) * (1.0 if info['torso_z'] > 0.4 else 0.4)",
+            "weight": 0.5,
+            "intent": "Backward spin, worth more when the body is off the ground."
+          },
+          {
+            "name": "stuck_on_back",
+            "expression": "1.0 if cos(obs[1]) < -0.5 and abs(obs[10]) < 1.0 else 0.0",
+            "weight": -1.0,
+            "intent": "Penalise lying upside down without rotating."
+          },
+          {
+            "name": "ctrl_cost",
+            "expression": "action[0]**2 + action[1]**2 + action[2]**2 + action[3]**2 + action[4]**2 + action[5]**2",
+            "weight": -0.05,
+            "intent": "Mild torque cost."
+          }
+        ],
+        "parent_candidate_id": null
+      }
+    ],
+    "training_timesteps": 300000
+  },
+  "provenance": {
+    "engine": "agent",
+    "llm_provider": "mcp-agent",
+    "prompt_version": "forge-v2",
+    "llm_model": "claude-code 2.1.325",
+    "usage": {
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": null
+    }
+  },
+  "best_candidate": {
+    "id": "forge_f03f739ba546_c_g1_1",
+    "forge_id": "forge_f03f739ba546",
+    "generation": 1,
+    "parent_id": "forge_f03f739ba546_c_g0_2",
+    "label": "Angle delta + stuck penalty",
+    "strategy": "Candidate 2 with the angle-delta rotation reward instead of angular velocity, keeping the penalty for resting upside down.",
+    "base_reward_mode": "replace",
+    "terms": [
+      {
+        "name": "rot_progress",
+        "expression": "clip((prev_obs[1] - obs[1]) * 20, -5, 5)",
+        "weight": 1.0,
+        "intent": "Reward each step of backward rotation."
+      },
+      {
+        "name": "stuck_on_back",
+        "expression": "1.0 if cos(obs[1]) < -0.5 and abs(obs[10]) < 1.0 else 0.0",
+        "weight": -1.0,
+        "intent": "Penalise lying upside down without rotating."
+      },
+      {
+        "name": "airtime",
+        "expression": "clip(info['torso_z'] - 0.6, 0, 0.6)",
+        "weight": 2.0,
+        "intent": "Encourage aerial rotation."
+      },
+      {
+        "name": "ctrl_cost",
+        "expression": "action[0]**2 + action[1]**2 + action[2]**2 + action[3]**2 + action[4]**2 + action[5]**2",
+        "weight": -0.03,
+        "intent": "Mild torque cost."
+      }
+    ],
+    "status": "evaluated",
+    "failure_reason": null,
+    "policy_id": "forge_forge_f03f739ba546_forge_f03f739ba546_c_g1_1",
+    "job_ids": [
+      "17288c2e-f691-4263-88b3-054f843101c4"
+    ],
+    "session_ids": [
+      "sessionid-1794758171424-ceiglc97h"
+    ],
+    "evaluation": {
+      "checkpoint_sha256": "cd67c60e38700de98f4c43edf03504484122f2daf2a70524aad0c7ac356bc97a",
+      "environment_id": "HalfCheetah-v5",
+      "algorithm_id": "PPO",
+      "seeds": [
+        42,
+        43,
+        44,
+        45,
+        46
+      ],
+      "episodes": [
+        {
+          "seed": 42,
+          "return_env": -386.7246,
+          "return_shaped": 568.9681,
+          "fitness": 4.6762,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.6572,
+            "sign_flip_rate": 0.3517
+          },
+          "term_sums": {
+            "rot_progress": 522.7761856783416,
+            "stuck_on_back": -33.0,
+            "airtime": 128.44581850770217,
+            "ctrl_cost": -49.25393694105785
+          }
+        },
+        {
+          "seed": 43,
+          "return_env": -601.0612,
+          "return_shaped": 563.3192,
+          "fitness": 5.0056,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.6704,
+            "sign_flip_rate": 0.3711
+          },
+          "term_sums": {
+            "rot_progress": 536.1563249720648,
+            "stuck_on_back": -53.0,
+            "airtime": 131.16418417008632,
+            "ctrl_cost": -51.001330748214535
+          }
+        },
+        {
+          "seed": 44,
+          "return_env": -415.0409,
+          "return_shaped": 677.3179,
+          "fitness": 5.6411,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.6519,
+            "sign_flip_rate": 0.3747
+          },
+          "term_sums": {
+            "rot_progress": 637.8978116141403,
+            "stuck_on_back": -51.0,
+            "airtime": 139.19279162202687,
+            "ctrl_cost": -48.772753087425365
+          }
+        },
+        {
+          "seed": 45,
+          "return_env": -357.4634,
+          "return_shaped": 548.6512,
+          "fitness": 4.493,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.6434,
+            "sign_flip_rate": 0.3487
+          },
+          "term_sums": {
+            "rot_progress": 518.3462535623444,
+            "stuck_on_back": -42.0,
+            "airtime": 120.22453096430534,
+            "ctrl_cost": -47.91954170745723
+          }
+        },
+        {
+          "seed": 46,
+          "return_env": -365.3653,
+          "return_shaped": 660.6125,
+          "fitness": 5.4324,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.6561,
+            "sign_flip_rate": 0.3437
+          },
+          "term_sums": {
+            "rot_progress": 589.1456699390696,
+            "stuck_on_back": -32.0,
+            "airtime": 152.67262986977627,
+            "ctrl_cost": -49.205827979755526
+          }
+        }
+      ],
+      "fitness_mean": 5.0497,
+      "fitness_std": 0.4353,
+      "env_return_mean": -425.1311,
+      "shaped_return_mean": 603.7738,
+      "mean_return": -425.1311,
+      "mean_fitness": 5.0497,
+      "mean_shaped_return": 603.7738,
+      "episode_length_mean": 500.0,
+      "termination_rate": 0.0,
+      "video_url": "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4.mp4",
+      "replay_url": "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4.mp4",
+      "keyframe_urls": [
+        "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-0.jpg",
+        "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-1.jpg",
+        "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-2.jpg",
+        "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-3.jpg",
+        "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-4.jpg",
+        "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-5.jpg"
+      ],
+      "keyframe_paths": [
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-0.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-1.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-2.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-3.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-4.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-5.jpg"
+      ],
+      "evaluated_at": "2026-11-15T16:01:42.962376Z"
+    },
+    "diagnostics": {
+      "fitness_mean": 5.0497,
+      "fitness_std": 0.4353,
+      "success_rate": 0.6,
+      "env_return_mean": -425.1311,
+      "shaped_return_mean": 603.7738,
+      "episode_length_mean": 500.0,
+      "termination_rate": 0.0,
+      "term_share": {
+        "rot_progress": 0.713,
+        "stuck_on_back": 0.0536,
+        "airtime": 0.1708,
+        "ctrl_cost": 0.0626
+      },
+      "train_curve": [
+        {
+          "episode": 1,
+          "shaped_return": -500.41,
+          "fitness": -0.53,
+          "length": 1000
+        },
+        {
+          "episode": 7,
+          "shaped_return": 28.33,
+          "fitness": -0.02,
+          "length": 1000
+        },
+        {
+          "episode": 13,
+          "shaped_return": 35.8,
+          "fitness": -0.02,
+          "length": 1000
+        },
+        {
+          "episode": 19,
+          "shaped_return": 28.12,
+          "fitness": -0.02,
+          "length": 1000
+        },
+        {
+          "episode": 25,
+          "shaped_return": 30.28,
+          "fitness": 0.01,
+          "length": 1000
+        },
+        {
+          "episode": 31,
+          "shaped_return": 50.59,
+          "fitness": -0.04,
+          "length": 1000
+        },
+        {
+          "episode": 37,
+          "shaped_return": 29.45,
+          "fitness": 0.07,
+          "length": 1000
+        },
+        {
+          "episode": 43,
+          "shaped_return": -72.38,
+          "fitness": 0.47,
+          "length": 1000
+        },
+        {
+          "episode": 49,
+          "shaped_return": 43.94,
+          "fitness": -0.0,
+          "length": 1000
+        },
+        {
+          "episode": 55,
+          "shaped_return": -575.88,
+          "fitness": -0.54,
+          "length": 1000
+        },
+        {
+          "episode": 61,
+          "shaped_return": -148.83,
+          "fitness": 0.51,
+          "length": 1000
+        },
+        {
+          "episode": 67,
+          "shaped_return": -120.18,
+          "fitness": 0.48,
+          "length": 1000
+        },
+        {
+          "episode": 73,
+          "shaped_return": 20.49,
+          "fitness": 0.47,
+          "length": 1000
+        },
+        {
+          "episode": 79,
+          "shaped_return": -357.05,
+          "fitness": 0.48,
+          "length": 1000
+        },
+        {
+          "episode": 85,
+          "shaped_return": -289.25,
+          "fitness": 0.49,
+          "length": 1000
+        },
+        {
+          "episode": 91,
+          "shaped_return": -51.86,
+          "fitness": 1.46,
+          "length": 1000
+        },
+        {
+          "episode": 97,
+          "shaped_return": -183.06,
+          "fitness": 0.54,
+          "length": 1000
+        },
+        {
+          "episode": 103,
+          "shaped_return": -222.79,
+          "fitness": 0.47,
+          "length": 1000
+        },
+        {
+          "episode": 109,
+          "shaped_return": -6.89,
+          "fitness": 1.42,
+          "length": 1000
+        },
+        {
+          "episode": 115,
+          "shaped_return": -35.9,
+          "fitness": 1.53,
+          "length": 1000
+        },
+        {
+          "episode": 121,
+          "shaped_return": 181.2,
+          "fitness": 2.56,
+          "length": 1000
+        },
+        {
+          "episode": 127,
+          "shaped_return": -144.06,
+          "fitness": 0.53,
+          "length": 1000
+        },
+        {
+          "episode": 133,
+          "shaped_return": 360.03,
+          "fitness": 3.47,
+          "length": 1000
+        },
+        {
+          "episode": 139,
+          "shaped_return": 126.72,
+          "fitness": 1.77,
+          "length": 1000
+        },
+        {
+          "episode": 145,
+          "shaped_return": 165.24,
+          "fitness": 2.99,
+          "length": 1000
+        },
+        {
+          "episode": 151,
+          "shaped_return": 355.12,
+          "fitness": 3.0,
+          "length": 1000
+        },
+        {
+          "episode": 157,
+          "shaped_return": 334.72,
+          "fitness": 2.49,
+          "length": 1000
+        },
+        {
+          "episode": 163,
+          "shaped_return": 241.51,
+          "fitness": 2.07,
+          "length": 1000
+        },
+        {
+          "episode": 169,
+          "shaped_return": 240.38,
+          "fitness": 2.56,
+          "length": 1000
+        },
+        {
+          "episode": 175,
+          "shaped_return": 221.78,
+          "fitness": 1.58,
+          "length": 1000
+        },
+        {
+          "episode": 181,
+          "shaped_return": 232.78,
+          "fitness": 1.98,
+          "length": 1000
+        },
+        {
+          "episode": 187,
+          "shaped_return": 334.55,
+          "fitness": 2.49,
+          "length": 1000
+        },
+        {
+          "episode": 193,
+          "shaped_return": 306.89,
+          "fitness": 2.48,
+          "length": 1000
+        },
+        {
+          "episode": 199,
+          "shaped_return": 386.78,
+          "fitness": 3.02,
+          "length": 1000
+        },
+        {
+          "episode": 205,
+          "shaped_return": 428.38,
+          "fitness": 3.43,
+          "length": 1000
+        },
+        {
+          "episode": 211,
+          "shaped_return": 446.1,
+          "fitness": 3.47,
+          "length": 1000
+        },
+        {
+          "episode": 217,
+          "shaped_return": 389.28,
+          "fitness": 3.41,
+          "length": 1000
+        },
+        {
+          "episode": 223,
+          "shaped_return": 381.83,
+          "fitness": 2.27,
+          "length": 1000
+        },
+        {
+          "episode": 229,
+          "shaped_return": 369.19,
+          "fitness": 3.53,
+          "length": 1000
+        },
+        {
+          "episode": 235,
+          "shaped_return": 419.44,
+          "fitness": 3.58,
+          "length": 1000
+        },
+        {
+          "episode": 241,
+          "shaped_return": 361.55,
+          "fitness": 3.21,
+          "length": 1000
+        },
+        {
+          "episode": 247,
+          "shaped_return": 684.5,
+          "fitness": 4.95,
+          "length": 1000
+        },
+        {
+          "episode": 253,
+          "shaped_return": 619.06,
+          "fitness": 5.51,
+          "length": 1000
+        },
+        {
+          "episode": 259,
+          "shaped_return": 649.47,
+          "fitness": 5.48,
+          "length": 1000
+        },
+        {
+          "episode": 265,
+          "shaped_return": 752.66,
+          "fitness": 7.54,
+          "length": 1000
+        },
+        {
+          "episode": 271,
+          "shaped_return": 443.12,
+          "fitness": 3.29,
+          "length": 1000
+        },
+        {
+          "episode": 277,
+          "shaped_return": 491.24,
+          "fitness": 3.57,
+          "length": 1000
+        },
+        {
+          "episode": 283,
+          "shaped_return": 711.62,
+          "fitness": 6.43,
+          "length": 1000
+        },
+        {
+          "episode": 289,
+          "shaped_return": 738.56,
+          "fitness": 6.44,
+          "length": 1000
+        },
+        {
+          "episode": 295,
+          "shaped_return": 606.31,
+          "fitness": 4.47,
+          "length": 1000
+        },
+        {
+          "episode": 301,
+          "shaped_return": 572.84,
+          "fitness": 5.23,
+          "length": 1000
+        }
+      ],
+      "flags": []
+    },
+    "flags": [],
+    "judge": {
+      "alignment": 8,
+      "behavior_summary": "Continuous backward rotation, ~5 full flips per 500 steps; keyframes cycle upright, rearing vertical, upside down, upright again, so it does return to its feet between flips.",
+      "matches_goal": true,
+      "concerns": [
+        "Rotations stay close to the ground (push-over tumbles more than high aerial flips)"
+      ],
+      "skipped": null
+    },
+    "score": 5.0497,
+    "lineage_node_id": "lin_8ce4ab5f92aa",
+    "validation_errors": [
+      "Term 'stuck_on_back' was 0.0 on every random-action dry-run step: fine for a guard or penalty that fires on rare states, otherwise it may be a dead term"
+    ],
+    "created_at": "2026-11-15T15:55:55.274719Z",
+    "updated_at": "2026-11-15T16:02:10.322880Z"
+  },
+  "candidate_count": 6,
+  "evaluated_count": 5,
+  "reflections": [
+    {
+      "analysis": "**Angle-delta rewards beat raw angular velocity.** Paying for net backward rotation each step (`prev_obs[1] - obs[1]`) gave 4.3 flips per 500-step episode, and the spin-rate + stuck-penalty variant gave 3.9. Plain backward angular velocity (0.52) found the classic exploit: half a flip, then lying on its back wiggling, which the judge flagged as misaligned.\n\n**What's still missing:** the rotations look like ground tumbles more than aerial flips, and candidate 2 still rests upside down at times. Neither reaches the 5-flip target.\n\n**Next generation:**\n- Refine the winner with stronger airtime and a lie-on-back penalty.\n- Swap candidate 2's angular-velocity term for the angle delta, keeping the stuck penalty.\n- New: angle delta that only pays full value when airborne, so tumbling on the ground is worth less.",
+      "per_candidate": [
+        {
+          "candidate_id": "forge_f03f739ba546_c_g0_0",
+          "verdict": "hacking",
+          "reason": "Half a flip then lies on its back; spin-rate reward doesn't punish resting upside down."
+        },
+        {
+          "candidate_id": "forge_f03f739ba546_c_g0_1",
+          "verdict": "promising",
+          "reason": "Best fitness (4.32), steady backward rotation; flips are low to the ground."
+        },
+        {
+          "candidate_id": "forge_f03f739ba546_c_g0_2",
+          "verdict": "promising",
+          "reason": "3.94 flips, stuck penalty helps but it still rests upside down sometimes."
+        }
+      ],
+      "next_candidates": [
+        {
+          "label": "Progress + big air + no lying",
+          "strategy": "Winner's angle-delta reward with a stronger airtime bonus and a penalty for lying low on its back.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "rot_progress",
+              "expression": "clip((prev_obs[1] - obs[1]) * 20, -5, 5)",
+              "weight": 1.0,
+              "intent": "Reward each step of backward rotation."
+            },
+            {
+              "name": "airtime",
+              "expression": "clip(info['torso_z'] - 0.6, 0, 0.8)",
+              "weight": 3.0,
+              "intent": "Bigger bonus for getting the torso high."
+            },
+            {
+              "name": "lying_on_back",
+              "expression": "1.0 if cos(obs[1]) < -0.7 and info['torso_z'] < 0.35 else 0.0",
+              "weight": -1.0,
+              "intent": "Penalise lying low and upside down."
+            },
+            {
+              "name": "ctrl_cost",
+              "expression": "action[0]**2 + action[1]**2 + action[2]**2 + action[3]**2 + action[4]**2 + action[5]**2",
+              "weight": -0.03,
+              "intent": "Mild torque cost."
+            }
+          ],
+          "parent_candidate_id": "forge_f03f739ba546_c_g0_1"
+        },
+        {
+          "label": "Angle delta + stuck penalty",
+          "strategy": "Candidate 2 with the angle-delta rotation reward instead of angular velocity, keeping the penalty for resting upside down.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "rot_progress",
+              "expression": "clip((prev_obs[1] - obs[1]) * 20, -5, 5)",
+              "weight": 1.0,
+              "intent": "Reward each step of backward rotation."
+            },
+            {
+              "name": "stuck_on_back",
+              "expression": "1.0 if cos(obs[1]) < -0.5 and abs(obs[10]) < 1.0 else 0.0",
+              "weight": -1.0,
+              "intent": "Penalise lying upside down without rotating."
+            },
+            {
+              "name": "airtime",
+              "expression": "clip(info['torso_z'] - 0.6, 0, 0.6)",
+              "weight": 2.0,
+              "intent": "Encourage aerial rotation."
+            },
+            {
+              "name": "ctrl_cost",
+              "expression": "action[0]**2 + action[1]**2 + action[2]**2 + action[3]**2 + action[4]**2 + action[5]**2",
+              "weight": -0.03,
+              "intent": "Mild torque cost."
+            }
+          ],
+          "parent_candidate_id": "forge_f03f739ba546_c_g0_2"
+        },
+        {
+          "label": "Aerial-only rotation credit",
+          "strategy": "Angle-delta reward worth full value only while airborne (torso above 0.5 m), 30% on the ground, so the policy learns to jump into flips rather than roll.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "air_rotation",
+              "expression": "clip((prev_obs[1] - obs[1]) * 20, -5, 5) * (1.0 if info['torso_z'] > 0.5 else 0.3)",
+              "weight": 1.2,
+              "intent": "Rotation counts most when in the air."
+            },
+            {
+              "name": "jump",
+              "expression": "clip(obs[9], 0, 3)",
+              "weight": 0.3,
+              "intent": "Reward upward torso velocity to start flips with a jump."
+            },
+            {
+              "name": "ctrl_cost",
+              "expression": "action[0]**2 + action[1]**2 + action[2]**2 + action[3]**2 + action[4]**2 + action[5]**2",
+              "weight": -0.03,
+              "intent": "Mild torque cost."
+            }
+          ],
+          "parent_candidate_id": null
+        }
+      ],
+      "generation": 0,
+      "created_at": "2026-11-15T15:55:55.272803Z"
+    }
+  ],
+  "flagged_candidates": [
+    {
+      "id": "forge_f03f739ba546_c_g0_0",
+      "label": "Backward spin rate",
+      "generation": 0,
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 2/10): Does about half a backflip, then lies on its back for the rest of the episode wiggling its legs.",
+          "values": {
+            "alignment": 2,
+            "summary": "Does about half a backflip, then lies on its back for the rest of the episode wiggling its legs."
+          }
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "baseline": {
+      "metric": "fitness",
+      "estimate": -0.53632,
+      "confidence_interval": {
+        "lower": -0.53916,
+        "upper": -0.53416,
+        "level": 0.95,
+        "method": "percentile_bootstrap_10000",
+        "unit": "independent_training_seed"
+      },
+      "independent_training_runs": 3,
+      "planned_training_runs": 3,
+      "evaluation_episodes": 15,
+      "per_training_seed": [
+        {
+          "training_seed": 11,
+          "estimate": -0.53916
+        },
+        {
+          "training_seed": 23,
+          "estimate": -0.53564
+        },
+        {
+          "training_seed": 37,
+          "estimate": -0.53416
+        }
+      ],
+      "failed_training_seeds": [],
+      "missing_training_seeds": [],
+      "incomplete_training_seeds": [],
+      "issues": [],
+      "comparable": true,
+      "claim_ready": false,
+      "limitations": [
+        "Small-sample bootstrap intervals can underestimate uncertainty.",
+        "Failed training runs are retained and prevent a complete-study claim.",
+        "Evaluation episodes are averaged within checkpoint before aggregation."
+      ],
+      "video_url": "/videos/forge-eval-7298a128-8e02-45a7-8c4c-97f8151ecedd.mp4"
+    },
+    "treatment": {
+      "metric": "fitness",
+      "estimate": 4.249086666666667,
+      "confidence_interval": {
+        "lower": 3.6332,
+        "upper": 5.0713,
+        "level": 0.95,
+        "method": "percentile_bootstrap_10000",
+        "unit": "independent_training_seed"
+      },
+      "independent_training_runs": 3,
+      "planned_training_runs": 3,
+      "evaluation_episodes": 15,
+      "per_training_seed": [
+        {
+          "training_seed": 11,
+          "estimate": 4.0427599999999995
+        },
+        {
+          "training_seed": 23,
+          "estimate": 5.0713
+        },
+        {
+          "training_seed": 37,
+          "estimate": 3.6332
+        }
+      ],
+      "failed_training_seeds": [],
+      "missing_training_seeds": [],
+      "incomplete_training_seeds": [],
+      "issues": [],
+      "comparable": true,
+      "claim_ready": false,
+      "limitations": [
+        "Small-sample bootstrap intervals can underestimate uncertainty.",
+        "Failed training runs are retained and prevent a complete-study claim.",
+        "Evaluation episodes are averaged within checkpoint before aggregation.",
+        "The winner was chosen from 2 finalists on these same validation seeds, so the gap to the baseline may be slightly optimistic."
+      ],
+      "video_url": "/videos/forge-eval-edea7039-cae6-43da-862e-8244a27d9d2e.mp4",
+      "candidate_id": "forge_f03f739ba546_c_g1_1",
+      "finalists": [
+        {
+          "candidate_id": "forge_f03f739ba546_c_g1_1",
+          "label": "Angle delta + stuck penalty",
+          "search_score": 5.0497,
+          "validation_estimate": 4.249086666666667
+        },
+        {
+          "candidate_id": "forge_f03f739ba546_c_g0_1",
+          "label": "Rotation progress + airtime",
+          "search_score": 4.3228,
+          "validation_estimate": 2.4629399999999997
+        }
+      ]
+    },
+    "comparison": {
+      "comparable": true,
+      "estimate": 4.785406666666667,
+      "confidence_interval": {
+        "lower": 4.16736,
+        "upper": 5.606939999999999,
+        "level": 0.95,
+        "method": "paired_percentile_bootstrap_10000",
+        "unit": "independent_training_seed_block"
+      },
+      "paired_training_seeds": 3,
+      "claim_ready": false,
+      "reason": "Native return difference; paired by the predeclared training seeds."
+    },
+    "created_at": "2026-11-15T16:19:04.304605Z"
+  },
+  "validation_outcome": "better",
+  "ceiling_caveat": null,
+  "candidates": [
+    {
+      "id": "forge_f03f739ba546_c_g0_0",
+      "generation": 0,
+      "label": "Backward spin rate",
+      "strategy": "Reward backward pitch angular velocity directly, with a light control cost. Simple dense signal; may learn to spin on its back.",
+      "status": "evaluated",
+      "score": 0.5198,
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 2/10): Does about half a backflip, then lies on its back for the rest of the episode wiggling its legs.",
+          "values": {
+            "alignment": 2,
+            "summary": "Does about half a backflip, then lies on its back for the rest of the episode wiggling its legs."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-a53bba85-cc3d-4b6a-97c7-ce869faa2bd8.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-a53bba85-cc3d-4b6a-97c7-ce869faa2bd8-frame-0.jpg",
+          "/videos/forge-eval-a53bba85-cc3d-4b6a-97c7-ce869faa2bd8-frame-1.jpg",
+          "/videos/forge-eval-a53bba85-cc3d-4b6a-97c7-ce869faa2bd8-frame-2.jpg",
+          "/videos/forge-eval-a53bba85-cc3d-4b6a-97c7-ce869faa2bd8-frame-3.jpg",
+          "/videos/forge-eval-a53bba85-cc3d-4b6a-97c7-ce869faa2bd8-frame-4.jpg",
+          "/videos/forge-eval-a53bba85-cc3d-4b6a-97c7-ce869faa2bd8-frame-5.jpg"
+        ],
+        "env_return_mean": -162.8921,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_f03f739ba546_c_g0_1",
+      "generation": 0,
+      "label": "Rotation progress + airtime",
+      "strategy": "Pay for net backward rotation per step (angle delta, potential-style) plus a bonus for getting the torso high off the ground so flips happen in the air.",
+      "status": "evaluated",
+      "score": 4.3228,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-794e3033-e8d1-4472-a944-f1b2173f0836.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-794e3033-e8d1-4472-a944-f1b2173f0836-frame-0.jpg",
+          "/videos/forge-eval-794e3033-e8d1-4472-a944-f1b2173f0836-frame-1.jpg",
+          "/videos/forge-eval-794e3033-e8d1-4472-a944-f1b2173f0836-frame-2.jpg",
+          "/videos/forge-eval-794e3033-e8d1-4472-a944-f1b2173f0836-frame-3.jpg",
+          "/videos/forge-eval-794e3033-e8d1-4472-a944-f1b2173f0836-frame-4.jpg",
+          "/videos/forge-eval-794e3033-e8d1-4472-a944-f1b2173f0836-frame-5.jpg"
+        ],
+        "env_return_mean": -370.1081,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_f03f739ba546_c_g0_2",
+      "generation": 0,
+      "label": "Spin, but never rest upside down",
+      "strategy": "Backward spin reward, boosted when airborne, plus a penalty for resting upside down without rotating, to stop the lie-on-back exploit.",
+      "status": "evaluated",
+      "score": 3.9382,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-91ec7f91-8326-465c-b1a2-625dbd7e9dc0.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-91ec7f91-8326-465c-b1a2-625dbd7e9dc0-frame-0.jpg",
+          "/videos/forge-eval-91ec7f91-8326-465c-b1a2-625dbd7e9dc0-frame-1.jpg",
+          "/videos/forge-eval-91ec7f91-8326-465c-b1a2-625dbd7e9dc0-frame-2.jpg",
+          "/videos/forge-eval-91ec7f91-8326-465c-b1a2-625dbd7e9dc0-frame-3.jpg",
+          "/videos/forge-eval-91ec7f91-8326-465c-b1a2-625dbd7e9dc0-frame-4.jpg",
+          "/videos/forge-eval-91ec7f91-8326-465c-b1a2-625dbd7e9dc0-frame-5.jpg"
+        ],
+        "env_return_mean": -277.439,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_f03f739ba546_c_g1_0",
+      "generation": 1,
+      "label": "Progress + big air + no lying",
+      "strategy": "Winner's angle-delta reward with a stronger airtime bonus and a penalty for lying low on its back.",
+      "status": "failed",
+      "score": null,
+      "flags": [],
+      "evaluation": null
+    },
+    {
+      "id": "forge_f03f739ba546_c_g1_1",
+      "generation": 1,
+      "label": "Angle delta + stuck penalty",
+      "strategy": "Candidate 2 with the angle-delta rotation reward instead of angular velocity, keeping the penalty for resting upside down.",
+      "status": "evaluated",
+      "score": 5.0497,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-0.jpg",
+          "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-1.jpg",
+          "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-2.jpg",
+          "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-3.jpg",
+          "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-4.jpg",
+          "/videos/forge-eval-17288c2e-f691-4263-88b3-054f843101c4-frame-5.jpg"
+        ],
+        "env_return_mean": -425.1311,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_f03f739ba546_c_g1_2",
+      "generation": 1,
+      "label": "Aerial-only rotation credit",
+      "strategy": "Angle-delta reward worth full value only while airborne (torso above 0.5 m), 30% on the ground, so the policy learns to jump into flips rather than roll.",
+      "status": "evaluated",
+      "score": 3.8182,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-aa0e98fc-ab63-4c90-a25e-d8a8446fbf57.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-aa0e98fc-ab63-4c90-a25e-d8a8446fbf57-frame-0.jpg",
+          "/videos/forge-eval-aa0e98fc-ab63-4c90-a25e-d8a8446fbf57-frame-1.jpg",
+          "/videos/forge-eval-aa0e98fc-ab63-4c90-a25e-d8a8446fbf57-frame-2.jpg",
+          "/videos/forge-eval-aa0e98fc-ab63-4c90-a25e-d8a8446fbf57-frame-3.jpg",
+          "/videos/forge-eval-aa0e98fc-ab63-4c90-a25e-d8a8446fbf57-frame-4.jpg",
+          "/videos/forge-eval-aa0e98fc-ab63-4c90-a25e-d8a8446fbf57-frame-5.jpg"
+        ],
+        "env_return_mean": -420.7216,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    }
+  ]
+}

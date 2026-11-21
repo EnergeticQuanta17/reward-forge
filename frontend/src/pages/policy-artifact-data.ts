@@ -1,4 +1,5 @@
 import { API_BASE } from "@/lib/backend";
+import type { ForgeValidation } from "./forge/forge-data";
 
 export type RevisionRef = { id: string; revision: string };
 
@@ -38,26 +39,38 @@ export type PolicyRevision = {
       gate_decision: "passed" | "failed" | "inconclusive";
     } | null;
   };
-  source: {
-    study_id?: string;
+  // Every lineage field is optional: Reward Forge promotions record only what the search run
+  // actually produced (no experiment, config hash, or git revision of their own).
+  source?: {
+    study_id?: string | null;
     run_key?: string;
-    checkpoint_digest?: string;
-    experiment_id: string;
-    run_id: string;
-    checkpoint_path: string;
-    config_hash: string;
-    git_revision: string;
-    reward_revision: string;
+    checkpoint_digest?: string | null;
+    experiment_id?: string;
+    run_id?: string;
+    checkpoint_path?: string;
+    config_hash?: string;
+    git_revision?: string;
+    reward_revision?: string;
+    notes?: string;
   };
-  model: { format: "stable-baselines3-zip" | "rl-studio-sb3-package" | "microduck-onnx-package" | "microduck-residual-package"; framework: string; framework_version: string };
-  spaces: { observation: string; action: string; action_meanings: string[] };
-  normalization: { observations: string; rewards: string; actions: string };
-  seed_set: number[];
-  evaluation: PolicyEvaluation;
-  compatibility: { runtimes: string[]; onnx_status: "not_exported" | "exported" };
-  known_limitations: string[];
-  bundle: { format: string; contents: string[] };
+  model?: { format: PolicyModelFormat; framework: string; framework_version: string | null };
+  spaces?: { observation: string; action: string; action_meanings?: string[] };
+  normalization?: { observations: string; rewards: string; actions: string };
+  seed_set?: number[];
+  evaluation?: Partial<Omit<PolicyEvaluation, "confidence_interval">> & {
+    confidence_interval?: PolicyEvaluation["confidence_interval"] | null;
+    evaluation_episodes?: number | null;
+  } | null;
+  compatibility?: { runtimes?: string[]; onnx_status?: "not_exported" | "exported" };
+  known_limitations?: string[];
+  bundle?: { format: string; contents: string[] };
+  fitness?: { description?: string; direction?: string; aggregate?: string; per_step_expression?: string; success_threshold?: number | null } | null;
+  score?: number | null;
+  /** Reward Forge promotions: the run's multi-seed validation block (winner vs default reward). */
+  validation_summary?: ForgeValidation | null;
 };
+
+export type PolicyModelFormat = "stable-baselines3-zip" | "rl-studio-sb3-package" | "microduck-onnx-package" | "microduck-residual-package";
 
 export type PolicyArtifact = {
   id: string;
@@ -173,13 +186,13 @@ export type PolicyPromotionRequest = {
   task_summary: string;
   environment: RevisionRef;
   algorithm: RevisionRef;
-  source: PolicyRevision["source"];
-  model: PolicyRevision["model"];
-  spaces: PolicyRevision["spaces"];
-  normalization: PolicyRevision["normalization"];
+  source: NonNullable<PolicyRevision["source"]>;
+  model: NonNullable<PolicyRevision["model"]>;
+  spaces: NonNullable<PolicyRevision["spaces"]>;
+  normalization: NonNullable<PolicyRevision["normalization"]>;
   seed_set: number[];
   evaluation: PolicyEvaluation;
-  compatibility: PolicyRevision["compatibility"];
+  compatibility: NonNullable<PolicyRevision["compatibility"]>;
   known_limitations: string[];
 };
 

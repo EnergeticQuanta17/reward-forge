@@ -5,25 +5,20 @@ test.describe("CartPole RL Studio & Explainability E2E Tests", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
   });
 
-  test("Workspace button is clickable from all subpages and navigates to overview", async ({ page }) => {
+  test("Experiments nav link is reachable from all subpages and leads to the experiments hub", async ({ page }) => {
     const subpages = [
       "/dashboard",
       "/environments",
       "/algorithms",
       "/reward-policy",
-      "/environment-customization",
-      "/experiment-queue",
-      "/past-experiments",
-      "/custom-algorithm-upload",
-      "/hyperparameter-optimization",
-      "/playground",
+      "/lab",
     ];
 
     for (const subpage of subpages) {
       await page.goto(subpage, { waitUntil: "domcontentloaded" });
-      const workspaceLink = page.getByRole("link", { name: "Workspace" }).first();
-      await expect(workspaceLink).toBeVisible();
-      await expect(workspaceLink).toHaveAttribute("href", "/overview");
+      const experimentsLink = page.getByRole("link", { name: /^Experiments/ }).first();
+      await expect(experimentsLink).toBeVisible();
+      await expect(experimentsLink).toHaveAttribute("href", "/experiments");
     }
   });
 
@@ -145,7 +140,7 @@ test.describe("CartPole RL Studio & Explainability E2E Tests", () => {
     await expect(page.getByRole("tab", { name: /Episode reward chart/i })).toBeVisible();
 
     // Secondary tools stay reachable after the primary training setup.
-    await page.locator("summary").filter({ hasText: "Tools and advanced settings" }).click();
+    await page.locator("summary").filter({ hasText: "More tools" }).click();
     await expect(page.getByRole("button", { name: /Reset/i }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: /Submit as Job/i }).first()).toBeVisible();
   });
@@ -263,11 +258,18 @@ test.describe("CartPole RL Studio & Explainability E2E Tests", () => {
     };
 
     // Route XRL endpoints using robust globbing
-    await page.route("**/xrl/episodes/**", async (route) => {
-      await route.fulfill({
-        status: 200,
-        headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" },
-        body: JSON.stringify(mockCartPoleEpisode),
+    // The page now loads episode data over the WebSocket (get_explainable_episode_data), not REST.
+    await page.routeWebSocket("**/ws", (socket) => {
+      socket.onMessage((raw) => {
+        const request = JSON.parse(String(raw));
+        const sessionId = request.data?.session_id;
+        if (request.type === "initialize_session") {
+          socket.send(JSON.stringify({ type: "session_initialized", data: { session_id: sessionId, success: true, session_exists: true } }));
+        } else if (request.type === "get_session_status") {
+          socket.send(JSON.stringify({ type: "session_status", data: { session_id: sessionId, status: { algorithm_name: "DQN", environment_id: "CartPole-v1" } } }));
+        } else if (request.type === "get_explainable_episode_data") {
+          socket.send(JSON.stringify({ type: "explainable_episode_data", data: { session_id: sessionId, episode_data: mockCartPoleEpisode } }));
+        }
       });
     });
 
@@ -293,11 +295,11 @@ test.describe("CartPole RL Studio & Explainability E2E Tests", () => {
     await expect(page.getByText(/Action Decision at Step 1/i)).toBeVisible();
     await expect(page.getByText("Push Cart Right").first()).toBeVisible();
     await expect(page.getByText("88%").first()).toBeVisible();
-    await expect(page.getByText("Critical Recovery Maneuver")).toBeVisible();
+    await expect(page.getByText("Concentrated feature sensitivity")).toBeVisible();
     await expect(page.getByText(/counteract positive pole angle tilt/i)).toBeVisible();
 
     // Verify Feature Attribution (SHAP sensitivity)
-    await expect(page.getByText("Feature Attribution (SHAP Sensitivity)")).toBeVisible();
+    await expect(page.getByText("Feature sensitivity (finite differences)")).toBeVisible();
     await expect(page.getByText("Primary Driver").first()).toBeVisible();
     await expect(page.getByText("54%").first()).toBeVisible();
 
@@ -312,6 +314,6 @@ test.describe("CartPole RL Studio & Explainability E2E Tests", () => {
     await expect(page.getByText("Push Cart Left").first()).toBeVisible();
 
     // Verify Heatmap
-    await expect(page.getByText("Observation Space Confidence Heatmap")).toBeVisible();
+    await expect(page.getByText("Measured action scores")).toBeVisible();
   });
 });

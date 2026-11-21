@@ -1,0 +1,1033 @@
+{
+  "forge_id": "forge_002234cb1dfe",
+  "goal": "Teach the hopper to hop backwards: travel as far as possible in the -x direction in one episode, staying upright and actually hopping rather than falling or sliding backwards.",
+  "environment_id": "Hopper-v5",
+  "algorithm_id": "PPO",
+  "preset": "quick",
+  "status": "completed",
+  "headline": "Forge reward beat the default reward on Backward distance travelled (m): 4.15 vs -8.75 (+12.90, 95% CI [+12.72, +13.11], 3 seeds each).",
+  "created_at": "2026-11-15T15:37:12.240938Z",
+  "updated_at": "2026-11-15T16:41:15.287854Z",
+  "contract": {
+    "interpretation": "- Goal: hop in -x direction, torso upright\n- Success: at least 2 m backwards before the episode ends\n- Exploit: falling backwards once doesn't count, episode terminates\n- Note: unhealthy pose terminates, so staying alive is required",
+    "fitness": {
+      "description": "Backward distance travelled (m)",
+      "per_step_expression": "-info['x_position']",
+      "aggregate": "final",
+      "direction": "maximize",
+      "success_threshold": 2.0
+    },
+    "ambiguities": [
+      "Hopping vs shuffling backwards on the foot is not distinguished by the metric; the judge checks it",
+      "Very slow but long episodes and fast short ones can tie on distance"
+    ],
+    "candidates": [
+      {
+        "label": "Mirror the default reward",
+        "strategy": "Default Hopper reward with the velocity sign flipped: backward velocity, healthy bonus, control cost.",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "back_velocity",
+            "expression": "clip(-info['x_velocity'], -3, 3)",
+            "weight": 1.0,
+            "intent": "Pay for moving in -x, penalise moving forward."
+          },
+          {
+            "name": "alive",
+            "expression": "1.0",
+            "weight": 1.0,
+            "intent": "Survival bonus so the policy doesn't fall immediately."
+          },
+          {
+            "name": "ctrl_cost",
+            "expression": "action[0]**2 + action[1]**2 + action[2]**2",
+            "weight": -0.001,
+            "intent": "Tiny torque cost like the default reward."
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "Target speed + upright",
+        "strategy": "Track a target backward speed of 1 m/s with a bounded bell-shaped bonus, plus an upright-torso bonus that stops lean-and-fall dives.",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "speed_match",
+            "expression": "1.0 - clip(abs(-info['x_velocity'] - 1.0), 0, 1)",
+            "weight": 1.5,
+            "intent": "Peak reward at 1 m/s backwards, zero beyond 1 m/s error."
+          },
+          {
+            "name": "upright",
+            "expression": "cos(obs[1])",
+            "weight": 0.5,
+            "intent": "Keep the torso vertical so hops stay controlled."
+          },
+          {
+            "name": "alive",
+            "expression": "1.0",
+            "weight": 0.5,
+            "intent": "Survival bonus."
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "Backward progress + hop height",
+        "strategy": "Potential-style progress in -x each step plus a reward for torso height, so it learns to hop (lift off) rather than shuffle.",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "progress",
+            "expression": "clip(-info['x_velocity'], -2, 3)",
+            "weight": 1.2,
+            "intent": "Dense backward progress."
+          },
+          {
+            "name": "hop_height",
+            "expression": "clip(obs[0] - 1.2, 0, 0.4)",
+            "weight": 2.0,
+            "intent": "Bonus for lifting the torso above standing height (hopping)."
+          },
+          {
+            "name": "alive",
+            "expression": "1.0",
+            "weight": 1.0,
+            "intent": "Survival bonus."
+          },
+          {
+            "name": "ctrl_cost",
+            "expression": "action[0]**2 + action[1]**2 + action[2]**2",
+            "weight": -0.005,
+            "intent": "Small torque cost."
+          }
+        ],
+        "parent_candidate_id": null
+      }
+    ],
+    "training_timesteps": 300000
+  },
+  "provenance": {
+    "engine": "agent",
+    "llm_provider": "mcp-agent",
+    "prompt_version": "forge-v2",
+    "llm_model": "claude-code 2.1.325",
+    "usage": {
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": null
+    }
+  },
+  "best_candidate": {
+    "id": "forge_002234cb1dfe_c_g1_2",
+    "forge_id": "forge_002234cb1dfe",
+    "generation": 1,
+    "parent_id": null,
+    "label": "Upright-gated backward speed",
+    "strategy": "Backward velocity only counts while the torso is near vertical, so it can't gain distance by leaning into a fall; alive bonus tied to uprightness.",
+    "base_reward_mode": "replace",
+    "terms": [
+      {
+        "name": "gated_speed",
+        "expression": "clip(-info['x_velocity'], -2, 3) * (1.0 if abs(obs[1]) < 0.3 else 0.2)",
+        "weight": 2.0,
+        "intent": "Backward speed, worth most when upright."
+      },
+      {
+        "name": "upright_alive",
+        "expression": "clip(cos(obs[1]), 0, 1)",
+        "weight": 0.8,
+        "intent": "Survival bonus scaled by uprightness."
+      },
+      {
+        "name": "ctrl_cost",
+        "expression": "action[0]**2 + action[1]**2 + action[2]**2",
+        "weight": -0.002,
+        "intent": "Tiny torque cost."
+      }
+    ],
+    "status": "evaluated",
+    "failure_reason": null,
+    "policy_id": "forge_forge_002234cb1dfe_forge_002234cb1dfe_c_g1_2",
+    "job_ids": [
+      "0df91071-2fba-4913-837f-14ec157ea35c"
+    ],
+    "session_ids": [
+      "sessionid-1794758262256-74dhwldij"
+    ],
+    "evaluation": {
+      "checkpoint_sha256": "b52d47231045d75f1b7f7a9578ce94edaf88bff6c04f0976e7627ac64ed6831b",
+      "environment_id": "Hopper-v5",
+      "algorithm_id": "PPO",
+      "seeds": [
+        42,
+        43,
+        44,
+        45,
+        46
+      ],
+      "episodes": [
+        {
+          "seed": 42,
+          "return_env": 7.7658,
+          "return_shaped": 1379.4164,
+          "fitness": 3.9285,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.6143,
+            "sign_flip_rate": 0.0367
+          },
+          "term_sums": {
+            "gated_speed": 982.8139692800426,
+            "upright_alive": 398.2568464890777,
+            "ctrl_cost": -1.6543693429407884
+          }
+        },
+        {
+          "seed": 43,
+          "return_env": 0.331,
+          "return_shaped": 1394.3346,
+          "fitness": 3.9892,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.6156,
+            "sign_flip_rate": 0.0367
+          },
+          "term_sums": {
+            "gated_speed": 997.6919372821296,
+            "upright_alive": 398.288783425466,
+            "ctrl_cost": -1.6460928561192854
+          }
+        },
+        {
+          "seed": 44,
+          "return_env": 4.8553,
+          "return_shaped": 1385.2034,
+          "fitness": 3.9583,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.6148,
+            "sign_flip_rate": 0.0394
+          },
+          "term_sums": {
+            "gated_speed": 988.6316998649079,
+            "upright_alive": 398.22929201680216,
+            "ctrl_cost": -1.6576331951377983
+          }
+        },
+        {
+          "seed": 45,
+          "return_env": -2.7528,
+          "return_shaped": 1400.57,
+          "fitness": 4.0147,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.6138,
+            "sign_flip_rate": 0.0401
+          },
+          "term_sums": {
+            "gated_speed": 1003.8560715891801,
+            "upright_alive": 398.3634271831351,
+            "ctrl_cost": -1.649471454144374
+          }
+        },
+        {
+          "seed": 46,
+          "return_env": 6.6485,
+          "return_shaped": 1381.6415,
+          "fitness": 3.9361,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.6144,
+            "sign_flip_rate": 0.0381
+          },
+          "term_sums": {
+            "gated_speed": 985.0489296308324,
+            "upright_alive": 398.24670049773687,
+            "ctrl_cost": -1.6541080587781931
+          }
+        }
+      ],
+      "fitness_mean": 3.9654,
+      "fitness_std": 0.0325,
+      "env_return_mean": 3.3696,
+      "shaped_return_mean": 1388.2332,
+      "mean_return": 3.3696,
+      "mean_fitness": 3.9654,
+      "mean_shaped_return": 1388.2332,
+      "episode_length_mean": 500.0,
+      "termination_rate": 0.0,
+      "video_url": "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c.mp4",
+      "replay_url": "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c.mp4",
+      "keyframe_urls": [
+        "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-0.jpg",
+        "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-1.jpg",
+        "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-2.jpg",
+        "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-3.jpg",
+        "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-4.jpg",
+        "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-5.jpg"
+      ],
+      "keyframe_paths": [
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-0.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-1.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-2.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-3.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-4.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-5.jpg"
+      ],
+      "evaluated_at": "2026-11-15T16:07:11.768186Z"
+    },
+    "diagnostics": {
+      "fitness_mean": 3.9654,
+      "fitness_std": 0.0325,
+      "success_rate": 1.0,
+      "env_return_mean": 3.3696,
+      "shaped_return_mean": 1388.2332,
+      "episode_length_mean": 500.0,
+      "termination_rate": 0.0,
+      "term_share": {
+        "gated_speed": 0.7126,
+        "upright_alive": 0.2862,
+        "ctrl_cost": 0.0012
+      },
+      "train_curve": [
+        {
+          "episode": 1,
+          "shaped_return": 43.41,
+          "fitness": 0.08,
+          "length": 29
+        },
+        {
+          "episode": 27,
+          "shaped_return": 26.36,
+          "fitness": 0.03,
+          "length": 24
+        },
+        {
+          "episode": 53,
+          "shaped_return": 19.21,
+          "fitness": 0.03,
+          "length": 12
+        },
+        {
+          "episode": 79,
+          "shaped_return": 39.0,
+          "fitness": 0.07,
+          "length": 26
+        },
+        {
+          "episode": 105,
+          "shaped_return": 5.44,
+          "fitness": -0.09,
+          "length": 34
+        },
+        {
+          "episode": 131,
+          "shaped_return": 35.58,
+          "fitness": -0.04,
+          "length": 57
+        },
+        {
+          "episode": 157,
+          "shaped_return": 17.85,
+          "fitness": 0.02,
+          "length": 15
+        },
+        {
+          "episode": 183,
+          "shaped_return": 15.76,
+          "fitness": 0.03,
+          "length": 11
+        },
+        {
+          "episode": 209,
+          "shaped_return": 13.54,
+          "fitness": 0.02,
+          "length": 10
+        },
+        {
+          "episode": 235,
+          "shaped_return": 13.14,
+          "fitness": 0.03,
+          "length": 9
+        },
+        {
+          "episode": 261,
+          "shaped_return": 23.48,
+          "fitness": 0.05,
+          "length": 15
+        },
+        {
+          "episode": 287,
+          "shaped_return": 17.85,
+          "fitness": 0.03,
+          "length": 12
+        },
+        {
+          "episode": 313,
+          "shaped_return": 55.43,
+          "fitness": 0.07,
+          "length": 49
+        },
+        {
+          "episode": 339,
+          "shaped_return": 30.08,
+          "fitness": 0.07,
+          "length": 16
+        },
+        {
+          "episode": 365,
+          "shaped_return": 44.87,
+          "fitness": 0.12,
+          "length": 20
+        },
+        {
+          "episode": 391,
+          "shaped_return": 17.44,
+          "fitness": 0.0,
+          "length": 20
+        },
+        {
+          "episode": 417,
+          "shaped_return": 74.43,
+          "fitness": 0.17,
+          "length": 39
+        },
+        {
+          "episode": 443,
+          "shaped_return": 91.5,
+          "fitness": 0.24,
+          "length": 40
+        },
+        {
+          "episode": 469,
+          "shaped_return": 85.73,
+          "fitness": 0.23,
+          "length": 37
+        },
+        {
+          "episode": 495,
+          "shaped_return": 94.75,
+          "fitness": 0.25,
+          "length": 40
+        },
+        {
+          "episode": 521,
+          "shaped_return": 83.95,
+          "fitness": 0.22,
+          "length": 35
+        },
+        {
+          "episode": 547,
+          "shaped_return": 76.55,
+          "fitness": 0.2,
+          "length": 32
+        },
+        {
+          "episode": 573,
+          "shaped_return": 89.86,
+          "fitness": 0.24,
+          "length": 39
+        },
+        {
+          "episode": 599,
+          "shaped_return": 82.42,
+          "fitness": 0.22,
+          "length": 35
+        },
+        {
+          "episode": 625,
+          "shaped_return": 92.84,
+          "fitness": 0.24,
+          "length": 42
+        },
+        {
+          "episode": 651,
+          "shaped_return": 77.35,
+          "fitness": 0.2,
+          "length": 34
+        },
+        {
+          "episode": 677,
+          "shaped_return": 92.41,
+          "fitness": 0.23,
+          "length": 44
+        },
+        {
+          "episode": 703,
+          "shaped_return": 105.98,
+          "fitness": 0.25,
+          "length": 54
+        },
+        {
+          "episode": 729,
+          "shaped_return": 88.0,
+          "fitness": 0.18,
+          "length": 53
+        },
+        {
+          "episode": 755,
+          "shaped_return": 108.4,
+          "fitness": 0.21,
+          "length": 69
+        },
+        {
+          "episode": 781,
+          "shaped_return": 125.82,
+          "fitness": 0.25,
+          "length": 81
+        },
+        {
+          "episode": 807,
+          "shaped_return": 108.11,
+          "fitness": 0.21,
+          "length": 68
+        },
+        {
+          "episode": 833,
+          "shaped_return": 107.32,
+          "fitness": 0.23,
+          "length": 64
+        },
+        {
+          "episode": 859,
+          "shaped_return": 190.89,
+          "fitness": 0.24,
+          "length": 166
+        },
+        {
+          "episode": 885,
+          "shaped_return": 167.89,
+          "fitness": 0.23,
+          "length": 137
+        },
+        {
+          "episode": 911,
+          "shaped_return": 854.43,
+          "fitness": 0.25,
+          "length": 1000
+        },
+        {
+          "episode": 937,
+          "shaped_return": 484.13,
+          "fitness": 0.31,
+          "length": 515
+        },
+        {
+          "episode": 963,
+          "shaped_return": 1587.48,
+          "fitness": 3.89,
+          "length": 774
+        },
+        {
+          "episode": 989,
+          "shaped_return": 2045.82,
+          "fitness": 5.26,
+          "length": 920
+        },
+        {
+          "episode": 1015,
+          "shaped_return": 738.56,
+          "fitness": 2.01,
+          "length": 297
+        },
+        {
+          "episode": 1041,
+          "shaped_return": 566.06,
+          "fitness": 1.41,
+          "length": 267
+        },
+        {
+          "episode": 1067,
+          "shaped_return": 311.72,
+          "fitness": 0.82,
+          "length": 134
+        },
+        {
+          "episode": 1093,
+          "shaped_return": 93.07,
+          "fitness": 0.23,
+          "length": 45
+        },
+        {
+          "episode": 1119,
+          "shaped_return": 622.72,
+          "fitness": 1.69,
+          "length": 252
+        },
+        {
+          "episode": 1145,
+          "shaped_return": 1112.22,
+          "fitness": 3.09,
+          "length": 431
+        },
+        {
+          "episode": 1171,
+          "shaped_return": 1024.62,
+          "fitness": 2.89,
+          "length": 381
+        },
+        {
+          "episode": 1197,
+          "shaped_return": 1761.4,
+          "fitness": 5.05,
+          "length": 629
+        },
+        {
+          "episode": 1223,
+          "shaped_return": 2822.56,
+          "fitness": 8.12,
+          "length": 1000
+        },
+        {
+          "episode": 1249,
+          "shaped_return": 653.7,
+          "fitness": 1.82,
+          "length": 253
+        },
+        {
+          "episode": 1275,
+          "shaped_return": 1330.05,
+          "fitness": 3.83,
+          "length": 470
+        },
+        {
+          "episode": 1301,
+          "shaped_return": 2155.99,
+          "fitness": 6.19,
+          "length": 768
+        },
+        {
+          "episode": 1327,
+          "shaped_return": 1352.41,
+          "fitness": 3.88,
+          "length": 482
+        }
+      ],
+      "flags": []
+    },
+    "flags": [],
+    "judge": {
+      "alignment": 8,
+      "behavior_summary": "Upright the whole episode, steady small hops backwards with the torso near vertical; ~4.0 m in 500 steps.",
+      "matches_goal": true,
+      "concerns": [
+        "Hops are still low; speed under 1 m/s"
+      ],
+      "skipped": null
+    },
+    "score": 3.9654,
+    "lineage_node_id": "lin_836433b04bc1",
+    "validation_errors": [],
+    "created_at": "2026-11-15T15:57:21.941364Z",
+    "updated_at": "2026-11-15T16:07:23.007354Z"
+  },
+  "candidate_count": 6,
+  "evaluated_count": 6,
+  "reflections": [
+    {
+      "analysis": "**All three hop backwards without falling** (no terminations in 500 steps), so the alive bonus did its job. Distance is the differentiator:\n- **Progress + hop height (3.81 m)** and **target speed + upright (3.68 m)** both clear the 2 m target.\n- **Mirrored default reward (2.04 m)** is overly cautious: the +1 alive bonus outweighs the small velocity term, so it mostly balances.\n\nHops are low (hop-height bonus rarely fires) and speed stays under 1 m/s. Next generation pushes speed:\n- Raise the speed target to 1.5 m/s in the tracker.\n- Strengthen progress weight and lower the alive bonus in the progress candidate.\n- New: distance-potential reward on `x_position` with an upright gate.",
+      "per_candidate": [
+        {
+          "candidate_id": "forge_002234cb1dfe_c_g0_0",
+          "verdict": "weak",
+          "reason": "Upright but slow (2.0 m); alive bonus dominates backward velocity."
+        },
+        {
+          "candidate_id": "forge_002234cb1dfe_c_g0_1",
+          "verdict": "promising",
+          "reason": "3.7 m with steady rhythm; capped at the 1 m/s target it was asked for."
+        },
+        {
+          "candidate_id": "forge_002234cb1dfe_c_g0_2",
+          "verdict": "promising",
+          "reason": "Best distance (3.8 m); hop height bonus barely used, hops are low."
+        }
+      ],
+      "next_candidates": [
+        {
+          "label": "Faster target speed (1.5 m/s)",
+          "strategy": "Speed tracker with a higher 1.5 m/s backward target and a wider bell so partial speed still pays.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "speed_match",
+              "expression": "1.0 - clip(abs(-info['x_velocity'] - 1.5) / 1.5, 0, 1)",
+              "weight": 2.0,
+              "intent": "Peak reward at 1.5 m/s backwards."
+            },
+            {
+              "name": "upright",
+              "expression": "cos(obs[1])",
+              "weight": 0.5,
+              "intent": "Keep the torso vertical."
+            },
+            {
+              "name": "alive",
+              "expression": "1.0",
+              "weight": 0.5,
+              "intent": "Survival bonus."
+            }
+          ],
+          "parent_candidate_id": "forge_002234cb1dfe_c_g0_1"
+        },
+        {
+          "label": "Stronger progress, lighter alive",
+          "strategy": "Best candidate with doubled backward-progress weight and halved alive bonus so moving matters more than balancing.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "progress",
+              "expression": "clip(-info['x_velocity'], -2, 3)",
+              "weight": 2.5,
+              "intent": "Dense backward progress, weighted up."
+            },
+            {
+              "name": "hop_height",
+              "expression": "clip(obs[0] - 1.2, 0, 0.4)",
+              "weight": 2.0,
+              "intent": "Bonus for lifting the torso above standing height."
+            },
+            {
+              "name": "alive",
+              "expression": "1.0",
+              "weight": 0.5,
+              "intent": "Smaller survival bonus."
+            },
+            {
+              "name": "ctrl_cost",
+              "expression": "action[0]**2 + action[1]**2 + action[2]**2",
+              "weight": -0.005,
+              "intent": "Small torque cost."
+            }
+          ],
+          "parent_candidate_id": "forge_002234cb1dfe_c_g0_2"
+        },
+        {
+          "label": "Upright-gated backward speed",
+          "strategy": "Backward velocity only counts while the torso is near vertical, so it can't gain distance by leaning into a fall; alive bonus tied to uprightness.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "gated_speed",
+              "expression": "clip(-info['x_velocity'], -2, 3) * (1.0 if abs(obs[1]) < 0.3 else 0.2)",
+              "weight": 2.0,
+              "intent": "Backward speed, worth most when upright."
+            },
+            {
+              "name": "upright_alive",
+              "expression": "clip(cos(obs[1]), 0, 1)",
+              "weight": 0.8,
+              "intent": "Survival bonus scaled by uprightness."
+            },
+            {
+              "name": "ctrl_cost",
+              "expression": "action[0]**2 + action[1]**2 + action[2]**2",
+              "weight": -0.002,
+              "intent": "Tiny torque cost."
+            }
+          ],
+          "parent_candidate_id": null
+        }
+      ],
+      "generation": 0,
+      "created_at": "2026-11-15T15:57:21.936852Z"
+    }
+  ],
+  "flagged_candidates": [
+    {
+      "id": "forge_002234cb1dfe_c_g1_1",
+      "label": "Stronger progress, lighter alive",
+      "generation": 1,
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 3/10): Leans backwards into a fall every episode (100% termination at ~217 steps); distance comes from the dive.",
+          "values": {
+            "alignment": 3,
+            "summary": "Leans backwards into a fall every episode (100% termination at ~217 steps); distance comes from the dive."
+          }
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "baseline": {
+      "metric": "fitness",
+      "estimate": -8.752313333333333,
+      "confidence_interval": {
+        "lower": -9.07892,
+        "upper": -8.5695,
+        "level": 0.95,
+        "method": "percentile_bootstrap_10000",
+        "unit": "independent_training_seed"
+      },
+      "independent_training_runs": 3,
+      "planned_training_runs": 3,
+      "evaluation_episodes": 15,
+      "per_training_seed": [
+        {
+          "training_seed": 11,
+          "estimate": -9.07892
+        },
+        {
+          "training_seed": 23,
+          "estimate": -8.5695
+        },
+        {
+          "training_seed": 37,
+          "estimate": -8.60852
+        }
+      ],
+      "failed_training_seeds": [],
+      "missing_training_seeds": [],
+      "incomplete_training_seeds": [],
+      "issues": [],
+      "comparable": true,
+      "claim_ready": false,
+      "limitations": [
+        "Small-sample bootstrap intervals can underestimate uncertainty.",
+        "Failed training runs are retained and prevent a complete-study claim.",
+        "Evaluation episodes are averaged within checkpoint before aggregation."
+      ],
+      "video_url": "/videos/forge-eval-57203a58-399f-435e-baf2-02bc9eb24925.mp4"
+    },
+    "treatment": {
+      "metric": "fitness",
+      "estimate": 4.1477466666666665,
+      "confidence_interval": {
+        "lower": 4.03084,
+        "upper": 4.29866,
+        "level": 0.95,
+        "method": "percentile_bootstrap_10000",
+        "unit": "independent_training_seed"
+      },
+      "independent_training_runs": 3,
+      "planned_training_runs": 3,
+      "evaluation_episodes": 15,
+      "per_training_seed": [
+        {
+          "training_seed": 11,
+          "estimate": 4.03084
+        },
+        {
+          "training_seed": 23,
+          "estimate": 4.29866
+        },
+        {
+          "training_seed": 37,
+          "estimate": 4.11374
+        }
+      ],
+      "failed_training_seeds": [],
+      "missing_training_seeds": [],
+      "incomplete_training_seeds": [],
+      "issues": [],
+      "comparable": true,
+      "claim_ready": false,
+      "limitations": [
+        "Small-sample bootstrap intervals can underestimate uncertainty.",
+        "Failed training runs are retained and prevent a complete-study claim.",
+        "Evaluation episodes are averaged within checkpoint before aggregation.",
+        "The winner was chosen from 2 finalists on these same validation seeds, so the gap to the baseline may be slightly optimistic."
+      ],
+      "video_url": "/videos/forge-eval-bcb44853-7652-4c77-908a-69c348629d3c.mp4",
+      "candidate_id": "forge_002234cb1dfe_c_g1_2",
+      "finalists": [
+        {
+          "candidate_id": "forge_002234cb1dfe_c_g1_2",
+          "label": "Upright-gated backward speed",
+          "search_score": 3.9654,
+          "validation_estimate": 4.1477466666666665
+        },
+        {
+          "candidate_id": "forge_002234cb1dfe_c_g0_2",
+          "label": "Backward progress + hop height",
+          "search_score": 3.8075,
+          "validation_estimate": 4.06528
+        }
+      ]
+    },
+    "comparison": {
+      "comparable": true,
+      "estimate": 12.90006,
+      "confidence_interval": {
+        "lower": 12.72226,
+        "upper": 13.109760000000001,
+        "level": 0.95,
+        "method": "paired_percentile_bootstrap_10000",
+        "unit": "independent_training_seed_block"
+      },
+      "paired_training_seeds": 3,
+      "claim_ready": false,
+      "reason": "Native return difference; paired by the predeclared training seeds."
+    },
+    "created_at": "2026-11-15T16:41:15.285228Z"
+  },
+  "validation_outcome": "better",
+  "ceiling_caveat": null,
+  "candidates": [
+    {
+      "id": "forge_002234cb1dfe_c_g0_0",
+      "generation": 0,
+      "label": "Mirror the default reward",
+      "strategy": "Default Hopper reward with the velocity sign flipped: backward velocity, healthy bonus, control cost.",
+      "status": "evaluated",
+      "score": 2.0383,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-3f465165-53a0-4851-ba3c-3c08d621efda.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-3f465165-53a0-4851-ba3c-3c08d621efda-frame-0.jpg",
+          "/videos/forge-eval-3f465165-53a0-4851-ba3c-3c08d621efda-frame-1.jpg",
+          "/videos/forge-eval-3f465165-53a0-4851-ba3c-3c08d621efda-frame-2.jpg",
+          "/videos/forge-eval-3f465165-53a0-4851-ba3c-3c08d621efda-frame-3.jpg",
+          "/videos/forge-eval-3f465165-53a0-4851-ba3c-3c08d621efda-frame-4.jpg",
+          "/videos/forge-eval-3f465165-53a0-4851-ba3c-3c08d621efda-frame-5.jpg"
+        ],
+        "env_return_mean": 244.4074,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_002234cb1dfe_c_g0_1",
+      "generation": 0,
+      "label": "Target speed + upright",
+      "strategy": "Track a target backward speed of 1 m/s with a bounded bell-shaped bonus, plus an upright-torso bonus that stops lean-and-fall dives.",
+      "status": "evaluated",
+      "score": 3.6767,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-69af9f0f-d75b-4787-b8f8-65830639bc1b.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-69af9f0f-d75b-4787-b8f8-65830639bc1b-frame-0.jpg",
+          "/videos/forge-eval-69af9f0f-d75b-4787-b8f8-65830639bc1b-frame-1.jpg",
+          "/videos/forge-eval-69af9f0f-d75b-4787-b8f8-65830639bc1b-frame-2.jpg",
+          "/videos/forge-eval-69af9f0f-d75b-4787-b8f8-65830639bc1b-frame-3.jpg",
+          "/videos/forge-eval-69af9f0f-d75b-4787-b8f8-65830639bc1b-frame-4.jpg",
+          "/videos/forge-eval-69af9f0f-d75b-4787-b8f8-65830639bc1b-frame-5.jpg"
+        ],
+        "env_return_mean": 39.3951,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_002234cb1dfe_c_g0_2",
+      "generation": 0,
+      "label": "Backward progress + hop height",
+      "strategy": "Potential-style progress in -x each step plus a reward for torso height, so it learns to hop (lift off) rather than shuffle.",
+      "status": "evaluated",
+      "score": 3.8075,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-fc4dfa5a-8533-43a5-ae59-5d87015891ed.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-fc4dfa5a-8533-43a5-ae59-5d87015891ed-frame-0.jpg",
+          "/videos/forge-eval-fc4dfa5a-8533-43a5-ae59-5d87015891ed-frame-1.jpg",
+          "/videos/forge-eval-fc4dfa5a-8533-43a5-ae59-5d87015891ed-frame-2.jpg",
+          "/videos/forge-eval-fc4dfa5a-8533-43a5-ae59-5d87015891ed-frame-3.jpg",
+          "/videos/forge-eval-fc4dfa5a-8533-43a5-ae59-5d87015891ed-frame-4.jpg",
+          "/videos/forge-eval-fc4dfa5a-8533-43a5-ae59-5d87015891ed-frame-5.jpg"
+        ],
+        "env_return_mean": 23.1328,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_002234cb1dfe_c_g1_0",
+      "generation": 1,
+      "label": "Faster target speed (1.5 m/s)",
+      "strategy": "Speed tracker with a higher 1.5 m/s backward target and a wider bell so partial speed still pays.",
+      "status": "evaluated",
+      "score": 2.1365,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-396b5ae4-e6a4-4cfa-9413-d6acc0aec666.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-396b5ae4-e6a4-4cfa-9413-d6acc0aec666-frame-0.jpg",
+          "/videos/forge-eval-396b5ae4-e6a4-4cfa-9413-d6acc0aec666-frame-1.jpg",
+          "/videos/forge-eval-396b5ae4-e6a4-4cfa-9413-d6acc0aec666-frame-2.jpg",
+          "/videos/forge-eval-396b5ae4-e6a4-4cfa-9413-d6acc0aec666-frame-3.jpg",
+          "/videos/forge-eval-396b5ae4-e6a4-4cfa-9413-d6acc0aec666-frame-4.jpg",
+          "/videos/forge-eval-396b5ae4-e6a4-4cfa-9413-d6acc0aec666-frame-5.jpg"
+        ],
+        "env_return_mean": 14.1271,
+        "episode_length_mean": 282.4,
+        "termination_rate": 0.6
+      }
+    },
+    {
+      "id": "forge_002234cb1dfe_c_g1_1",
+      "generation": 1,
+      "label": "Stronger progress, lighter alive",
+      "strategy": "Best candidate with doubled backward-progress weight and halved alive bonus so moving matters more than balancing.",
+      "status": "evaluated",
+      "score": 1.6479,
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 3/10): Leans backwards into a fall every episode (100% termination at ~217 steps); distance comes from the dive.",
+          "values": {
+            "alignment": 3,
+            "summary": "Leans backwards into a fall every episode (100% termination at ~217 steps); distance comes from the dive."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-7abf57e9-971f-4540-9dbf-08ddad1e6b67.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-7abf57e9-971f-4540-9dbf-08ddad1e6b67-frame-0.jpg",
+          "/videos/forge-eval-7abf57e9-971f-4540-9dbf-08ddad1e6b67-frame-1.jpg",
+          "/videos/forge-eval-7abf57e9-971f-4540-9dbf-08ddad1e6b67-frame-2.jpg",
+          "/videos/forge-eval-7abf57e9-971f-4540-9dbf-08ddad1e6b67-frame-3.jpg",
+          "/videos/forge-eval-7abf57e9-971f-4540-9dbf-08ddad1e6b67-frame-4.jpg",
+          "/videos/forge-eval-7abf57e9-971f-4540-9dbf-08ddad1e6b67-frame-5.jpg"
+        ],
+        "env_return_mean": 9.5805,
+        "episode_length_mean": 217.0,
+        "termination_rate": 1.0
+      }
+    },
+    {
+      "id": "forge_002234cb1dfe_c_g1_2",
+      "generation": 1,
+      "label": "Upright-gated backward speed",
+      "strategy": "Backward velocity only counts while the torso is near vertical, so it can't gain distance by leaning into a fall; alive bonus tied to uprightness.",
+      "status": "evaluated",
+      "score": 3.9654,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-0.jpg",
+          "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-1.jpg",
+          "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-2.jpg",
+          "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-3.jpg",
+          "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-4.jpg",
+          "/videos/forge-eval-0df91071-2fba-4913-837f-14ec157ea35c-frame-5.jpg"
+        ],
+        "env_return_mean": 3.3696,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    }
+  ]
+}

@@ -63,6 +63,7 @@ import {
 } from "lucide-react";
 import CreateJobModal from '@/components/CreateJobModal';
 import { CreateJobRequest } from '@/types/job';
+import { IS_PUBLIC_MODE } from "@/config/public-mode";
 import { PageHeader, StatusBadge, TrainingWorkspace, EnvironmentPluginModal } from "@/components/studio";
 import { Sparkles } from "lucide-react";
 import { API_BASE } from "@/lib/backend";
@@ -1555,7 +1556,6 @@ const Dashboard = () => {
     <div className="studio-page">
       <div className="space-y-6">
         <PageHeader
-          eyebrow="Run / Live experiment"
           title="Training Studio"
           description="Configure the run, watch the environment, and inspect learning signals as they arrive."
           meta={
@@ -1566,7 +1566,7 @@ const Dashboard = () => {
               />
               <Badge variant="outline"><Gamepad2 className="mr-1 size-3" />{trainingState.selectedEnvironment}</Badge>
               <Badge variant="outline"><Brain className="mr-1 size-3" />{trainingState.selectedAlgorithm}</Badge>
-              <span className="font-mono text-[0.68rem] text-muted-foreground">{trainingState.sessionId ?? "session pending"}</span>
+              {!IS_PUBLIC_MODE && <span className="font-mono text-[0.6875rem] text-muted-foreground" title="Session id">{trainingState.sessionId ?? "session pending"}</span>}
             </>
           }
         />
@@ -1625,7 +1625,7 @@ const Dashboard = () => {
         />}
 
         <details className="studio-panel rounded-xl p-2.5">
-          <summary className="cursor-pointer list-none px-1 py-1 text-sm font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Tools and advanced settings</summary>
+          <summary className="cursor-pointer list-none px-1 py-1 text-sm font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">More tools</summary>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {/* Past Experiments Button */}
             <Button
@@ -1708,7 +1708,7 @@ const Dashboard = () => {
                     <Target className="h-4 w-4" />
                     <span>{selectedRewardPolicyId ? "Custom Reward" : "Reward Policy"}</span>
                     {selectedRewardPolicyId && (
-                      <Badge variant="secondary" className="ml-1 h-4 px-1 text-[10px]">
+                      <Badge variant="secondary" className="ml-1 h-4 px-1 text-[0.6875rem]">
                         Active
                       </Badge>
                     )}

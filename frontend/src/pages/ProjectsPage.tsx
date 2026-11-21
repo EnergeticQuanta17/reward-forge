@@ -75,7 +75,7 @@ export default function ProjectsPage() {
   };
 
   return (
-    <main className="studio-page research-catalog">
+    <div className="studio-page research-catalog">
       <PageHeader
         eyebrow="Research organization"
         title="Projects"
@@ -143,6 +143,6 @@ export default function ProjectsPage() {
           <DialogFooter><Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button><Button onClick={saveProject} disabled={saving || name.trim().length < 3}>{saving ? "Saving…" : "Create project"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-    </main>
+    </div>
   );
 }

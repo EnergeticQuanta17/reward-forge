@@ -260,7 +260,7 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
             <div className="flex flex-col items-center space-y-4">
               <BarChart3 className="h-16 w-16 text-muted-foreground" />
               <div>
-                <h3 className="text-lg font-semibold text-muted-foreground">No Training Data Available</h3>
+                <h3 className="text-lg font-semibold text-muted-foreground">No training data available</h3>
                 <p className="text-sm text-muted-foreground mt-2" role="status">
                   Waiting for the first completed episode. The reward chart will appear when a recorded episode is available.
                 </p>

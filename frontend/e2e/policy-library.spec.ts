@@ -99,9 +99,10 @@ test("local humanoid detail shows its failed gate, recording and correct reprodu
   };
   await page.route("**/api/policies/pol_local_robot", route => route.fulfill({ json: robot }));
   await page.route("**/api/policies/pol_local_robot/evaluations", route => route.fulfill({ json: { evaluations: [] } }));
-  await page.goto("/policies/pol_local_robot");
+  await page.goto("/policies/pol_local_robot", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Expand all" }).click();
   await expect(page.getByText("Early checkpoint", { exact: true })).toBeVisible();
-  await expect(page.locator(".policy-detail-metrics").getByText("Failed", { exact: true })).toBeVisible();
+  await expect(page.locator(".policy-detail-metrics").getByText("Did not pass", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Recorded policy evaluation")).toHaveAttribute("src", /robot.mp4$/);
   await expect(page.locator(".policy-protocol-strip")).toContainText("humanoid-deterministic-v1");
   await expect(page.getByRole("link", { name: "Fork experiment" })).toHaveCount(0);
@@ -117,22 +118,22 @@ test("policy library waits for a server-evaluated checkpoint rather than promoti
   });
   await page.route("**/api/policy-candidates**", (route) => route.fulfill({ json: { candidates: [], total: 0 } }));
 
-  await page.goto("/policies");
+  await page.goto("/policies", { waitUntil: "domcontentloaded" });
 
   await expect(page.getByRole("heading", { name: "Policy Library" })).toBeVisible();
   await expect(page.getByText("Watch a skill. Inspect the evidence. Take the policy.")).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Humanoid skills/ })).toBeVisible();
-  await expect(page.getByText("No humanoid checkpoints yet")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Saved policies/ })).toBeVisible();
+  await expect(page.getByText("No registered policies yet")).toBeVisible();
   await expect(page.getByRole("heading", { name: /Evaluated checkpoints/ })).toBeVisible();
   await expect(page.getByText("No evaluated checkpoints yet")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open Training Studio" })).toHaveAttribute("href", "/dashboard");
+  await expect(page.getByRole("link", { name: "Open Reward Forge" })).toHaveAttribute("href", "/forge");
   await expect(page.getByRole("button", { name: "Promote checkpoint" })).toHaveCount(0);
 });
 
 test("policy library is honest and safe when persistence is unavailable", async ({ page }) => {
   await page.route("**/api/policies?*", (route) => route.abort("failed"));
 
-  await page.goto("/policies");
+  await page.goto("/policies", { waitUntil: "domcontentloaded" });
 
   await expect(page.getByText("Policy service unavailable")).toBeVisible();
   await expect(page.getByText(/Promotion is disabled until the local backend reconnects/i)).toBeVisible();
@@ -146,7 +147,7 @@ test("describe behavior explains every inferred option before continuing", async
     await route.fulfill({ json: compiledPlan });
   });
 
-  await page.goto("/policies");
+  await page.goto("/policies", { waitUntil: "domcontentloaded" });
   await page.locator(".policy-advanced > summary").click();
   await page.getByLabel("Behavior description").fill("Balance CartPole for at least 195 steps across five evaluation seeds.");
   await page.getByRole("button", { name: "Compile run plan" }).click();
@@ -162,9 +163,12 @@ test("describe behavior explains every inferred option before continuing", async
 });
 
 test("policy library has no document-level overflow on mobile", async ({ page }) => {
-  await page.route("**/api/policies?*", (route) => route.fulfill({ json: { policies: [promotedPolicy] } }));
+  // Filters only appear for longer lists, so mock enough policies to need them.
+  const many = Array.from({ length: 8 }, (_, index) => ({ ...promotedPolicy, id: `pol_m${index}`, name: `Balance policy ${index}`, slug: `balance-policy-m${index}` }));
+  await page.route("**/api/policies?*", (route) => route.fulfill({ json: { policies: many, total: many.length } }));
+  await page.route("**/api/policy-checkpoints?*", (route) => route.fulfill({ json: { checkpoints: [], total: 0, limit: 12, offset: 0 } }));
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/policies");
+  await page.goto("/policies", { waitUntil: "domcontentloaded" });
 
   await expect(page.getByRole("heading", { name: "Policy Library" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Filters" })).toBeVisible();
@@ -191,8 +195,9 @@ test("saved policy registry searches and pages a larger collection", async ({ pa
     const limit = Number(params.get("limit") ?? 12);
     return route.fulfill({ json: { policies: matched.slice(offset, offset + limit), total: matched.length, limit, offset, facets: { environments: ["CartPole-v1"] } } });
   });
+  await page.route("**/api/policy-checkpoints?*", (route) => route.fulfill({ json: { checkpoints: [], total: 0, limit: 12, offset: 0 } }));
   await page.route("**/api/policy-candidates?*", (route) => route.fulfill({ json: { candidates: [], total: 0 } }));
-  await page.goto("/policies");
+  await page.goto("/policies", { waitUntil: "domcontentloaded" });
 
   await page.getByRole("button", { name: "All policies", exact: true }).click();
   await expect(page.getByRole("heading", { name: /Saved policies/ })).toBeVisible();
@@ -225,13 +230,13 @@ test("saved policy cards show real rollout media and an honest unavailable state
     facets: { environments: ["CartPole-v1"] },
   } }));
   await page.route("**/api/policy-candidates?*", (route) => route.fulfill({ json: { candidates: [], total: 0 } }));
-  await page.goto("/policies");
+  await page.goto("/policies", { waitUntil: "domcontentloaded" });
 
   const recordedCard = page.locator(".policy-registry-row").filter({ hasText: "CartPole balance reference" });
   await expect(recordedCard.getByLabel("Rollout preview for CartPole balance reference")).toBeVisible();
   await expect(recordedCard.locator("video")).toHaveAttribute("src", "/backend/videos/recorded-policy-rollout.mp4");
   await expect(recordedCard.locator("video")).toHaveAttribute("poster", "/backend/videos/recorded-policy-rollout.jpg");
-  await expect(recordedCard.getByText("Latest replay · failed")).toBeVisible();
+  await expect(recordedCard.getByText("Did not pass", { exact: true })).toBeVisible();
   await expect(recordedCard.getByRole("link", { name: "Open CartPole balance reference" })).toBeVisible();
   await expect(recordedCard.getByText("212.7", { exact: true })).toHaveCount(0);
 
@@ -248,12 +253,15 @@ test("evaluated checkpoint inbox exposes failed and eligible runs", async ({ pag
       { id: "cand_failed", status: "failed", run_id: "run_failed", checkpoint_id: "ckpt_failed", checkpoint_digest: "abc", source: { environment_id: "CartPole-v1", algorithm_name: "DQN" }, evaluation: { estimate: 9.8, completed_seeds: 5, planned_seeds: 5 } },
       { id: "cand_eligible", status: "eligible", run_id: "run_eligible", checkpoint_id: "ckpt_eligible", checkpoint_digest: "def", source: { environment_id: "CartPole-v1", algorithm_name: "DQN" }, evaluation: { estimate: 205, completed_seeds: 5, planned_seeds: 5 } },
     ];
-    const candidates = status ? all.filter((item) => item.status === status) : all;
+    // Result filters only appear for longer lists, so pad the inbox with still-running evaluations.
+    const running = Array.from({ length: 5 }, (_, index) => ({ id: `cand_running_${index}`, status: "running", run_id: `run_running_${index}`, checkpoint_id: `ckpt_running_${index}`, checkpoint_digest: "000", source: { environment_id: "CartPole-v1", algorithm_name: "DQN" }, evaluation: null }));
+    const everything = [...all, ...running];
+    const candidates = status ? everything.filter((item) => item.status === status) : everything;
     return route.fulfill({ json: { candidates, total: candidates.length } });
   });
-  await page.goto("/policies");
+  await page.goto("/policies", { waitUntil: "domcontentloaded" });
 
-  await expect(page.locator(".policy-candidate-row")).toHaveCount(2);
+  await expect(page.locator(".policy-candidate-row")).toHaveCount(7);
   await expect(page.getByRole("link", { name: "Review candidate from run_failed" })).toHaveAttribute("href", "/policies?candidate=cand_failed");
   await page.getByLabel("Result").selectOption("eligible");
   await expect(page.locator(".policy-candidate-row")).toHaveCount(1);
@@ -276,7 +284,7 @@ test("stored checkpoint archive distinguishes legacy files and opens a server ev
     source: { environment_id: "CartPole-v1", algorithm_name: "DQN" },
     evaluation: { estimate: 10, threshold: 195, completed_seeds: 5, planned_seeds: 5, gate_decision: "failed", protocol_revision: "cartpole-deterministic-v1", episodes: [] },
   } }));
-  await page.goto("/policies");
+  await page.goto("/policies", { waitUntil: "domcontentloaded" });
 
   await page.locator(".policy-advanced > summary").click();
   await expect(page.getByRole("heading", { name: /Stored model files/ })).toBeVisible();
@@ -292,13 +300,17 @@ test("policy detail keeps evidence, lineage, compatibility, download, and fork t
   await page.route(`**/api/policies/${promotedPolicy.id}`, (route) => route.fulfill({ json: promotedPolicy }));
   await page.route(`**/api/policies/${promotedPolicy.id}/evaluations`, (route) => route.fulfill({ json: { evaluations: [] } }));
 
-  await page.goto(`/policies/${promotedPolicy.id}`);
+  await page.goto(`/policies/${promotedPolicy.id}`, { waitUntil: "domcontentloaded" });
 
   await expect(page.getByRole("heading", { name: "CartPole balance reference" })).toBeVisible();
   await expect(page.getByText("Evidence verified", { exact: true })).toBeVisible();
-  await expect(page.getByText("212.7", { exact: true })).toBeVisible();
-  await expect(page.getByText("203.1 – 222.3", { exact: true })).toBeVisible();
-  await expect(page.getByText("5 / 5", { exact: true })).toBeVisible();
+  // Headline number is in the hero; the full evidence grid sits in a collapsed section.
+  await expect(page.locator(".policy-hero").getByText("212.7", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Expand all" }).click();
+  const metrics = page.locator(".policy-detail-metrics");
+  await expect(metrics.getByText("212.7", { exact: true })).toBeVisible();
+  await expect(metrics.getByText("203.1 – 222.3", { exact: true })).toBeVisible();
+  await expect(metrics.getByText("5 / 5", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Lineage" })).toBeVisible();
   await expect(page.getByText("cfg_71d94ce", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Runtime compatibility" })).toBeVisible();
@@ -327,8 +339,9 @@ test("policy detail reproduces and explains episode-level evidence", async ({ pa
     await route.fulfill({ json: { evaluations: [] } });
   });
 
-  await page.goto(`/policies/${promotedPolicy.id}`);
+  await page.goto(`/policies/${promotedPolicy.id}`, { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Re-evaluate checkpoint" })).toBeVisible();
+  await page.getByRole("button", { name: "Expand all" }).click();
   await expect(page.getByText("Runs the native checkpoint once per fixed seed with deterministic actions.")).toBeVisible();
   await page.getByRole("button", { name: `Run ${promotedPolicy.latest_revision.seed_set.length}-seed evaluation` }).click();
 
@@ -338,13 +351,14 @@ test("policy detail reproduces and explains episode-level evidence", async ({ pa
   await expect(page.getByText("Seed 23", { exact: true })).toBeVisible();
   await expect(page.getByText("Passed", { exact: true })).toBeVisible();
   await expect(page.getByText("Pole angle limit", { exact: true })).toBeVisible();
-  await expect(page.getByText("python -m scripts.rl_studio reproduce", { exact: false })).toBeVisible();
+  await expect(page.getByText("python -m scripts.rl_studio reevaluate", { exact: false })).toBeVisible();
 });
 
 test("policy detail flags a failed latest replay beside an older passed claim", async ({ page }) => {
   await page.route(`**/api/policies/${promotedPolicy.id}`, (route) => route.fulfill({ json: promotedPolicy }));
   await page.route(`**/api/policies/${promotedPolicy.id}/evaluations`, (route) => route.fulfill({ json: { evaluations: [reproducedEvaluation] } }));
-  await page.goto(`/policies/${promotedPolicy.id}`);
+  await page.goto(`/policies/${promotedPolicy.id}`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Expand all" }).click();
 
   await expect(page.getByText("Latest check failed")).toBeVisible();
   await expect(page.getByText("Failed recorded evaluation")).toBeVisible();
@@ -355,9 +369,56 @@ test("policy detail flags a failed latest replay beside an older passed claim", 
 test("missing policy detail offers a clear route back to the library", async ({ page }) => {
   await page.route("**/api/policies/missing", (route) => route.fulfill({ status: 404, json: { detail: "Policy missing not found" } }));
 
-  await page.goto("/policies/missing");
+  await page.goto("/policies/missing", { waitUntil: "domcontentloaded" });
 
   await expect(page.getByRole("heading", { name: "Policy not found" })).toBeVisible();
   await expect(page.getByText("Policy missing not found")).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to Policy Library" })).toHaveAttribute("href", "/policies");
+});
+
+// Test fixture: the shape of a Reward Forge promotion that recorded no checkpoint, model
+// package, spaces, compatibility, or bundle contents. Values are fixtures, not run results.
+const forgePromotedFixture = {
+  id: "pol_forge_fixture",
+  slug: "forge-fixture",
+  name: "Forge fixture policy",
+  task_summary: "Fixture: forge-promoted policy without packaging metadata.",
+  environment: { id: "HalfCheetah-v5", revision: "gymnasium-1.2.0" },
+  algorithm: { id: "PPO", revision: "sb3-2.7.0" },
+  visibility: "private",
+  verification_status: "exploratory",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  latest_revision: {
+    id: "rev_fixture",
+    version: 1,
+    promoted_at: "2026-01-01T00:00:00Z",
+    seed_set: [42, 43],
+    source: { checkpoint_digest: null, study_id: null, notes: "Fixture" },
+    reward_terms: [{ name: "fixture_term", expression: "info[\"x_velocity\"]", weight: 1, intent: "Fixture" }],
+    base_reward_mode: "replace",
+    evaluation: { estimate: 1.25, primary_metric: "fixture fitness", threshold: 1, gate_decision: null, completed_seeds: 1, planned_seeds: 1, evaluation_episodes: 2, protocol_revision: "forge-search-v1", confidence_interval: null },
+    provenance: { forge_id: "forge_fixture", candidate_id: "forge_fixture_c0" },
+  },
+};
+
+test("forge-promoted policy without packaging metadata renders honest empty states", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route(`**/api/policies/${forgePromotedFixture.id}`, (route) => route.fulfill({ json: forgePromotedFixture }));
+  await page.route(`**/api/policies/${forgePromotedFixture.id}/evaluations`, (route) => route.fulfill({ json: { evaluations: [] } }));
+
+  await page.goto(`/policies/${forgePromotedFixture.id}`, { waitUntil: "domcontentloaded" });
+
+  await expect(page.getByRole("heading", { name: "Forge fixture policy" })).toBeVisible();
+  await expect(page.getByText("Something went wrong")).toHaveCount(0);
+  await page.getByRole("button", { name: "Expand all" }).click();
+  await expect(page.locator(".policy-detail-metrics").getByText("1.25", { exact: true })).toBeVisible();
+  await expect(page.getByText("Exploratory", { exact: true })).toBeVisible();
+  await expect(page.getByText("This revision records no model package.")).toBeVisible();
+  await expect(page.getByText("This revision records no checkpoint file, so it cannot be re-evaluated here.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Run 2-seed evaluation/ })).toBeDisabled();
+  await expect(page.getByText("None recorded for this revision.")).toBeVisible();
+  await expect(page.locator(".policy-contract-list").getByText("forge_fixture", { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
 });

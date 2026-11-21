@@ -1,7 +1,27 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
+import fs from "fs";
+import type { Plugin } from "vite";
 import { componentTagger } from "lovable-tagger";
+
+// The static showcase build only routes the landing page and /showcase, so the large
+// public/ folders used by the full studio (≈300 MB of environment previews) are dropped.
+function pruneShowcaseBuild(): Plugin {
+  let outDir = "dist";
+  return {
+    name: "prune-showcase-build",
+    apply: "build",
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      for (const dir of ["environment-previews", "loop-assets"]) {
+        fs.rmSync(path.join(outDir, dir), { recursive: true, force: true });
+      }
+    },
+  };
+}
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -35,6 +55,7 @@ export default defineConfig(({ mode }) => {
       react(),
       mode === 'development' &&
       componentTagger(),
+      (env.VITE_SHOWCASE_ONLY === "1" || process.env.VITE_SHOWCASE_ONLY === "1") && pruneShowcaseBuild(),
     ].filter(Boolean),
     resolve: {
       alias: {

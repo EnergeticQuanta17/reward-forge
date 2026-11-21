@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Bot, Clock, Copy, Check, Sparkles, AlertCircle, ArrowLeft } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Clock, Copy, Check, AlertCircle, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
 import {
@@ -12,9 +12,9 @@ import {
 
 export function WaitingForAgentCard({
   forge,
-  context = "contract",
 }: {
   forge: ForgeRecord;
+  /** Where the banner is shown; layout is the same in both places. */
   context?: "contract" | "run";
 }) {
   const navigate = useNavigate();
@@ -39,9 +39,11 @@ export function WaitingForAgentCard({
   const isClaimed = activeTask?.status === "claimed";
   const claimedBy = activeTask?.claimed_by || agentClient;
 
-  // Live elapsed time timer
+  // Elapsed time for the open task (falls back to the forge's creation time).
+  const openTask = activeTask && (activeTask.status === "pending" || activeTask.status === "claimed") ? activeTask : undefined;
+  const startedAt = openTask?.created_at || forge.created_at;
   useEffect(() => {
-    const startTs = new Date(forge.created_at || Date.now()).getTime();
+    const startTs = new Date(startedAt || Date.now()).getTime();
     const updateElapsed = () => {
       const now = Date.now();
       setElapsedSecs(Math.max(0, Math.floor((now - startTs) / 1000)));
@@ -49,7 +51,7 @@ export function WaitingForAgentCard({
     updateElapsed();
     const interval = setInterval(updateElapsed, 1000);
     return () => clearInterval(interval);
-  }, [forge.created_at]);
+  }, [startedAt]);
 
   const formatElapsed = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -87,108 +89,89 @@ export function WaitingForAgentCard({
 
   const taskTitle =
     activeTask?.kind === "reflection"
-      ? "evaluate generation reflection…"
+      ? "write the generation reflection"
       : activeTask?.kind === "judge"
-      ? "evaluate visual alignment keyframes…"
+      ? "judge visual alignment from keyframes"
       : activeTask?.kind === "repair"
-      ? "repair candidate reward formula…"
-      : "design reward functions…";
+      ? "repair a candidate reward formula"
+      : "design reward functions";
 
   return (
-    <div className="rounded-2xl border border-primary/30 bg-primary/5 p-6 shadow-sm">
-      <div className="flex flex-col md:flex-row md:items-start justify-between gap-5">
-        <div className="space-y-3">
-          <div className="flex items-center gap-2.5">
-            <div className="relative flex size-8 items-center justify-center rounded-lg bg-primary/20 text-primary">
-              <Bot className="size-5" />
-              <span
-                className={`absolute -right-0.5 -top-0.5 size-2.5 rounded-full ring-2 ring-background ${
-                  agentConnected ? "bg-emerald-500 animate-pulse" : "bg-muted-foreground/60"
-                }`}
-                aria-hidden
-              />
-            </div>
-            <div>
-              <h3 className="font-heading text-base font-bold text-foreground">
-                {isClaimed
-                  ? `${claimedBy} is working on it…`
-                  : `Waiting for your agent to ${taskTitle}`}
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Goal: <span className="text-foreground">"{forge.goal}"</span> · {forge.environment_id}
-              </p>
-            </div>
-          </div>
-
-          {/* Connected Agent info & Prompt */}
-          {agentConnected ? (
-            <div className="space-y-2 rounded-xl border border-border/80 bg-background/60 p-3.5">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>
-                  Agent connected: <strong className="text-foreground font-mono">{agentClient}</strong>
-                </span>
-              </div>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs">
-                <span className="text-muted-foreground">
-                  In Claude Code, tell your agent:{" "}
-                  <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground font-semibold">
-                    {agentPrompt}
-                  </code>
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-7 gap-1 text-xs shrink-0"
-                  onClick={copyPrompt}
-                >
-                  {copiedPrompt ? <Check className="size-3 text-emerald-400" /> : <Copy className="size-3" />}
-                  {copiedPrompt ? "Copied" : "Copy prompt"}
-                </Button>
-              </div>
-            </div>
+    <div
+      className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs"
+      role="status"
+      aria-live="polite"
+    >
+      {/* Line 1: status + timing/actions */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span
+          className={`size-2 shrink-0 rounded-full ${agentConnected ? "bg-emerald-500 animate-pulse" : "bg-amber-500"}`}
+          aria-hidden
+        />
+        <span className="min-w-0 flex-1 font-medium text-foreground">
+          {isClaimed ? (
+            <>
+              <span className="font-mono">{claimedBy}</span> is working on it ({taskTitle})
+            </>
           ) : (
-            <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
-              <div className="flex items-center gap-2 font-semibold">
-                <AlertCircle className="size-4" />
-                No agent connected yet
-              </div>
-              <p className="leading-relaxed">
-                Connect Claude Code to this RL Studio instance to let it design rewards on your existing plan:
-              </p>
-              <div className="relative rounded-lg border border-border bg-background p-2.5 font-mono text-[0.7rem] text-foreground pr-10 break-all">
-                <code>{mcpCommand}</code>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-label="Copy MCP setup command"
-                  className="absolute right-1.5 top-1.5 size-6 p-0 text-muted-foreground hover:text-foreground"
-                  onClick={copyMcpCommand}
-                >
-                  {copiedCmd ? <Check className="size-3 text-emerald-400" /> : <Copy className="size-3" />}
-                </Button>
-              </div>
-            </div>
+            <>Waiting for your agent to {taskTitle}</>
           )}
-        </div>
-
-        {/* Right side: Elapsed time & Switch engine */}
-        <div className="flex flex-row md:flex-col items-center md:items-end justify-between gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-border/60">
-          <div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
-            <Clock className="size-3.5 text-primary" />
-            <span>Elapsed: {formatElapsed(elapsedSecs)}</span>
-          </div>
-
+          <span className="ml-2 font-normal text-muted-foreground">
+            {agentConnected ? (
+              <>
+                · connected: <span className="font-mono text-foreground/80">{agentClient}</span>
+              </>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300">
+                <AlertCircle className="size-3" /> no agent connected
+              </span>
+            )}
+          </span>
+        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          <span className="flex items-center gap-1 px-1 font-mono text-muted-foreground" title="Time since this task was queued">
+            <Clock className="size-3 text-primary" />
+            Elapsed: {formatElapsed(elapsedSecs)}
+          </span>
           <Button
             variant="ghost"
             size="sm"
             onClick={handleSwitchEngine}
-            className="text-xs text-muted-foreground hover:text-foreground"
+            className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
           >
-            <ArrowLeft className="size-3 mr-1" /> Switch engine
+            <ArrowLeft className="size-3" /> Switch engine
           </Button>
         </div>
       </div>
+
+      {/* Line 2: what to tell the agent */}
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-5 text-muted-foreground">
+        <span>Tell your agent:</span>
+        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">{agentPrompt}</code>
+        <Button size="sm" variant="outline" className="h-6 gap-1 px-2 text-xs" onClick={copyPrompt}>
+          {copiedPrompt ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+          {copiedPrompt ? "Copied" : "Copy prompt"}
+        </Button>
+      </div>
+
+      {/* Only when no agent is connected: the one-time MCP setup command */}
+      {!agentConnected && (
+        <div className="mt-1.5 space-y-1 pl-5">
+          <p className="text-amber-800 dark:text-amber-200">Connect Claude Code to this RL Studio instance first:</p>
+          <div className="relative rounded border border-border bg-background py-1.5 pl-2 pr-9 font-mono text-[0.6875rem] text-foreground break-all">
+            <code>{mcpCommand}</code>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Copy MCP setup command"
+              className="absolute right-1 top-1 size-6 p-0 text-muted-foreground hover:text-foreground"
+              onClick={copyMcpCommand}
+            >
+              {copiedCmd ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

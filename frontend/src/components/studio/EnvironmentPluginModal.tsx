@@ -237,8 +237,8 @@ export function EnvironmentPluginModal({ trigger, open: controlledOpen, onOpenCh
         {templates.length > 0 && (
           <div className="space-y-1.5 mt-2">
             <div className="flex items-center justify-between">
-              <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                Starter Presets & Templates
+              <Label className="text-sm font-medium text-foreground">
+                Starter presets and templates
               </Label>
               <Button
                 variant="ghost"

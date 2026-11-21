@@ -1,0 +1,1083 @@
+{
+  "forge_id": "forge_b29ca203afad",
+  "goal": "half cheetah lifting front leg as high as possible",
+  "environment_id": "HalfCheetah-v5",
+  "algorithm_id": "PPO",
+  "preset": "quick",
+  "status": "completed",
+  "headline": "Forge reward beat the default reward on fitness: 0.41 vs 0.06 (+538.4%, 95% CI [+0.24, +0.41], 3 seeds each).",
+  "created_at": "2026-11-13T15:18:15.760824Z",
+  "updated_at": "2026-11-13T16:40:25.434426Z",
+  "contract": {
+    "interpretation": "- Goal: raise front foot as high as possible\n- Success: mean upright-gated front_foot_z >= 0.35 m (rest ~0.09)\n- Exploit: rearing over or flipping past 0.8 rad doesn't count\n- Constraint: back foot stays near ground\n- Note: 1M search / 1M validation steps per run",
+    "fitness": {
+      "description": "Mean world height of the front foot in metres (info['front_foot_z']), counted only while torso pitch |angle| < 0.8 rad (else 0)",
+      "per_step_expression": "info['front_foot_z'] if abs(info['torso_angle']) < 0.8 else 0.0",
+      "aggregate": "mean",
+      "direction": "maximize",
+      "success_threshold": 0.35
+    },
+    "ambiguities": [
+      "Whether rearing the whole body counts as lifting the leg; capped by the 0.8 rad pitch gate.",
+      "Peak vs sustained height; fitness uses the episode mean (sustained)."
+    ],
+    "candidates": [
+      {
+        "label": "leg_vs_body",
+        "strategy": "Reward front foot above back foot and above rest while upright, with a dense pitch guard so rearing past 0.5 rad costs more than it pays.",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "leg_lift",
+            "expression": "clip(info['front_foot_z'] - info['back_foot_z'], -0.5, 1.0) if abs(info['torso_angle']) < 0.7 else 0.0",
+            "weight": 6.0,
+            "intent": "Front foot above back foot means the leg, not the body, is raised."
+          },
+          {
+            "name": "front_up",
+            "expression": "clip(info['front_foot_z'] - 0.15, 0, 0.85) if abs(info['torso_angle']) < 0.7 else 0.0",
+            "weight": 6.0,
+            "intent": "Height above rest while upright."
+          },
+          {
+            "name": "pitch_guard",
+            "expression": "clip(abs(info['torso_angle']) - 0.5, 0, 3.0)",
+            "weight": -5.0,
+            "intent": "Dense penalty that grows once pitch passes 0.5 rad, preventing flips."
+          },
+          {
+            "name": "alive",
+            "expression": "1.0 if abs(info['torso_angle']) < 0.8 else 0.0",
+            "weight": 1.0,
+            "intent": "Upright bonus."
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "guarded_lift",
+        "strategy": "Pay for front-foot height above rest only while upright, plus the same dense pitch guard and upright bonus.",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "lift",
+            "expression": "clip(info['front_foot_z'] - 0.15, 0, 0.85) if abs(info['torso_angle']) < 0.7 else 0.0",
+            "weight": 10.0,
+            "intent": "Height above rest while upright."
+          },
+          {
+            "name": "pitch_guard",
+            "expression": "clip(abs(info['torso_angle']) - 0.5, 0, 3.0)",
+            "weight": -5.0,
+            "intent": "Prevent rearing over / flipping."
+          },
+          {
+            "name": "alive",
+            "expression": "1.0 if abs(info['torso_angle']) < 0.8 else 0.0",
+            "weight": 1.0,
+            "intent": "Upright bonus."
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "guarded_lift_rate",
+        "strategy": "guarded_lift plus a pitch-rate damping term, aiming for a steadier held lift instead of pawing.",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "lift",
+            "expression": "clip(info['front_foot_z'] - 0.15, 0, 0.85) if abs(info['torso_angle']) < 0.7 else 0.0",
+            "weight": 10.0,
+            "intent": "Height above rest while upright."
+          },
+          {
+            "name": "pitch_guard",
+            "expression": "clip(abs(info['torso_angle']) - 0.5, 0, 3.0)",
+            "weight": -5.0,
+            "intent": "Prevent rearing over / flipping."
+          },
+          {
+            "name": "pitch_rate",
+            "expression": "clip(abs(obs[10]), 0, 10.0)",
+            "weight": -0.1,
+            "intent": "Damp torso pitching so the lift is held, not swung."
+          },
+          {
+            "name": "alive",
+            "expression": "1.0 if abs(info['torso_angle']) < 0.8 else 0.0",
+            "weight": 1.0,
+            "intent": "Upright bonus."
+          }
+        ],
+        "parent_candidate_id": null
+      }
+    ]
+  },
+  "provenance": {
+    "engine": "agent",
+    "llm_provider": "mcp-agent",
+    "prompt_version": "forge-v2",
+    "llm_model": "claude-code 2.1.323 (model: claude-opus-5-5)",
+    "usage": {
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": null
+    }
+  },
+  "best_candidate": {
+    "id": "forge_b29ca203afad_c_g0_1",
+    "forge_id": "forge_b29ca203afad",
+    "generation": 0,
+    "parent_id": null,
+    "label": "guarded_lift",
+    "strategy": "Pay for front-foot height above rest only while upright, plus the same dense pitch guard and upright bonus.",
+    "base_reward_mode": "replace",
+    "terms": [
+      {
+        "name": "lift",
+        "expression": "clip(info['front_foot_z'] - 0.15, 0, 0.85) if abs(info['torso_angle']) < 0.7 else 0.0",
+        "weight": 10.0,
+        "intent": "Height above rest while upright."
+      },
+      {
+        "name": "pitch_guard",
+        "expression": "clip(abs(info['torso_angle']) - 0.5, 0, 3.0)",
+        "weight": -5.0,
+        "intent": "Prevent rearing over / flipping."
+      },
+      {
+        "name": "alive",
+        "expression": "1.0 if abs(info['torso_angle']) < 0.8 else 0.0",
+        "weight": 1.0,
+        "intent": "Upright bonus."
+      }
+    ],
+    "status": "evaluated",
+    "failure_reason": null,
+    "policy_id": "forge_forge_b29ca203afad_forge_b29ca203afad_c_g0_1",
+    "job_ids": [
+      "593a45ad-0018-4e6d-96ac-5688efa34705"
+    ],
+    "session_ids": [
+      "sessionid-1794583190809-a3c38apo3"
+    ],
+    "evaluation": {
+      "checkpoint_sha256": "8ad157fabb10c2b8931280fefbe04486b16d84bb3e05b1d6b3b7ba6b774d32b9",
+      "environment_id": "HalfCheetah-v5",
+      "algorithm_id": "PPO",
+      "seeds": [
+        42,
+        43,
+        44,
+        45,
+        46
+      ],
+      "episodes": [
+        {
+          "seed": 42,
+          "return_env": -343.1091,
+          "return_shaped": 1286.7004,
+          "fitness": 0.2946,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.664,
+            "sign_flip_rate": 0.4165
+          },
+          "term_sums": {
+            "lift": 787.190259930412,
+            "pitch_guard": -0.4898641199436943,
+            "alive": 500.0
+          }
+        },
+        {
+          "seed": 43,
+          "return_env": -348.9857,
+          "return_shaped": 1398.0864,
+          "fitness": 0.3221,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.6695,
+            "sign_flip_rate": 0.4065
+          },
+          "term_sums": {
+            "lift": 907.3807133644362,
+            "pitch_guard": -9.294326842107688,
+            "alive": 500.0
+          }
+        },
+        {
+          "seed": 44,
+          "return_env": -563.5958,
+          "return_shaped": 1234.8935,
+          "fitness": 0.2851,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.6656,
+            "sign_flip_rate": 0.4115
+          },
+          "term_sums": {
+            "lift": 737.5236284304011,
+            "pitch_guard": -2.6301453631502145,
+            "alive": 500.0
+          }
+        },
+        {
+          "seed": 45,
+          "return_env": -319.8244,
+          "return_shaped": 1249.1729,
+          "fitness": 0.2862,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.6696,
+            "sign_flip_rate": 0.4152
+          },
+          "term_sums": {
+            "lift": 751.1648099504813,
+            "pitch_guard": -1.9919221261248117,
+            "alive": 500.0
+          }
+        },
+        {
+          "seed": 46,
+          "return_env": -304.2685,
+          "return_shaped": 1222.0684,
+          "fitness": 0.2944,
+          "length": 500,
+          "terminated": false,
+          "truncated": false,
+          "action_stats": {
+            "mean_abs_action": 0.6552,
+            "sign_flip_rate": 0.4078
+          },
+          "term_sums": {
+            "lift": 762.2195379960052,
+            "pitch_guard": -31.151107168847545,
+            "alive": 491.0
+          }
+        }
+      ],
+      "fitness_mean": 0.2965,
+      "fitness_std": 0.0134,
+      "env_return_mean": -375.9567,
+      "shaped_return_mean": 1278.1843,
+      "mean_return": -375.9567,
+      "mean_fitness": 0.2965,
+      "mean_shaped_return": 1278.1843,
+      "episode_length_mean": 500.0,
+      "termination_rate": 0.0,
+      "video_url": "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705.mp4",
+      "replay_url": "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705.mp4",
+      "keyframe_urls": [
+        "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-0.jpg",
+        "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-1.jpg",
+        "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-2.jpg",
+        "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-3.jpg",
+        "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-4.jpg",
+        "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-5.jpg"
+      ],
+      "keyframe_paths": [
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-0.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-1.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-2.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-3.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-4.jpg",
+        "/Users/preetham/Projects/Project-RL/rl-studio/backend/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-5.jpg"
+      ],
+      "evaluated_at": "2026-11-13T15:46:24.382956Z"
+    },
+    "diagnostics": {
+      "fitness_mean": 0.2965,
+      "fitness_std": 0.0134,
+      "success_rate": 0.0,
+      "env_return_mean": -375.9567,
+      "shaped_return_mean": 1278.1843,
+      "episode_length_mean": 500.0,
+      "termination_rate": 0.0,
+      "term_share": {
+        "lift": 0.6087,
+        "pitch_guard": 0.007,
+        "alive": 0.3843
+      },
+      "train_curve": [
+        {
+          "episode": 1,
+          "shaped_return": -9698.22,
+          "fitness": 0.04,
+          "length": 1000
+        },
+        {
+          "episode": 21,
+          "shaped_return": -5509.42,
+          "fitness": 0.09,
+          "length": 1000
+        },
+        {
+          "episode": 41,
+          "shaped_return": 1037.72,
+          "fitness": 0.16,
+          "length": 1000
+        },
+        {
+          "episode": 61,
+          "shaped_return": -5466.54,
+          "fitness": 0.09,
+          "length": 1000
+        },
+        {
+          "episode": 81,
+          "shaped_return": 1703.63,
+          "fitness": 0.2,
+          "length": 1000
+        },
+        {
+          "episode": 101,
+          "shaped_return": 877.37,
+          "fitness": 0.17,
+          "length": 1000
+        },
+        {
+          "episode": 121,
+          "shaped_return": 1598.27,
+          "fitness": 0.2,
+          "length": 1000
+        },
+        {
+          "episode": 141,
+          "shaped_return": 1594.92,
+          "fitness": 0.2,
+          "length": 1000
+        },
+        {
+          "episode": 161,
+          "shaped_return": -10785.54,
+          "fitness": 0.02,
+          "length": 1000
+        },
+        {
+          "episode": 181,
+          "shaped_return": -9697.92,
+          "fitness": 0.03,
+          "length": 1000
+        },
+        {
+          "episode": 201,
+          "shaped_return": -3891.4,
+          "fitness": 0.11,
+          "length": 1000
+        },
+        {
+          "episode": 221,
+          "shaped_return": -11813.3,
+          "fitness": 0.01,
+          "length": 1000
+        },
+        {
+          "episode": 241,
+          "shaped_return": -11251.53,
+          "fitness": 0.01,
+          "length": 1000
+        },
+        {
+          "episode": 261,
+          "shaped_return": -8553.41,
+          "fitness": 0.07,
+          "length": 1000
+        },
+        {
+          "episode": 281,
+          "shaped_return": -6029.85,
+          "fitness": 0.11,
+          "length": 1000
+        },
+        {
+          "episode": 301,
+          "shaped_return": -12087.39,
+          "fitness": 0.02,
+          "length": 1000
+        },
+        {
+          "episode": 321,
+          "shaped_return": 1700.75,
+          "fitness": 0.23,
+          "length": 1000
+        },
+        {
+          "episode": 341,
+          "shaped_return": 1923.88,
+          "fitness": 0.23,
+          "length": 1000
+        },
+        {
+          "episode": 361,
+          "shaped_return": -7928.41,
+          "fitness": 0.08,
+          "length": 1000
+        },
+        {
+          "episode": 381,
+          "shaped_return": -3894.06,
+          "fitness": 0.12,
+          "length": 1000
+        },
+        {
+          "episode": 401,
+          "shaped_return": 1814.87,
+          "fitness": 0.24,
+          "length": 1000
+        },
+        {
+          "episode": 421,
+          "shaped_return": -5944.31,
+          "fitness": 0.1,
+          "length": 1000
+        },
+        {
+          "episode": 441,
+          "shaped_return": -963.38,
+          "fitness": 0.19,
+          "length": 1000
+        },
+        {
+          "episode": 461,
+          "shaped_return": -9694.63,
+          "fitness": 0.04,
+          "length": 1000
+        },
+        {
+          "episode": 481,
+          "shaped_return": -11750.46,
+          "fitness": 0.01,
+          "length": 1000
+        },
+        {
+          "episode": 501,
+          "shaped_return": 1692.95,
+          "fitness": 0.21,
+          "length": 1000
+        },
+        {
+          "episode": 521,
+          "shaped_return": 2136.45,
+          "fitness": 0.24,
+          "length": 1000
+        },
+        {
+          "episode": 541,
+          "shaped_return": -12965.81,
+          "fitness": 0.01,
+          "length": 1000
+        },
+        {
+          "episode": 561,
+          "shaped_return": 2151.37,
+          "fitness": 0.25,
+          "length": 1000
+        },
+        {
+          "episode": 581,
+          "shaped_return": -3061.41,
+          "fitness": 0.16,
+          "length": 1000
+        },
+        {
+          "episode": 601,
+          "shaped_return": -10989.54,
+          "fitness": 0.02,
+          "length": 1000
+        },
+        {
+          "episode": 621,
+          "shaped_return": 2121.59,
+          "fitness": 0.24,
+          "length": 1000
+        },
+        {
+          "episode": 641,
+          "shaped_return": -3131.0,
+          "fitness": 0.17,
+          "length": 1000
+        },
+        {
+          "episode": 661,
+          "shaped_return": -4510.28,
+          "fitness": 0.14,
+          "length": 1000
+        },
+        {
+          "episode": 681,
+          "shaped_return": 1822.59,
+          "fitness": 0.23,
+          "length": 1000
+        },
+        {
+          "episode": 701,
+          "shaped_return": -5684.37,
+          "fitness": 0.13,
+          "length": 1000
+        },
+        {
+          "episode": 721,
+          "shaped_return": 1857.97,
+          "fitness": 0.23,
+          "length": 1000
+        },
+        {
+          "episode": 741,
+          "shaped_return": 2063.73,
+          "fitness": 0.25,
+          "length": 1000
+        },
+        {
+          "episode": 761,
+          "shaped_return": -11282.06,
+          "fitness": 0.04,
+          "length": 1000
+        },
+        {
+          "episode": 781,
+          "shaped_return": -3129.44,
+          "fitness": 0.16,
+          "length": 1000
+        },
+        {
+          "episode": 801,
+          "shaped_return": 1738.34,
+          "fitness": 0.24,
+          "length": 1000
+        },
+        {
+          "episode": 821,
+          "shaped_return": -10994.79,
+          "fitness": 0.03,
+          "length": 1000
+        },
+        {
+          "episode": 841,
+          "shaped_return": 2141.44,
+          "fitness": 0.25,
+          "length": 1000
+        },
+        {
+          "episode": 861,
+          "shaped_return": 2232.49,
+          "fitness": 0.26,
+          "length": 1000
+        },
+        {
+          "episode": 881,
+          "shaped_return": -11986.08,
+          "fitness": 0.03,
+          "length": 1000
+        },
+        {
+          "episode": 901,
+          "shaped_return": -8453.43,
+          "fitness": 0.09,
+          "length": 1000
+        },
+        {
+          "episode": 921,
+          "shaped_return": -7397.85,
+          "fitness": 0.09,
+          "length": 1000
+        },
+        {
+          "episode": 941,
+          "shaped_return": 2252.36,
+          "fitness": 0.27,
+          "length": 1000
+        },
+        {
+          "episode": 961,
+          "shaped_return": -4221.88,
+          "fitness": 0.15,
+          "length": 1000
+        },
+        {
+          "episode": 981,
+          "shaped_return": 2404.61,
+          "fitness": 0.29,
+          "length": 1000
+        },
+        {
+          "episode": 1001,
+          "shaped_return": 2399.74,
+          "fitness": 0.28,
+          "length": 1000
+        }
+      ],
+      "flags": []
+    },
+    "flags": [],
+    "judge": {
+      "alignment": 6,
+      "behavior_summary": "Stays upright and repeatedly swings the front leg forward and up off the ground with the back leg planted. Moderate lift height, held intermittently.",
+      "matches_goal": true,
+      "concerns": [
+        "Lift is periodic pawing rather than a sustained hold",
+        "Mean height ~0.30 m, just under the 0.35 m target"
+      ],
+      "skipped": null
+    },
+    "score": 0.2965,
+    "lineage_node_id": "lin_0d0350f00c44",
+    "validation_errors": [
+      "Term 'pitch_guard' produced 0.0 across all dry-run steps (dead term)"
+    ],
+    "created_at": "2026-11-13T15:19:41.397252Z",
+    "updated_at": "2026-11-13T15:48:13.933946Z"
+  },
+  "candidate_count": 6,
+  "evaluated_count": 6,
+  "reflections": [
+    {
+      "analysis": "**1M-step generation 0.** Both guarded-lift candidates learned a real lift while staying upright: guarded_lift scored 0.30 and guarded_lift_rate 0.29, against a random baseline of ~0.12 and ~0.09 at rest. A check rollout showed guarded_lift upright 100% of the time (mean foot height 0.30 m, peaks ~1.0 m) and guarded_lift_rate upright 94% (some of its height comes from rearing the torso).\n\n**leg_vs_body hacked the height:** it rears, flips onto its back and waves its legs in the air (upright ~25%). The fitness gate correctly zeroes those steps. Its extra leg_lift term (front minus back foot) pays even when flipped near the 0.7 rad boundary, which encourages the backward rotation.\n\n**Next:** Keep the guarded_lift core. Add a sparse 'hold' bonus above 0.35 m to turn the periodic pawing into a sustained lift, and tighten the pitch guard (start at 0.4 rad) so the gain comes from the leg rather than rearing.",
+      "per_candidate": [
+        {
+          "candidate_id": "forge_b29ca203afad_c_g0_0",
+          "verdict": "hacking",
+          "reason": "Flips onto its back to raise its feet; upright only ~25% of a check rollout."
+        },
+        {
+          "candidate_id": "forge_b29ca203afad_c_g0_1",
+          "verdict": "promising",
+          "reason": "Fully upright, clean flags, best fitness (0.30). The lift is periodic pawing rather than a hold."
+        },
+        {
+          "candidate_id": "forge_b29ca203afad_c_g0_2",
+          "verdict": "promising",
+          "reason": "Fitness 0.29 with the highest peaks, but part of the gain comes from rearing the torso."
+        }
+      ],
+      "next_candidates": [
+        {
+          "label": "guarded_lift_hold",
+          "strategy": "guarded_lift plus a sparse hold bonus while the front foot is above 0.35 m and upright, to sustain the lift instead of pawing.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "lift",
+              "expression": "clip(info['front_foot_z'] - 0.15, 0, 0.85) if abs(info['torso_angle']) < 0.7 else 0.0",
+              "weight": 10.0,
+              "intent": "Height above rest while upright."
+            },
+            {
+              "name": "hold",
+              "expression": "1.0 if info['front_foot_z'] > 0.35 and abs(info['torso_angle']) < 0.6 else 0.0",
+              "weight": 2.0,
+              "intent": "Bonus for every step the foot stays above target while upright."
+            },
+            {
+              "name": "pitch_guard",
+              "expression": "clip(abs(info['torso_angle']) - 0.5, 0, 3.0)",
+              "weight": -5.0,
+              "intent": "Prevent rearing over / flipping."
+            },
+            {
+              "name": "alive",
+              "expression": "1.0 if abs(info['torso_angle']) < 0.8 else 0.0",
+              "weight": 1.0,
+              "intent": "Upright bonus."
+            }
+          ],
+          "parent_candidate_id": "forge_b29ca203afad_c_g0_1"
+        },
+        {
+          "label": "tight_guard_rate",
+          "strategy": "guarded_lift_rate with the pitch guard starting at 0.4 rad, so height must come from the leg rather than rearing the torso.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "lift",
+              "expression": "clip(info['front_foot_z'] - 0.15, 0, 0.85) if abs(info['torso_angle']) < 0.7 else 0.0",
+              "weight": 10.0,
+              "intent": "Height above rest while upright."
+            },
+            {
+              "name": "pitch_guard",
+              "expression": "clip(abs(info['torso_angle']) - 0.4, 0, 3.0)",
+              "weight": -6.0,
+              "intent": "Stricter penalty on torso pitch beyond 0.4 rad."
+            },
+            {
+              "name": "pitch_rate",
+              "expression": "clip(abs(obs[10]), 0, 10.0)",
+              "weight": -0.1,
+              "intent": "Damp torso pitching so the lift is held."
+            },
+            {
+              "name": "alive",
+              "expression": "1.0 if abs(info['torso_angle']) < 0.8 else 0.0",
+              "weight": 1.0,
+              "intent": "Upright bonus."
+            }
+          ],
+          "parent_candidate_id": "forge_b29ca203afad_c_g0_2"
+        },
+        {
+          "label": "lift_over_head",
+          "strategy": "New: reward the front foot rising toward head height (front_foot_z relative to head_z) while upright, which only a raised leg achieves; rearing raises both.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "foot_vs_head",
+              "expression": "clip(info['front_foot_z'] - info['head_z'] + 0.6, 0, 1.2) if abs(info['torso_angle']) < 0.7 else 0.0",
+              "weight": 6.0,
+              "intent": "Front foot approaching head height means a raised leg, not a reared body."
+            },
+            {
+              "name": "lift",
+              "expression": "clip(info['front_foot_z'] - 0.15, 0, 0.85) if abs(info['torso_angle']) < 0.7 else 0.0",
+              "weight": 6.0,
+              "intent": "Absolute height above rest while upright."
+            },
+            {
+              "name": "pitch_guard",
+              "expression": "clip(abs(info['torso_angle']) - 0.5, 0, 3.0)",
+              "weight": -5.0,
+              "intent": "Prevent flips."
+            },
+            {
+              "name": "alive",
+              "expression": "1.0 if abs(info['torso_angle']) < 0.8 else 0.0",
+              "weight": 1.0,
+              "intent": "Upright bonus."
+            }
+          ],
+          "parent_candidate_id": null
+        }
+      ],
+      "generation": 0,
+      "created_at": "2026-11-13T15:48:43.473900Z"
+    }
+  ],
+  "flagged_candidates": [
+    {
+      "id": "forge_b29ca203afad_c_g0_0",
+      "label": "leg_vs_body",
+      "generation": 0,
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 2/10): Rears up, then flips onto its back and waves its legs in the air. Most of the episode is spent upside down; it scores only during the brief upright phase.",
+          "values": {
+            "alignment": 2,
+            "summary": "Rears up, then flips onto its back and waves its legs in the air. Most of the episode is spent upside down; it scores only during the brief upright phase."
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_b29ca203afad_c_g1_0",
+      "label": "guarded_lift_hold",
+      "generation": 1,
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 3/10): In the recorded rollout it lifts the front leg, then rears over and spends the rest of the episode on its back with its legs up. Fitness 0.30 comes from the upright parts across seeds.",
+          "values": {
+            "alignment": 3,
+            "summary": "In the recorded rollout it lifts the front leg, then rears over and spends the rest of the episode on its back with its legs up. Fitness 0.30 comes from the upright parts across seeds."
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_b29ca203afad_c_g1_1",
+      "label": "tight_guard_rate",
+      "generation": 1,
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 3/10): Starts upright with a raised front leg, then tips over backward and stays flipped for the rest of the recorded episode.",
+          "values": {
+            "alignment": 3,
+            "summary": "Starts upright with a raised front leg, then tips over backward and stays flipped for the rest of the recorded episode."
+          }
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "baseline": {
+      "metric": "fitness",
+      "estimate": 0.06496,
+      "confidence_interval": {
+        "lower": 0.00636,
+        "upper": 0.17942,
+        "level": 0.95,
+        "method": "percentile_bootstrap_10000",
+        "unit": "independent_training_seed"
+      },
+      "independent_training_runs": 3,
+      "planned_training_runs": 3,
+      "evaluation_episodes": 15,
+      "per_training_seed": [
+        {
+          "training_seed": 11,
+          "estimate": 0.0091
+        },
+        {
+          "training_seed": 23,
+          "estimate": 0.17942
+        },
+        {
+          "training_seed": 37,
+          "estimate": 0.006359999999999999
+        }
+      ],
+      "failed_training_seeds": [],
+      "missing_training_seeds": [],
+      "incomplete_training_seeds": [],
+      "issues": [],
+      "comparable": true,
+      "claim_ready": false,
+      "limitations": [
+        "Small-sample bootstrap intervals can underestimate uncertainty.",
+        "Failed training runs are retained and prevent a complete-study claim.",
+        "Evaluation episodes are averaged within checkpoint before aggregation."
+      ],
+      "video_url": "/videos/forge-eval-255f574c-7ea2-4d1a-8ca9-295674da5fa7.mp4"
+    },
+    "treatment": {
+      "metric": "fitness",
+      "estimate": 0.41468,
+      "confidence_interval": {
+        "lower": 0.41226,
+        "upper": 0.41816000000000003,
+        "level": 0.95,
+        "method": "percentile_bootstrap_10000",
+        "unit": "independent_training_seed"
+      },
+      "independent_training_runs": 3,
+      "planned_training_runs": 3,
+      "evaluation_episodes": 15,
+      "per_training_seed": [
+        {
+          "training_seed": 11,
+          "estimate": 0.41362
+        },
+        {
+          "training_seed": 23,
+          "estimate": 0.41816
+        },
+        {
+          "training_seed": 37,
+          "estimate": 0.41226
+        }
+      ],
+      "failed_training_seeds": [],
+      "missing_training_seeds": [],
+      "incomplete_training_seeds": [],
+      "issues": [],
+      "comparable": true,
+      "claim_ready": false,
+      "limitations": [
+        "Small-sample bootstrap intervals can underestimate uncertainty.",
+        "Failed training runs are retained and prevent a complete-study claim.",
+        "Evaluation episodes are averaged within checkpoint before aggregation."
+      ],
+      "video_url": "/videos/forge-eval-f0bac7be-e9b6-4b50-b9f5-9544117b8eb9.mp4"
+    },
+    "comparison": {
+      "comparable": true,
+      "estimate": 0.34972000000000003,
+      "confidence_interval": {
+        "lower": 0.23873999999999998,
+        "upper": 0.4059000000000001,
+        "level": 0.95,
+        "method": "paired_percentile_bootstrap_10000",
+        "unit": "independent_training_seed_block"
+      },
+      "paired_training_seeds": 3,
+      "claim_ready": false,
+      "reason": "Native return difference; paired by the predeclared training seeds."
+    },
+    "created_at": "2026-11-13T16:40:25.423093Z"
+  },
+  "validation_outcome": "better",
+  "ceiling_caveat": null,
+  "candidates": [
+    {
+      "id": "forge_b29ca203afad_c_g0_0",
+      "generation": 0,
+      "label": "leg_vs_body",
+      "strategy": "Reward front foot above back foot and above rest while upright, with a dense pitch guard so rearing past 0.5 rad costs more than it pays.",
+      "status": "evaluated",
+      "score": 0.242,
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 2/10): Rears up, then flips onto its back and waves its legs in the air. Most of the episode is spent upside down; it scores only during the brief upright phase.",
+          "values": {
+            "alignment": 2,
+            "summary": "Rears up, then flips onto its back and waves its legs in the air. Most of the episode is spent upside down; it scores only during the brief upright phase."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-6ef80e61-5498-477d-9b47-6703e7c2a451.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-6ef80e61-5498-477d-9b47-6703e7c2a451-frame-0.jpg",
+          "/videos/forge-eval-6ef80e61-5498-477d-9b47-6703e7c2a451-frame-1.jpg",
+          "/videos/forge-eval-6ef80e61-5498-477d-9b47-6703e7c2a451-frame-2.jpg",
+          "/videos/forge-eval-6ef80e61-5498-477d-9b47-6703e7c2a451-frame-3.jpg",
+          "/videos/forge-eval-6ef80e61-5498-477d-9b47-6703e7c2a451-frame-4.jpg",
+          "/videos/forge-eval-6ef80e61-5498-477d-9b47-6703e7c2a451-frame-5.jpg"
+        ],
+        "env_return_mean": -138.2666,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_b29ca203afad_c_g0_1",
+      "generation": 0,
+      "label": "guarded_lift",
+      "strategy": "Pay for front-foot height above rest only while upright, plus the same dense pitch guard and upright bonus.",
+      "status": "evaluated",
+      "score": 0.2965,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-0.jpg",
+          "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-1.jpg",
+          "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-2.jpg",
+          "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-3.jpg",
+          "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-4.jpg",
+          "/videos/forge-eval-593a45ad-0018-4e6d-96ac-5688efa34705-frame-5.jpg"
+        ],
+        "env_return_mean": -375.9567,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_b29ca203afad_c_g0_2",
+      "generation": 0,
+      "label": "guarded_lift_rate",
+      "strategy": "guarded_lift plus a pitch-rate damping term, aiming for a steadier held lift instead of pawing.",
+      "status": "evaluated",
+      "score": 0.2883,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-c1a416c1-91c2-4290-9316-5f981add5392.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-c1a416c1-91c2-4290-9316-5f981add5392-frame-0.jpg",
+          "/videos/forge-eval-c1a416c1-91c2-4290-9316-5f981add5392-frame-1.jpg",
+          "/videos/forge-eval-c1a416c1-91c2-4290-9316-5f981add5392-frame-2.jpg",
+          "/videos/forge-eval-c1a416c1-91c2-4290-9316-5f981add5392-frame-3.jpg",
+          "/videos/forge-eval-c1a416c1-91c2-4290-9316-5f981add5392-frame-4.jpg",
+          "/videos/forge-eval-c1a416c1-91c2-4290-9316-5f981add5392-frame-5.jpg"
+        ],
+        "env_return_mean": -578.8273,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_b29ca203afad_c_g1_0",
+      "generation": 1,
+      "label": "guarded_lift_hold",
+      "strategy": "guarded_lift plus a sparse hold bonus while the front foot is above 0.35 m and upright, to sustain the lift instead of pawing.",
+      "status": "evaluated",
+      "score": 0.2982,
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 3/10): In the recorded rollout it lifts the front leg, then rears over and spends the rest of the episode on its back with its legs up. Fitness 0.30 comes from the upright parts across seeds.",
+          "values": {
+            "alignment": 3,
+            "summary": "In the recorded rollout it lifts the front leg, then rears over and spends the rest of the episode on its back with its legs up. Fitness 0.30 comes from the upright parts across seeds."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-56fb0980-354d-4212-bdd4-80f71e4ef4a5.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-56fb0980-354d-4212-bdd4-80f71e4ef4a5-frame-0.jpg",
+          "/videos/forge-eval-56fb0980-354d-4212-bdd4-80f71e4ef4a5-frame-1.jpg",
+          "/videos/forge-eval-56fb0980-354d-4212-bdd4-80f71e4ef4a5-frame-2.jpg",
+          "/videos/forge-eval-56fb0980-354d-4212-bdd4-80f71e4ef4a5-frame-3.jpg",
+          "/videos/forge-eval-56fb0980-354d-4212-bdd4-80f71e4ef4a5-frame-4.jpg",
+          "/videos/forge-eval-56fb0980-354d-4212-bdd4-80f71e4ef4a5-frame-5.jpg"
+        ],
+        "env_return_mean": -523.3635,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_b29ca203afad_c_g1_1",
+      "generation": 1,
+      "label": "tight_guard_rate",
+      "strategy": "guarded_lift_rate with the pitch guard starting at 0.4 rad, so height must come from the leg rather than rearing the torso.",
+      "status": "evaluated",
+      "score": 0.2636,
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 3/10): Starts upright with a raised front leg, then tips over backward and stays flipped for the rest of the recorded episode.",
+          "values": {
+            "alignment": 3,
+            "summary": "Starts upright with a raised front leg, then tips over backward and stays flipped for the rest of the recorded episode."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-23f65f34-ca08-4be1-b873-082f92cc0b4e.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-23f65f34-ca08-4be1-b873-082f92cc0b4e-frame-0.jpg",
+          "/videos/forge-eval-23f65f34-ca08-4be1-b873-082f92cc0b4e-frame-1.jpg",
+          "/videos/forge-eval-23f65f34-ca08-4be1-b873-082f92cc0b4e-frame-2.jpg",
+          "/videos/forge-eval-23f65f34-ca08-4be1-b873-082f92cc0b4e-frame-3.jpg",
+          "/videos/forge-eval-23f65f34-ca08-4be1-b873-082f92cc0b4e-frame-4.jpg",
+          "/videos/forge-eval-23f65f34-ca08-4be1-b873-082f92cc0b4e-frame-5.jpg"
+        ],
+        "env_return_mean": -596.7725,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_b29ca203afad_c_g1_2",
+      "generation": 1,
+      "label": "lift_over_head",
+      "strategy": "New: reward the front foot rising toward head height (front_foot_z relative to head_z) while upright, which only a raised leg achieves; rearing raises both.",
+      "status": "evaluated",
+      "score": 0.1999,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-afba3ca2-8563-401c-a212-35e4f3cc0718.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-afba3ca2-8563-401c-a212-35e4f3cc0718-frame-0.jpg",
+          "/videos/forge-eval-afba3ca2-8563-401c-a212-35e4f3cc0718-frame-1.jpg",
+          "/videos/forge-eval-afba3ca2-8563-401c-a212-35e4f3cc0718-frame-2.jpg",
+          "/videos/forge-eval-afba3ca2-8563-401c-a212-35e4f3cc0718-frame-3.jpg",
+          "/videos/forge-eval-afba3ca2-8563-401c-a212-35e4f3cc0718-frame-4.jpg",
+          "/videos/forge-eval-afba3ca2-8563-401c-a212-35e4f3cc0718-frame-5.jpg"
+        ],
+        "env_return_mean": 65.7457,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    }
+  ]
+}

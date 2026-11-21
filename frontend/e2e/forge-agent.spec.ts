@@ -119,12 +119,14 @@ test.describe("Reward Forge Agent Bridge E2E (route-mocked)", () => {
     // Navigate to Forge Home
     await page.goto("/forge");
 
-    // Verify Engine Picker is visible
+    // Engine picker lives under Advanced options
+    await page.getByText("Advanced options").click();
     await expect(page.getByText("Reward Designer Engine")).toBeVisible();
     await expect(page.getByText("Your AI Agent (MCP)")).toBeVisible();
     await expect(page.getByText("Connected · claude-code 2.1.0")).toBeVisible();
     await expect(page.getByText("Anthropic API Key")).toBeVisible();
-    await expect(page.getByText("Offline Demo")).toBeVisible();
+    // The offline fixture engine is not offered in the UI.
+    await expect(page.getByText("Offline Demo")).toHaveCount(0);
 
     // Verify Topbar agent pill
     await expect(page.getByText("Agent: claude-code 2.1.0")).toBeVisible();
@@ -139,7 +141,7 @@ test.describe("Reward Forge Agent Bridge E2E (route-mocked)", () => {
 
     // Enter goal and draft
     await page.locator("#forge-goal").fill("Keep CartPole balanced in center");
-    await page.getByRole("button", { name: /draft reward functions/i }).click();
+    await page.getByRole("button", { name: /draft reward functions|start forging/i }).click();
 
     // Verify navigation to contract view in drafting status
     await page.waitForURL("**/forge/forge_agent_playwright");
