@@ -14,11 +14,32 @@ class SessionRenameRequest(BaseModel):
     name: str
 
 
+_HEAVY_ARTIFACT_KEYS = ("execution_start", "execution_identity")
+
+
+def _list_summary(session):
+    if not isinstance(session, dict):
+        return session
+    slim = {k: v for k, v in session.items() if k != "metrics_snapshot"}
+    artifacts = slim.get("artifacts")
+    if isinstance(artifacts, dict):
+        slim["artifacts"] = {k: v for k, v in artifacts.items() if k not in _HEAVY_ARTIFACT_KEYS}
+    return slim
+
+
 @router.get("/sessions")
-async def list_sessions():
-    """List all training sessions — active in-memory + persisted terminal rows."""
+async def list_sessions(include_metrics: bool = False):
+    """List all training sessions — active in-memory + persisted terminal rows.
+
+    Heavy fields are omitted by default: per-episode metric arrays and the artifact
+    provenance blobs (``execution_start`` embeds the full git patch, ~1.6 MB per run), which
+    made this response ~80 MB with ~100 sessions. ``/sessions/{id}`` still returns everything;
+    ``include_metrics=true`` restores the full list payload.
+    """
     try:
         sessions = state.rl_manager.list_sessions()
+        if not include_metrics:
+            sessions = [_list_summary(s) for s in sessions]
         return JSONResponse(content={"sessions": sessions})
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 import logging
 from typing import Dict
@@ -43,14 +44,28 @@ class ConnectionManager:
             websocket = self.active_connections[connection_id]
             await websocket.send_text(message)
 
+    # Upper bound for a single client send during a broadcast. A stalled client (backgrounded
+    # tab, half-open TCP) must never hold up job/forge state transitions or other clients.
+    BROADCAST_SEND_TIMEOUT_S = 2.0
+
     async def broadcast_to_all(self, message: str):
-        """Send a text message to every connected client, dropping dead sockets."""
-        for connection_id, websocket in list(self.active_connections.items()):
+        """Send a text message to every connected client concurrently, dropping dead sockets.
+
+        Each send is bounded by ``BROADCAST_SEND_TIMEOUT_S`` and all sends run in parallel,
+        so the whole broadcast finishes within that bound no matter how many clients stall.
+        """
+        targets = list(self.active_connections.items())
+        if not targets:
+            return
+
+        async def _send(connection_id: str, websocket: WebSocket):
             try:
-                await websocket.send_text(message)
+                await asyncio.wait_for(websocket.send_text(message), timeout=self.BROADCAST_SEND_TIMEOUT_S)
             except Exception as e:
-                logger.debug(f"Broadcast to {connection_id} failed, disconnecting: {e}")
+                logger.warning(f"Broadcast to {connection_id} failed or timed out, disconnecting: {e!r}")
                 self.disconnect(connection_id)
+
+        await asyncio.gather(*(_send(cid, ws) for cid, ws in targets), return_exceptions=True)
 
     def associate_session(self, session_id: str, connection_id: str):
         self.session_connections[session_id] = connection_id

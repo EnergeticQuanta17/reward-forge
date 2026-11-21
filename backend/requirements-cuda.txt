@@ -1,0 +1,15 @@
+# CUDA build of PyTorch for the Linux GPU workstation (RTX 5070 Ti, Blackwell sm_120).
+#
+# Blackwell GPUs need CUDA 12.8+ kernels, i.e. PyTorch >= 2.7 built against cu128 (or newer, e.g.
+# cu129/cu130). The default PyPI torch wheel that stable-baselines3 pulls in may be a different CUDA
+# build; install this AFTER requirements.txt so the cu128 wheel wins:
+#
+#   pip install -r requirements.txt
+#   pip install -r requirements-cuda.txt
+#   python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.get_device_capability())"
+#   # expect a CUDA version >= 12.8 and capability (12, 0)
+#
+# NVIDIA driver must be >= 570 (the first branch with Blackwell consumer support).
+# See .claude/plans/workstation/SETUP.md for env vars (FORGE_N_ENVS, FORGE_DEVICE, MUJOCO_GL=egl, ...).
+--index-url https://download.pytorch.org/whl/cu128
+torch>=2.7

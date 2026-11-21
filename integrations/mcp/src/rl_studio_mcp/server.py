@@ -145,11 +145,14 @@ async def forge_create(
     goal: str,
     environment_id: str,
     preset: str = "quick",
+    auto_start: bool = True,
     ctx: Context = None,
 ) -> str:
     """
     Create a new Reward Forge run for an environment with a natural language goal.
     Creates the forge, registers an initial drafting task, and immediately claims the task so you can design the reward contract.
+    With auto_start=True (default) training starts as soon as you submit a valid contract (no forge_approve needed)
+    and extra generations run until the success threshold is met. Pass auto_start=False to require forge_approve.
     """
     _record_client_info(ctx)
     async with _get_http_client() as client:
@@ -158,6 +161,7 @@ async def forge_create(
             "environment_id": environment_id,
             "preset": preset,
             "engine": "agent",
+            "auto_start": auto_start,
         }
         res = await client.post("/api/forge/draft", json=payload)
         if res.status_code != 200:
@@ -273,6 +277,10 @@ async def forge_submit(
     Submit structured JSON for a claimed task.
     Validates output against schema and static domain constraints (obs/action bounds, term limits).
     On 422 errors, relays itemized error messages so you can fix and resubmit without losing the claim.
+
+    For contract tasks, write `interpretation` as 3-5 terse bullet lines, one per line, each
+    `- Label: phrase` (at most ~12 words), using labels Goal / Success / Exploit / Constraint / Note,
+    e.g. "- Goal: run in -x direction, torso upright\\n- Exploit: flipping onto back doesn't count".
     """
     _record_client_info(ctx)
     payload: Dict[str, Any] = {"result": result, "claimed_by": _client_label()}
@@ -334,11 +342,22 @@ async def forge_wait(
     """
     _record_client_info(ctx)
     async with _get_http_client() as client:
-        res = await client.get(
-            f"/api/agent/forges/{forge_id}/wait",
-            params={"until": until, "timeout_s": min(300, max(1, timeout_s))},
-            timeout=float(timeout_s + 10),
-        )
+        # The dev backend hot-reloads on code edits; ride out short 5xx/connection blips.
+        res = None
+        for attempt in range(4):
+            try:
+                res = await client.get(
+                    f"/api/agent/forges/{forge_id}/wait",
+                    params={"until": until, "timeout_s": min(300, max(1, timeout_s))},
+                    timeout=float(timeout_s + 10),
+                )
+            except httpx.TransportError:
+                res = None
+            if res is not None and res.status_code < 500:
+                break
+            await asyncio.sleep(3 * (attempt + 1))
+        if res is None:
+            return f"Error while waiting for forge `{forge_id}`: backend unreachable"
         if res.status_code != 200:
             return f"Error while waiting for forge `{forge_id}`: HTTP {res.status_code} - {res.text}"
 
@@ -393,7 +412,7 @@ async def forge_status(forge_id: str, ctx: Context = None) -> str:
     reflections = forge.get("reflections", [])
     if reflections:
         latest = reflections[-1]
-        lines.append(f"\n### Latest Reflection (Gen {latest.get('generation')})")
+        lines.append(f"\n### Latest Reflection (Gen {int(latest.get('generation') or 0) + 1})")
         lines.append(latest.get("analysis", ""))
 
     return "\n".join(lines)

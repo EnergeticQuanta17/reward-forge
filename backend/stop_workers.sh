@@ -6,8 +6,15 @@
 # This script stops all running RQ workers gracefully.
 #
 # Usage:
-#   ./stop_workers.sh
+#   ./stop_workers.sh            # warm shutdown: busy workers finish their current job
+#   ./stop_workers.sh --force    # cold shutdown: in-flight jobs are killed (RQ marks them failed)
+#
+# STOP_TIMEOUT (default 15s) is how long to wait for workers to exit before reporting.
 # ==============================================================================
+
+FORCE=0
+[ "${1:-}" = "--force" ] && FORCE=1
+STOP_TIMEOUT=${STOP_TIMEOUT:-15}
 
 # Color codes for output
 GREEN='\033[0;32m'
@@ -45,23 +52,30 @@ for PID in $WORKER_PIDS; do
     fi
 done
 
-# Wait a moment for graceful shutdown
+if [ "$FORCE" = "1" ]; then
+    # A second SIGTERM makes RQ cold-shutdown: it kills the work horse and fails the job.
+    sleep 1
+    for PID in $WORKER_PIDS; do kill -TERM $PID 2>/dev/null; done
+fi
+
+# Wait for shutdown (a warm shutdown lasts as long as the in-flight training job)
 echo ""
-echo -e "${YELLOW}Waiting for workers to shut down gracefully...${NC}"
-sleep 2
+echo -e "${YELLOW}Waiting up to ${STOP_TIMEOUT}s for workers to shut down...${NC}"
+for _ in $(seq 1 "$STOP_TIMEOUT"); do
+    REMAINING_PIDS=$(ps aux | grep '[r]q worker' | awk '{print $2}')
+    [ -z "$REMAINING_PIDS" ] && break
+    sleep 1
+done
 
-# Check if any workers are still running
 REMAINING_PIDS=$(ps aux | grep '[r]q worker' | awk '{print $2}')
-
 if [ -z "$REMAINING_PIDS" ]; then
     echo -e "${GREEN}✓ All workers stopped successfully${NC}"
+elif [ "$FORCE" = "1" ]; then
+    echo -e "${RED}Workers still running after cold shutdown. Killing: $REMAINING_PIDS${NC}"
+    for PID in $REMAINING_PIDS; do kill -9 $PID 2>/dev/null; done
 else
-    echo -e "${RED}Some workers are still running. Forcing shutdown...${NC}"
-    for PID in $REMAINING_PIDS; do
-        echo -e "${YELLOW}Force stopping worker (PID: $PID)...${NC}"
-        kill -9 $PID 2>/dev/null
-    done
-    echo -e "${GREEN}✓ All workers forcefully stopped${NC}"
+    echo -e "${YELLOW}Still running (finishing their current job): $REMAINING_PIDS${NC}"
+    echo -e "${YELLOW}They exit on their own when the job is done. To kill in-flight jobs: ./stop_workers.sh --force${NC}"
 fi
 
 echo ""

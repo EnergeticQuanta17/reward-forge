@@ -23,10 +23,10 @@ from .config import (
     PROMPT_VERSION,
     FORGE_AGENT_JUDGE,
 )
-from .agent_bridge import AgentTimeout
+from .agent_bridge import AgentTimeout, abort_all_waiters
 from .designer import reflect_and_propose, repair
 from .diagnostics import compute_diagnostics, rank_candidates
-from .judge import evaluate_visual_alignment, evaluate_visual_alignment_batch
+from .judge import evaluate_visual_alignment, evaluate_visual_alignment_batch, packet_image_paths
 from .llm import get_llm_provider
 from .models import (
     ForgeRecord,
@@ -43,6 +43,79 @@ from .validator import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+AUTO_ITERATE_EXTRA_GENERATIONS = 2
+
+
+def best_meets_threshold(candidates: list, fitness: Any) -> bool:
+    """True when an evaluated candidate without a high-severity flag reaches the success threshold."""
+    threshold = getattr(fitness, "success_threshold", None)
+    if threshold is None:
+        return False
+    maximize = getattr(fitness, "direction", "maximize") != "minimize"
+    for c in candidates:
+        if c.score is None or any(f.severity == "high" for f in (c.flags or [])):
+            continue
+        if (c.score >= threshold) if maximize else (c.score <= threshold):
+            return True
+    return False
+
+
+
+MAX_INFRA_RETRIES = 2
+_INFRA_CRASH_MARKERS = (
+    "work-horse terminated unexpectedly", "waitpid returned", "worker died", "shutdown imminent",
+    "abandonedjoberror",  # the worker process itself died or was killed mid-job
+)
+
+
+def is_infra_crash(reason: str) -> bool:
+    """True when RQ reports the process died (signal/OOM) rather than the job raising."""
+    r = (reason or "").lower()
+    return any(m in r for m in _INFRA_CRASH_MARKERS)
+
+
+def pick_finalists(ranked: List[Any], max_finalists: int = 2) -> List[Any]:
+    """Top search candidates to validate. A runner-up with a HIGH-severity flag is skipped."""
+    finalists = ranked[:1]
+    for c in ranked[1:]:
+        if len(finalists) >= max_finalists:
+            break
+        if any(getattr(f, "severity", None) == "high" for f in (c.flags or [])):
+            continue
+        finalists.append(c)
+    return finalists
+
+
+def choose_validated_winner(results: List[tuple], direction: str) -> tuple:
+    """Pick (candidate, summary) with the best validation estimate; ties/unknowns keep search order."""
+    best = results[0]
+    for cand, summ in results[1:]:
+        est, best_est = summ.get("estimate"), best[1].get("estimate")
+        if est is None:
+            continue
+        if best_est is None or (est > best_est if direction == "maximize" else est < best_est):
+            best = (cand, summ)
+    return best
+
+
+def search_timesteps_for(forge) -> int:
+    """Per-candidate PPO budget: the contract's goal-specific budget, else the env default."""
+    contract = getattr(forge, "contract", None)
+    custom = getattr(contract, "training_timesteps", None) if contract else None
+    return int(custom) if custom else SEARCH_TIMESTEPS.get(forge.environment_id, 30_000)
+
+
+def validation_timesteps_for(forge) -> int:
+    """Validation keeps the env's validation/search ratio applied to the chosen search budget."""
+    env = forge.environment_id
+    default_search = SEARCH_TIMESTEPS.get(env, 30_000)
+    default_val = VALIDATION_TIMESTEPS.get(env, 60_000)
+    search = search_timesteps_for(forge)
+    if search == default_search:
+        return default_val
+    return int(round(search * default_val / default_search))
 
 
 class ForgeOrchestrator:
@@ -62,6 +135,10 @@ class ForgeOrchestrator:
         self.job_completion_events: Dict[str, asyncio.Event] = {}
         self.job_results: Dict[str, Dict[str, Any]] = {}
         self._listener_registered = False
+        self._shutting_down = False
+        # Job ids whose candidate was already moved queued -> training.
+        self._marked_training: set = set()
+        self._infra_retries: Dict[str, int] = {}
 
         if self._queue_manager and hasattr(self._queue_manager, "add_completion_listener"):
             self._queue_manager.add_completion_listener(self._on_training_finished)
@@ -180,18 +257,48 @@ class ForgeOrchestrator:
             forge.status = "cancelled"
             self._broadcast("forge_updated", forge.model_dump())
 
+    async def shutdown(self) -> None:
+        """Stop forge loops so the process can exit promptly (server shutdown / hot reload).
+
+        Forge state lives in forge.db and job state in Redis, so ``resume_all`` in the next
+        process picks every forge up where it left off; training keeps running in the RQ
+        workers meanwhile. The agent bridge blocks worker threads polling MCP agent tasks; those threads are released without
+        cancelling the task rows, which the next process re-adopts.
+        """
+        self._shutting_down = True
+        # Release worker threads blocked on MCP agent tasks; the task rows stay open so the
+        # restarted process re-adopts them and an agent mid-task can still submit its result.
+        abort_all_waiters()
+        active = [fid for fid, t in self.tasks.items() if t and not t.done()]
+        for fid in active:
+            self.tasks[fid].cancel()
+        if active:
+            await asyncio.wait([self.tasks[fid] for fid in active], timeout=3.0)
+            logger.info(f"Stopped forge loops for shutdown (will resume on restart): {active}")
+
     async def resume_all(self) -> None:
-        """Reconcile active forges on server restart."""
+        """Reconcile active forges on server restart.
+
+        Re-running ``_run`` is idempotent per step: evaluated candidates are kept, candidates
+        whose training jobs are queued/running are re-attached via ``_wait_for_jobs`` (which
+        also picks up jobs that finished while the server was down from Redis), reflection
+        is skipped if the next generation was already seeded, and validation re-attaches to
+        existing validation jobs.
+        """
         forges = self.forge_store.list_forges()
+        for f in forges:
+            if f.get("status") not in ("running", "validating", "drafting"):
+                # A finished/cancelled forge can never consume an agent result.
+                try:
+                    self.forge_store.cancel_agent_tasks_for_forge(f["id"])
+                except Exception:
+                    pass
         for f in forges:
             if f.get("status") in ("running", "validating"):
                 fid = f["id"]
                 logger.info(f"Resuming active Forge {fid} on startup")
-                # Agent tasks from the previous process have no live waiter anymore.
-                try:
-                    self.forge_store.cancel_agent_tasks_for_forge(fid)
-                except Exception:
-                    pass
+                # Open agent tasks from the previous process are re-adopted by the agent bridge
+                # when the resumed step asks for the same thing; leftovers are cleaned up below.
                 await self.start(fid)
 
     def _find_candidate_for_job(self, job_id: str) -> Optional[RewardCandidate]:
@@ -204,91 +311,211 @@ class ForgeOrchestrator:
             return self.forge_store.get_candidate(forge_id, candidate_id)
         return None
 
-    async def _wait_for_jobs(self, job_ids: List[str], timeout: float = 3600.0) -> Dict[str, Dict[str, Any]]:
-        """Wait for a batch of queue jobs to finish."""
+    # Seconds between reconciliation passes while waiting for training jobs. Completion
+    # listeners wake the waiter immediately; the poll is the safety net. Tests patch this.
+    POLL_INTERVAL_S = 2.0
+
+    def _job_outcome(self, jid: str) -> Optional[Dict[str, Any]]:
+        """Return ``{"success": bool, "reason": str|None}`` if job ``jid`` is finished, else None.
+
+        Synchronous on purpose: it never awaits a side effect (broadcast, listener), so a
+        stalled websocket client can't stop the forge from advancing. Sources, in order:
+        1. the job's persisted record in Redis (written by the RQ worker process),
+        2. RQ's own job status (catches worker crashes / import errors / stop commands),
+        3. the in-memory record (set by the pub/sub completion path).
+        Any terminal outcome is also applied to the queue manager's in-memory job, which is
+        what the ingest step reads afterwards.
+        """
         from rq.job import Job as RQJob
+        from rq.exceptions import NoSuchJobError
+
+        qm = self.queue_manager
+
+        # 1. Persisted record (source of truth, independent of the in-memory object)
+        record_missing = False
+        try:
+            raw = qm.redis.hget("job_queue:jobs", jid)
+            if raw:
+                stored = json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
+                stored_status = stored.get("status")
+                if stored_status == JobStatus.COMPLETED.value:
+                    job = qm.get_job(jid)
+                    if not job or job.status != JobStatus.COMPLETED:
+                        qm.mark_job_terminal(jid, JobStatus.COMPLETED, video_path=stored.get("videoPath"))
+                    return {"success": True, "reason": None}
+                if stored_status in (JobStatus.FAILED.value, "cancelled", "canceled", "stopped"):
+                    reason = stored.get("errorMessage") or f"Training job {stored_status}"
+                    job = qm.get_job(jid)
+                    if not job or job.status != JobStatus.FAILED:
+                        qm.mark_job_terminal(jid, JobStatus.FAILED, error_message=reason)
+                    return {"success": False, "reason": reason}
+            else:
+                record_missing = True
+        except Exception:
+            logger.exception(f"Forge poll: could not read Redis record for job {jid}")
+
+        job = qm.get_job(jid)
+        if record_missing and job is None:
+            return {"success": False, "reason": "Training job record disappeared"}
+
+        # 2. RQ status
+        if job is not None and job.rqJobId:
+            try:
+                rq_job = RQJob.fetch(job.rqJobId, connection=qm.redis)
+                rq_status = rq_job.get_status(refresh=True)
+                rq_status = getattr(rq_status, "value", rq_status)
+            except NoSuchJobError:
+                if job.status not in (JobStatus.COMPLETED, JobStatus.FAILED):
+                    reason = "Training job record disappeared (RQ job no longer exists)"
+                    qm.mark_job_terminal(jid, JobStatus.FAILED, error_message=reason)
+                    return {"success": False, "reason": reason}
+                rq_status = None
+            except Exception:
+                logger.exception(f"Forge poll: could not fetch RQ status for job {jid}")
+                rq_status = None
+
+            if rq_status in ("failed", "stopped", "canceled"):
+                exc = (rq_job.exc_info or "").strip()
+                reason = exc.splitlines()[-1] if exc else f"RQ job marked {rq_status}"
+                # A work-horse killed by a signal (OOM, macOS fork-safety abort, worker restart)
+                # is an infrastructure failure, not a bad reward: retry it on another worker
+                # instead of discarding the candidate.
+                if (
+                    rq_status == "failed"
+                    and is_infra_crash(reason)
+                    and self._infra_retries.get(jid, 0) < MAX_INFRA_RETRIES
+                ):
+                    try:
+                        rq_job.requeue()
+                        self._infra_retries[jid] = self._infra_retries.get(jid, 0) + 1
+                        self._marked_training.discard(jid)
+                        job.status = JobStatus.QUEUED
+                        job.errorMessage = None
+                        logger.warning(f"Forge job {jid} lost its worker ({reason}); requeued (retry {self._infra_retries[jid]})")
+                        return None
+                    except Exception:
+                        logger.exception(f"Could not requeue crashed job {jid}")
+                qm.mark_job_terminal(jid, JobStatus.FAILED, error_message=reason)
+                return {"success": False, "reason": reason}
+            if rq_status == "finished":
+                # The worker function returned normally (it raises on failure). Whether the
+                # run produced a usable evaluation is checked by the ingest step, which only
+                # takes fitness from forge_evaluation.json.
+                qm.mark_job_terminal(jid, JobStatus.COMPLETED, video_path=job.videoPath)
+                return {"success": True, "reason": None}
+            # The queue manager's pub/sub start handler usually flips the job to RUNNING before
+            # this poll sees it, so the candidate update can't be keyed on job.status == QUEUED
+            # (that left candidates showing "queued" for their whole training run).
+            if rq_status == "started" and jid not in self._marked_training:
+                if job.status == JobStatus.QUEUED:
+                    job.status = JobStatus.RUNNING
+                self._marked_training.add(jid)
+                try:
+                    cand = self._find_candidate_for_job(jid)
+                    if cand and cand.status == "queued":
+                        cand.status = "training"
+                        self.forge_store.save_candidate(cand)
+                        self._broadcast("forge_candidate_updated", {"forge_id": cand.forge_id, "candidate": cand.model_dump()})
+                except Exception:
+                    logger.exception(f"Forge poll: could not mark candidate for job {jid} as training")
+
+        # 3. In-memory record
+        if job is not None and job.status in (JobStatus.COMPLETED, JobStatus.FAILED):
+            return {"success": job.status == JobStatus.COMPLETED, "reason": job.errorMessage}
+        return None
+
+    async def _wait_for_jobs(self, job_ids: List[str], timeout: float = 3600.0) -> Dict[str, Dict[str, Any]]:
+        """Wait for a batch of queue jobs to finish (complete, fail, or disappear).
+
+        Every pass reconciles each pending job against Redis/RQ (``_job_outcome``), so the
+        forge advances even if the pub/sub completion event was missed, the completion
+        broadcast hangs, or this process restarted while the jobs ran. Between passes it
+        sleeps on the jobs' completion events (set by the queue manager's listener) for at
+        most ``POLL_INTERVAL_S``.
+        """
+        loop = asyncio.get_running_loop()
         results: Dict[str, Dict[str, Any]] = {}
-        for jid in job_ids:
-            if jid not in self.job_completion_events:
-                self.job_completion_events[jid] = asyncio.Event()
+        pending: List[str] = list(dict.fromkeys(job_ids))
+        for jid in pending:
+            self.job_completion_events.setdefault(jid, asyncio.Event())
+        start_time = loop.time()
 
-        # Check existing status first
-        for jid in job_ids:
-            job = self.queue_manager.get_job(jid)
-            if job and job.status in (JobStatus.COMPLETED, JobStatus.FAILED):
-                results[jid] = {
-                    "success": job.status == JobStatus.COMPLETED,
-                    "job": job,
-                }
-                self.job_completion_events[jid].set()
+        while True:
+            for jid in list(pending):
+                try:
+                    outcome = self._job_outcome(jid)
+                except Exception:
+                    logger.exception(f"Forge poll failed for job {jid}")
+                    outcome = None
+                if outcome is not None:
+                    results[jid] = {**outcome, "job": self.queue_manager.get_job(jid)}
+                    self.job_completion_events[jid].set()
+                    pending.remove(jid)
+                    logger.info(
+                        f"Forge job {jid} finished: "
+                        f"{'success' if outcome['success'] else 'failed (' + str(outcome['reason']) + ')'}"
+                    )
 
-        pending = [jid for jid in job_ids if jid not in results]
-        start_time = asyncio.get_event_loop().time()
+            if not pending:
+                break
 
-        while pending:
-            # Check for timeout
-            if (asyncio.get_event_loop().time() - start_time) > timeout:
-                logger.error(f"Timed out waiting for jobs: {pending}")
+            elapsed = loop.time() - start_time
+            if elapsed > timeout:
+                logger.error(f"Timed out after {elapsed:.0f}s (limit {timeout:.0f}s) waiting for jobs: {pending}")
                 for jid in list(pending):
-                    await self.queue_manager.on_training_failed(jid, "Training timed out (wall-clock limit exceeded)")
+                    reason = "Training timed out (wall-clock limit exceeded)"
+                    try:
+                        self.queue_manager.mark_job_terminal(jid, JobStatus.FAILED, error_message=reason)
+                    except Exception:
+                        logger.exception(f"Could not mark timed-out job {jid} failed")
+                    try:
+                        await asyncio.wait_for(self.queue_manager.stop_job(jid), timeout=5.0)
+                    except Exception as e:
+                        logger.debug(f"Could not stop timed-out job {jid}: {e}")
+                    results[jid] = {"success": False, "reason": reason, "job": self.queue_manager.get_job(jid)}
                     self.job_completion_events[jid].set()
                 break
 
-            # Poll RQ jobs directly in Redis as safety net to catch worker import errors / crashes
-            for jid in list(pending):
-                job = self.queue_manager.get_job(jid)
-                if job and job.rqJobId:
-                    try:
-                        rq_job = RQJob.fetch(job.rqJobId, connection=self.queue_manager.redis)
-                        rq_status = rq_job.get_status()
-                        if rq_status in ("failed", "stopped", "canceled"):
-                            exc = rq_job.exc_info or f"RQ job marked {rq_status}"
-                            await self.queue_manager.on_training_failed(jid, str(exc))
-                            self.job_completion_events[jid].set()
-                        elif rq_status == "finished":
-                            try:
-                                redis_data = self.queue_manager.redis.hget("job_queue:jobs", jid)
-                                if redis_data:
-                                    from jobs.models import Job
-                                    raw_str = redis_data.decode("utf-8") if isinstance(redis_data, bytes) else redis_data
-                                    updated_job = Job.from_json(raw_str)
-                                    self.queue_manager.jobs[jid] = updated_job
-                                    job = updated_job
-                            except Exception as re_err:
-                                logger.warning(f"Could not reload finished job {jid} from Redis: {re_err}")
-                            if job and job.status != JobStatus.COMPLETED:
-                                job.status = JobStatus.COMPLETED
-                            await self.queue_manager.on_training_completed(jid, {}, job.videoPath if job else None, None)
-                            self.job_completion_events[jid].set()
-                        elif rq_status == "started" and job.status == JobStatus.QUEUED:
-                            job.status = JobStatus.RUNNING
-                            cand = self._find_candidate_for_job(jid)
-                            if cand and cand.status == "queued":
-                                cand.status = "training"
-                                self.forge_store.save_candidate(cand)
-                                self._broadcast("forge_candidate_updated", {"forge_id": cand.forge_id, "candidate": cand.model_dump()})
-                    except Exception:
-                        pass
+            # Sleep until any completion event fires or the poll interval elapses
+            wait_tasks = [asyncio.ensure_future(self.job_completion_events[jid].wait()) for jid in pending]
+            try:
+                await asyncio.wait(
+                    wait_tasks,
+                    timeout=min(self.POLL_INTERVAL_S, max(0.0, timeout - elapsed) + 0.01),
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                for t in wait_tasks:
+                    t.cancel()
 
-            # Wait on any event with 2s timeout safety net
-            wait_tasks = [asyncio.create_task(self.job_completion_events[jid].wait()) for jid in pending]
-            done, not_done = await asyncio.wait(wait_tasks, timeout=2.0, return_when=asyncio.FIRST_COMPLETED)
-            for t in not_done:
-                t.cancel()
-
-            for jid in list(pending):
-                job = self.queue_manager.get_job(jid)
-                if self.job_completion_events[jid].is_set() or (job and job.status in (JobStatus.COMPLETED, JobStatus.FAILED)):
-                    results[jid] = {
-                        "success": job.status == JobStatus.COMPLETED if job else False,
-                        "job": job,
-                    }
-                    pending.remove(jid)
-
+        for jid in job_ids:
+            self.job_completion_events.pop(jid, None)
         return results
+
+    def _fail_candidates_for_missing_jobs(self, candidates: List[RewardCandidate], results: Dict[str, Dict[str, Any]]) -> None:
+        """Record the wait outcome's failure reason on candidates whose job did not succeed."""
+        for cand in candidates:
+            if cand.status not in ("queued", "training") or not cand.job_ids:
+                continue
+            res = results.get(cand.job_ids[0])
+            if res and not res.get("success"):
+                cand.status = "failed"
+                cand.failure_reason = res.get("reason") or "Training failed or incomplete"
+                self.forge_store.save_candidate(cand)
+                self._broadcast("forge_candidate_updated", {"forge_id": cand.forge_id, "candidate": cand.model_dump()})
+
+    async def _release_model(self, provider: Any) -> None:
+        """Local provider: stop (or keep alive) the model server and free the GPU before training."""
+        end = getattr(provider, "end_generation", None)
+        if callable(end):
+            try:
+                await asyncio.to_thread(end)
+            except Exception as e:
+                logger.warning(f"Releasing the local model failed: {e}")
 
     async def _run(self, forge_id: str) -> None:
         """Core async generation loop."""
+        provider = None
         try:
             forge = self.forge_store.get_forge(forge_id)
             if not forge:
@@ -297,7 +524,7 @@ class ForgeOrchestrator:
             preset_cfg = PRESETS.get(forge.preset) or PRESETS.get("standard") or {"generations": 1, "candidates": 1, "validation_seeds": 1}
             total_generations = preset_cfg["generations"]
             candidate_count = preset_cfg["candidates"]
-            timesteps = SEARCH_TIMESTEPS.get(forge.environment_id, 30_000)
+            timesteps = search_timesteps_for(forge)
             provider = get_llm_provider(forge.engine, forge_id=forge_id)
 
             # 1. Initialize Lineage root if needed
@@ -320,7 +547,18 @@ class ForgeOrchestrator:
                     logger.warning(f"Could not create lineage root: {e}")
 
             # 2. Main generation loop
-            for gen in range(total_generations):
+            auto_iterate = bool((forge.settings or {}).get("auto_iterate"))
+            max_generations = total_generations + AUTO_ITERATE_EXTRA_GENERATIONS if auto_iterate else total_generations
+            if auto_iterate:
+                # Resumed after extra generations were already seeded.
+                seeded = max((c.generation for c in self.forge_store.list_candidates(forge_id)), default=0) + 1
+                total_generations = min(max(total_generations, seeded), max_generations)
+
+            gen = -1
+            while True:
+                gen += 1
+                if gen >= total_generations:
+                    break
                 forge.current_generation = gen
                 forge.total_generations = total_generations
                 self.forge_store.update_forge(forge)
@@ -400,7 +638,8 @@ class ForgeOrchestrator:
 
                         if dry_errs:
                             cand.status = "invalid"
-                            cand.validation_errors.extend(dry_errs)
+                            # Real errors first so the card's headline is the actual rejection reason.
+                            cand.validation_errors = list(dry_errs) + list(dry_warns)
                             self.forge_store.save_candidate(cand)
                             self._broadcast("forge_candidate_updated", {"forge_id": forge_id, "candidate": cand.model_dump()})
                             continue
@@ -474,10 +713,15 @@ class ForgeOrchestrator:
                     elif cand.status in ("queued", "training") and cand.job_ids:
                         job_ids_to_await.extend(cand.job_ids)
 
-                # Step 2b: Await training jobs
+                # Step 2b: Await training jobs. A local model server (used for repairs or the
+                # previous generation's judge/reflection) must leave the GPU before training runs.
+                await self._release_model(provider)
                 if job_ids_to_await:
-                    cand_timeout = max(180.0, float(timesteps) / 200.0 * 3.0)
-                    await self._wait_for_jobs(job_ids_to_await, timeout=cand_timeout)
+                    # Safety net only (RQ enforces the hard per-job limit). Scale by the number of
+                    # jobs because the wait includes time spent queued behind sibling candidates.
+                    cand_timeout = max(600.0, float(timesteps) / 200.0 * 3.0) * len(job_ids_to_await)
+                    wait_results = await self._wait_for_jobs(job_ids_to_await, timeout=cand_timeout)
+                    self._fail_candidates_for_missing_jobs(candidates, wait_results)
 
                 # Step 2c: Ingest results, run visual judge, and compute diagnostics
                 # Pre-collect completed jobs and evaluation artifacts
@@ -536,6 +780,12 @@ class ForgeOrchestrator:
                             continue
                         cand.evaluation = eval_data
                         training_history_by_cand[cand.id] = training_history
+                        # Persist the measured evaluation now: the judge step below can wait a
+                        # long time on an agent, and the stored row must not keep saying "queued"
+                        # for a job that already finished.
+                        cand.status = "training"
+                        self.forge_store.save_candidate(cand)
+                        self._broadcast("forge_candidate_updated", {"forge_id": forge_id, "candidate": cand.model_dump()})
 
                 # In agent mode, batch visual judge calls into a single task per generation
                 judge_map: Dict[str, Any] = {}
@@ -545,7 +795,8 @@ class ForgeOrchestrator:
                         {
                             "candidate_id": c.id,
                             "label": c.label,
-                            "keyframe_paths": (c.evaluation or {}).get("keyframe_paths", []),
+                            # Telemetry-overlaid composites when available (same schema/images API).
+                            "keyframe_paths": packet_image_paths(c.evaluation or {}) or (c.evaluation or {}).get("keyframe_paths", []),
                             "telemetry": c.evaluation or {},
                         }
                         for c in completed_cands
@@ -586,6 +837,8 @@ class ForgeOrchestrator:
                                 keyframe_paths=keyframe_paths,
                                 telemetry=eval_data,
                                 provider=provider,
+                                judge_packet_path=eval_data.get("judge_packet_path"),
+                                random_fitness=(forge.settings or {}).get("random_baseline_fitness"),
                             )
                             forge.usage.prompt_tokens += judge_usage.prompt_tokens
                             forge.usage.completion_tokens += judge_usage.completion_tokens
@@ -627,8 +880,22 @@ class ForgeOrchestrator:
                     self._broadcast("forge_updated", forge.model_dump())
                     return
 
-                # Step 2d: Reflection and next generation proposal
-                if gen < total_generations - 1:
+                # Step 2d: Reflection and next generation proposal. Skipped when the next
+                # generation already exists (forge resumed after a restart): re-seeding would
+                # overwrite in-flight candidates and orphan their training jobs.
+                if auto_iterate:
+                    all_evaluated = [c for c in self.forge_store.list_candidates(forge_id) if c.status == "evaluated"]
+                    if best_meets_threshold(all_evaluated, forge.contract.fitness):
+                        total_generations = gen + 1
+                        forge.total_generations = total_generations
+                        self.forge_store.update_forge(forge)
+                        break
+                    if gen == total_generations - 1 and total_generations < max_generations:
+                        total_generations += 1
+                        forge.total_generations = total_generations
+                        self.forge_store.update_forge(forge)
+                next_gen_exists = any(c.generation == gen + 1 for c in self.forge_store.list_candidates(forge_id))
+                if gen < total_generations - 1 and not next_gen_exists:
                     summary_lines = []
                     for c in evaluated_this_gen:
                         flag_summary = ", ".join(f.code for f in c.flags) if c.flags else "clean"
@@ -655,6 +922,10 @@ class ForgeOrchestrator:
                         if usage.cost_usd is not None:
                             forge.usage.cost_usd = (forge.usage.cost_usd or 0.0) + usage.cost_usd
                     except Exception as e:
+                        if self._shutting_down:
+                            # The agent task was cancelled because this process is exiting;
+                            # the restarted server redoes the reflection for real.
+                            raise asyncio.CancelledError() from e
                         logger.warning(f"Reflection LLM call failed, using deterministic fallback: {e}")
                         is_agent_timeout = isinstance(e, AgentTimeout) or "Agent task" in str(e) or "timed out" in str(e).lower()
                         fallback_label = "fallback: agent did not respond" if is_agent_timeout else "fallback: weight perturbation (LLM unavailable)"
@@ -719,42 +990,54 @@ class ForgeOrchestrator:
             ranked = rank_candidates(evaluated, direction=forge.contract.fitness.direction)
 
             if ranked:
-                winner = ranked[0]
-                val_timesteps = VALIDATION_TIMESTEPS.get(forge.environment_id, 60_000)
+                finalists = pick_finalists(ranked)
+                val_timesteps = validation_timesteps_for(forge)
                 val_seeds = VALIDATION_SEEDS[:preset_cfg["validation_seeds"]]
+                fitness_tag = json.dumps(forge.contract.fitness.model_dump()) if forge.contract and forge.contract.fitness else ""
 
-                treatment_job_ids = []
-                baseline_job_ids = []
+                # Re-attach to validation jobs submitted before a server restart instead of
+                # training every seed again. Keyed by (role, seed, reward policy).
+                existing_val_jobs: Dict[tuple, str] = {}
+                for vjob in list(getattr(self.queue_manager, "jobs", {}).values()):
+                    vtags = vjob.tags or {}
+                    if (
+                        vtags.get("forge_id") == forge_id
+                        and vtags.get("role") in ("validation", "baseline")
+                        and vjob.status != JobStatus.FAILED
+                    ):
+                        pol = vjob.rewardPolicyId if vtags.get("role") == "validation" else None
+                        existing_val_jobs[(vtags.get("role"), vtags.get("seed"), pol)] = vjob.id
 
-                # Submit treatment runs (winner's reward policy)
+                def submit(role: str, seed: int, cand: Optional[RewardCandidate]) -> str:
+                    pol = cand.policy_id if cand else None
+                    key = (role, str(seed), pol)
+                    if key in existing_val_jobs:
+                        logger.info(f"Forge {forge_id}: re-attaching to existing {role} job for seed {seed}")
+                        return existing_val_jobs[key]
+                    req = CreateJobRequest(
+                        name=f"Val {'Treatment' if cand else 'Baseline'} Seed {seed} - {cand.label if cand else 'Default'}",
+                        environment=forge.environment_id,
+                        algorithm=forge.algorithm_id,
+                        episodes=20,
+                        totalTimesteps=val_timesteps,
+                        rewardPolicyId=pol,
+                        seed=seed,
+                        # The baseline has no reward policy to carry the fitness spec, so it travels in
+                        # the tags; without it the evaluator scores the default env return as "fitness".
+                        tags={"forge_id": forge_id, "role": role, "seed": str(seed), "evaluate": "forge", "fitness_spec": fitness_tag},
+                    )
+                    return self.queue_manager.create_job(req).id
+
+                treatment_job_ids: Dict[str, List[str]] = {c.id: [] for c in finalists}
+                baseline_job_ids: List[str] = []
                 for s in val_seeds:
-                    treq = CreateJobRequest(
-                        name=f"Val Treatment Seed {s} - {winner.label}",
-                        environment=forge.environment_id,
-                        algorithm=forge.algorithm_id,
-                        episodes=20,
-                        totalTimesteps=val_timesteps,
-                        rewardPolicyId=winner.policy_id,
-                        seed=s,
-                        tags={"forge_id": forge_id, "role": "validation", "seed": str(s), "evaluate": "forge"},
-                    )
-                    tjob = self.queue_manager.create_job(treq)
-                    treatment_job_ids.append(tjob.id)
+                    for c in finalists:
+                        treatment_job_ids[c.id].append(submit("validation", s, c))
+                    baseline_job_ids.append(submit("baseline", s, None))
 
-                    breq = CreateJobRequest(
-                        name=f"Val Baseline Seed {s} - Default",
-                        environment=forge.environment_id,
-                        algorithm=forge.algorithm_id,
-                        episodes=20,
-                        totalTimesteps=val_timesteps,
-                        rewardPolicyId=None,
-                        seed=s,
-                        tags={"forge_id": forge_id, "role": "baseline", "seed": str(s), "evaluate": "forge"},
-                    )
-                    bjob = self.queue_manager.create_job(breq)
-                    baseline_job_ids.append(bjob.id)
-
-                await self._wait_for_jobs(treatment_job_ids + baseline_job_ids)
+                all_val_jobs = [j for ids in treatment_job_ids.values() for j in ids] + baseline_job_ids
+                await self._release_model(provider)
+                await self._wait_for_jobs(all_val_jobs)
 
                 # Process validation runs using study_statistics
                 from policy_loop.study_statistics import summarize_condition, compare_conditions
@@ -796,15 +1079,31 @@ class ForgeOrchestrator:
                         })
                     return runs
 
-                treatment_runs = collect_runs(treatment_job_ids)
                 baseline_runs = collect_runs(baseline_job_ids)
-
-                t_summary = summarize_condition(treatment_runs, val_seeds, metric="fitness")
                 b_summary = summarize_condition(baseline_runs, val_seeds, metric="fitness")
-                comparison = compare_conditions(b_summary, t_summary)
-                # One recorded rollout per arm for the report's side-by-side comparison.
                 b_summary["video_url"] = next((r["video_url"] for r in baseline_runs if r.get("video_url")), None)
-                t_summary["video_url"] = next((r["video_url"] for r in treatment_runs if r.get("video_url")), None)
+
+                finalist_results = []
+                for c in finalists:
+                    runs = collect_runs(treatment_job_ids[c.id])
+                    summ = summarize_condition(runs, val_seeds, metric="fitness")
+                    summ["video_url"] = next((r["video_url"] for r in runs if r.get("video_url")), None)
+                    finalist_results.append((c, summ))
+
+                # Single-seed search scores are noisy (a lucky seed can top the table and then lose on
+                # fresh seeds), so the winner is the finalist with the best multi-seed validation mean.
+                chosen, t_summary = choose_validated_winner(finalist_results, forge.contract.fitness.direction)
+                comparison = compare_conditions(b_summary, t_summary)
+                t_summary["candidate_id"] = chosen.id
+                t_summary["finalists"] = [
+                    {"candidate_id": c.id, "label": c.label, "search_score": c.score, "validation_estimate": summ.get("estimate")}
+                    for c, summ in finalist_results
+                ]
+                if len(finalist_results) > 1:
+                    t_summary.setdefault("limitations", []).append(
+                        f"The winner was chosen from {len(finalist_results)} finalists on these same validation seeds, "
+                        "so the gap to the baseline may be slightly optimistic."
+                    )
 
                 self.forge_store.save_validation(forge_id, b_summary, t_summary, comparison)
 
@@ -827,6 +1126,14 @@ class ForgeOrchestrator:
                 forge.status = "failed"
                 forge.error = str(e)
                 self._broadcast("forge_updated", forge.model_dump())
+        finally:
+            if provider is not None:
+                end = getattr(provider, "end_generation", None)
+                if callable(end):
+                    try:
+                        end()
+                    except Exception as e:
+                        logger.warning(f"Releasing the local model at forge end failed: {e}")
 
 
 _forge_orchestrator: Optional[ForgeOrchestrator] = None

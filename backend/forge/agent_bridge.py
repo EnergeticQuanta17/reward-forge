@@ -17,6 +17,7 @@ from .models import (
     JudgeVerdict,
     JudgeBatchVerdict,
     RewardCandidateDraft,
+    JudgeChecklist,
 )
 
 logger = logging.getLogger(__name__)
@@ -25,11 +26,38 @@ T = TypeVar("T", bound=BaseModel)
 
 _task_events: Dict[str, threading.Event] = {}
 _lock = threading.Lock()
+# Set when this process is shutting down (e.g. uvicorn hot reload). Waiting threads return
+# immediately so the interpreter can exit, but the task rows stay pending/claimed in forge.db
+# so the restarted process re-adopts them and an agent mid-task can still submit.
+_shutdown = threading.Event()
 
 
 class AgentTimeout(Exception):
     """Raised when an MCP agent fails to respond to a task within the configured timeout."""
     pass
+
+
+class AgentWaitAborted(AgentTimeout):
+    """Raised when this process stops waiting because it is shutting down; the task stays open."""
+    pass
+
+
+def abort_all_waiters() -> None:
+    """Release every thread blocked on an agent task without touching the task rows."""
+    _shutdown.set()
+    with _lock:
+        for evt in _task_events.values():
+            evt.set()
+
+
+def _parse_ts(value: Optional[str]) -> Optional[float]:
+    if not value:
+        return None
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return None
 
 
 def notify_task_completed(task_id: str) -> None:
@@ -87,7 +115,7 @@ class AgentBridgeProvider:
             kind = "contract"
         elif issubclass(schema, ReflectionDraft):
             kind = "reflection"
-        elif issubclass(schema, (JudgeVerdict, JudgeBatchVerdict)):
+        elif issubclass(schema, (JudgeVerdict, JudgeBatchVerdict, JudgeChecklist)):
             kind = "judge"
         elif issubclass(schema, RewardCandidateDraft):
             kind = "repair"
@@ -105,35 +133,49 @@ class AgentBridgeProvider:
 
         user_prompt = "\n\n".join(user_parts) if user_parts else "Please produce structured output for the task."
 
-        task_id = f"task_{uuid.uuid4().hex[:12]}"
         from app import state
         store = getattr(state, "forge_store", None) or get_forge_store()
+        json_schema = json.dumps(schema.model_json_schema())
 
-        task = AgentTask(
-            id=task_id,
-            forge_id=self.forge_id,
-            kind=kind,
-            status="pending",
-            system_prompt=system,
-            user_prompt=user_prompt,
-            json_schema=json.dumps(schema.model_json_schema()),
-            image_paths=image_paths or [],
-            created_at=utc_now(),
-        )
-
-        store.create_agent_task(task)
-        broadcast_agent_event("forge_task_created", {"forge_id": self.forge_id, "task": task.model_dump()})
-
-        # Register event and wait
         evt = threading.Event()
-        with _lock:
-            _task_events[task_id] = evt
+        task = self._adopt_open_task(store, kind, json_schema, user_prompt, evt)
+        if task is not None:
+            task_id = task.id
+            logger.info(f"Re-adopted open agent task {task_id} ({kind}) for forge {self.forge_id}")
+        else:
+            task_id = f"task_{uuid.uuid4().hex[:12]}"
+            task = AgentTask(
+                id=task_id,
+                forge_id=self.forge_id,
+                kind=kind,
+                status="pending",
+                system_prompt=system,
+                user_prompt=user_prompt,
+                json_schema=json_schema,
+                image_paths=image_paths or [],
+                created_at=utc_now(),
+            )
+            with _lock:
+                _task_events[task_id] = evt
+                stale = [
+                    t.id for t in store.list_agent_tasks(forge_id=self.forge_id)
+                    if self.forge_id and t.status in ("pending", "claimed") and t.id not in _task_events
+                ]
+            for stale_id in stale:
+                # Left by a previous process for a step that has since moved on.
+                store.fail_agent_task(stale_id, "Superseded by a newer request after a server restart")
+                broadcast_agent_event("forge_task_expired", {"forge_id": self.forge_id, "task_id": stale_id})
+            store.create_agent_task(task)
+            broadcast_agent_event("forge_task_created", {"forge_id": self.forge_id, "task": task.model_dump()})
 
         timeout = FORGE_AGENT_TIMEOUT_S
-        start_time = time.time()
+        # An adopted task keeps its original deadline so restarts never extend the wait.
+        start_time = _parse_ts(task.created_at) or time.time()
 
         try:
             while not evt.is_set():
+                if _shutdown.is_set():
+                    raise AgentWaitAborted(f"Stopped waiting for agent task {task_id}: server shutting down")
                 elapsed = time.time() - start_time
                 if elapsed > timeout:
                     store.fail_agent_task(task_id, f"Agent task timed out after {timeout}s")
@@ -153,6 +195,11 @@ class AgentBridgeProvider:
             with _lock:
                 _task_events.pop(task_id, None)
 
+        if _shutdown.is_set():
+            t_row = store.get_agent_task(task_id)
+            if not t_row or t_row.status != "completed":
+                raise AgentWaitAborted(f"Stopped waiting for agent task {task_id}: server shutting down")
+
         completed_task = store.get_agent_task(task_id)
         if not completed_task or not completed_task.result:
             raise RuntimeError(f"Agent task {task_id} completed without a result payload")
@@ -161,6 +208,33 @@ class AgentBridgeProvider:
         # In agent mode, cost_usd is None because it runs on the user's external plan
         usage = Usage(prompt_tokens=0, completion_tokens=0, total_tokens=0, cost_usd=None)
         return parsed, usage
+
+    def _adopt_open_task(self, store, kind: str, json_schema: str, user_prompt: str, evt: threading.Event) -> Optional[AgentTask]:
+        """Reuse a pending/claimed task left by a previous process for the same request.
+
+        Matches on forge, kind and schema, preferring an identical prompt. For contract and
+        reflection (one open request per forge at a time) a single open task of that kind is
+        adopted even if the prompt text drifted. Registers ``evt`` atomically so two waiters
+        never share one task.
+        """
+        if not self.forge_id:
+            return None
+        try:
+            open_tasks = [
+                t for t in store.list_agent_tasks(forge_id=self.forge_id)
+                if t.status in ("pending", "claimed") and t.kind == kind and t.json_schema == json_schema
+            ]
+        except Exception as e:
+            logger.debug(f"Could not list open agent tasks for {self.forge_id}: {e}")
+            return None
+        with _lock:
+            free = [t for t in open_tasks if t.id not in _task_events]
+            chosen = next((t for t in free if t.user_prompt == user_prompt), None)
+            if chosen is None and kind in ("contract", "reflection") and len(free) == 1:
+                chosen = free[0]
+            if chosen is not None:
+                _task_events[chosen.id] = evt
+            return chosen
 
     def structured_with_images(
         self,

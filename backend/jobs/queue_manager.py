@@ -11,6 +11,8 @@ Architecture:
 """
 
 import asyncio
+import dataclasses
+import json
 import logging
 import time
 import uuid
@@ -32,6 +34,12 @@ from utils.monitoring import ResourceMonitor
 from utils.metrics_persistence import get_metrics_persistence
 
 logger = logging.getLogger(__name__)
+
+# Hard wall-clock limit RQ enforces per training job (training + in-worker forge evaluation).
+JOB_TIMEOUT_S = 4 * 60 * 60
+
+# Job statuses after which nothing else will happen to a job.
+TERMINAL_STATUSES = (JobStatus.COMPLETED, JobStatus.FAILED)
 
 
 class JobQueueManager:
@@ -99,6 +107,9 @@ class JobQueueManager:
         # Completion listeners for reactive orchestrator notifications
         self.completion_listeners: List[Callable] = []
 
+        # Strong references to fire-and-forget broadcast tasks (the loop only holds weak refs)
+        self._background_tasks: Set[asyncio.Task] = set()
+
         logger.info(
             f"JobQueueManager initialized with max_concurrent={max_concurrent}, "
             f"RQ queues: high, normal, low"
@@ -152,7 +163,9 @@ class JobQueueManager:
         rq_job = rq_queue.enqueue(
             'jobs.worker.execute_training_job',  # Worker function
             job_id,  # Pass as positional argument
-            timeout='4h',  # Max 4 hours per job
+            # RQ 1.x only recognises `job_timeout`; a bare `timeout=` kwarg is forwarded to the
+            # worker function and the job silently gets RQ's 180 s default.
+            job_timeout=JOB_TIMEOUT_S,
             result_ttl=86400,  # Keep results for 24 hours
             failure_ttl=86400,  # Keep failures for 24 hours
         )
@@ -309,7 +322,7 @@ class JobQueueManager:
         except ValueError as e:
             logger.error(f"Cannot pause job {job_id}: {e}")
             job.status = JobStatus.FAILED
-            job.error = f"Session not found: {e}"
+            job.errorMessage = f"Session not found: {e}"
             self._save_job_to_redis(job)
             return False
 
@@ -345,7 +358,7 @@ class JobQueueManager:
         except ValueError as e:
             logger.error(f"Cannot resume job {job_id}: {e}")
             job.status = JobStatus.FAILED
-            job.error = f"Session not found: {e}"
+            job.errorMessage = f"Session not found: {e}"
             self._save_job_to_redis(job)
             return False
 
@@ -638,14 +651,14 @@ class JobQueueManager:
         if not self._should_send_update(job_id):
             return
 
+        # Persist updated job state first: a slow broadcast must not delay persistence
+        self._save_job_to_redis(job)
+
         # Choose streaming mode
         if self.is_job_watched(job_id):
             await self._send_full_update(job, update_data)
         else:
             await self._send_lightweight_update(job)
-
-        # Persist updated job state
-        self._save_job_to_redis(job)
 
     async def on_training_started(self, job_id: JobId, session_id: SessionId):
         """
@@ -655,13 +668,17 @@ class JobQueueManager:
             job_id: Job ID that started
             session_id: RLManager session ID
         """
-        job = self.jobs.get(job_id)
+        job = self.jobs.get(job_id) or self.refresh_job_from_redis(job_id)
         if not job:
+            return
+        if job.status in TERMINAL_STATUSES:
+            # Late/out-of-order event: never regress a finished job back to running
+            logger.debug(f"Ignoring start event for already-{job.status.value} job {job_id}")
             return
 
         job.status = JobStatus.RUNNING
         job.sessionId = session_id
-        job.startedAt = datetime.utcnow().isoformat()
+        job.startedAt = job.startedAt or datetime.utcnow().isoformat()
 
         # Track mappings
         self.job_to_session[job_id] = session_id
@@ -672,9 +689,7 @@ class JobQueueManager:
 
         logger.info(f"Job {job_id} started with session {session_id}")
 
-        # Broadcast job update
-        if self.broadcast_callback:
-            await self.broadcast_callback(create_websocket_message('job_updated', job.to_dict()))
+        self._broadcast_nowait(create_websocket_message('job_updated', job.to_dict()))
 
     async def on_training_completed(self, job_id: JobId, final_metrics: Dict[str, Any], video_path: Optional[str] = None, metrics_path: Optional[str] = None):
         """
@@ -686,42 +701,13 @@ class JobQueueManager:
             video_path: Path to the generated demo video
             metrics_path: Path to the saved performance metrics
         """
-        job = self.jobs.get(job_id)
-        if not job:
-            return
-
-        job.status = JobStatus.COMPLETED
-        job.completedAt = datetime.utcnow().isoformat()
-        job.videoPath = video_path
-        job.metricsPath = metrics_path
-
-        # Update final metrics
-        if final_metrics:
-            job.update_progress(
-                current_episode=final_metrics.get('episodes_completed', job.episodes),
-                average_reward=final_metrics.get('average_reward', job.averageReward),
-                best_reward=final_metrics.get('best_reward', job.bestReward),
-                time_elapsed=job.timeElapsed,
-                estimated_time_remaining=0
-            )
-
-        self._save_job_to_redis(job)
-        self._update_queue_positions()
-
-        logger.info(f"Job {job_id} completed successfully. Video: {video_path}, Metrics: {metrics_path}")
-
-        # Broadcast completion
-        if self.broadcast_callback:
-            await self.broadcast_callback(create_websocket_message('job_updated', job.to_dict()))
-
-        # Notify completion listeners
-        for listener in list(self.completion_listeners):
-            try:
-                res = listener(job, final_metrics or {})
-                if asyncio.iscoroutine(res):
-                    asyncio.create_task(res)
-            except Exception as e:
-                logger.exception(f"Error in completion listener: {e}")
+        self.mark_job_terminal(
+            job_id,
+            JobStatus.COMPLETED,
+            final_metrics=final_metrics,
+            video_path=video_path,
+            metrics_path=metrics_path,
+        )
 
     async def on_training_failed(self, job_id: JobId, error_message: str):
         """
@@ -731,31 +717,126 @@ class JobQueueManager:
             job_id: Job ID that failed
             error_message: Error description
         """
+        self.mark_job_terminal(job_id, JobStatus.FAILED, error_message=error_message)
+
+    def mark_job_terminal(
+        self,
+        job_id: JobId,
+        status: JobStatus,
+        *,
+        error_message: Optional[str] = None,
+        final_metrics: Optional[Dict[str, Any]] = None,
+        video_path: Optional[str] = None,
+        metrics_path: Optional[str] = None,
+    ) -> Optional[Job]:
+        """Synchronously move a job to COMPLETED/FAILED, persist it, then notify.
+
+        State is updated and persisted before any side effect. Broadcasts and async
+        listeners are fire-and-forget, so nothing here can block the caller (the forge
+        orchestrator relies on this to advance as soon as a job finishes).
+        """
+        assert status in TERMINAL_STATUSES
+        # Pull the worker's record first: it holds fields only the worker knows
+        # (modelPath, sessionId, final progress) that a stale in-memory copy would erase.
+        try:
+            self.refresh_job_from_redis(job_id)
+        except Exception as e:
+            logger.warning(f"Could not refresh job {job_id} from Redis before marking {status.value}: {e}")
         job = self.jobs.get(job_id)
         if not job:
-            return
+            return None
 
-        job.status = JobStatus.FAILED
-        job.completedAt = datetime.utcnow().isoformat()
-        job.errorMessage = error_message
+        job.status = status
+        job.completedAt = job.completedAt or datetime.utcnow().isoformat()
+        if status == JobStatus.COMPLETED:
+            if video_path:
+                job.videoPath = video_path
+            if metrics_path:
+                job.metricsPath = metrics_path
+            if final_metrics:
+                job.update_progress(
+                    current_episode=final_metrics.get('episodes_completed', job.currentEpisode) or job.currentEpisode,
+                    average_reward=final_metrics.get('average_reward', job.averageReward),
+                    best_reward=final_metrics.get('best_reward', job.bestReward),
+                    time_elapsed=job.timeElapsed,
+                    estimated_time_remaining=0
+                )
+        else:
+            job.errorMessage = error_message or job.errorMessage or "Training failed"
 
         self._save_job_to_redis(job)
         self._update_queue_positions()
 
-        logger.error(f"Job {job_id} failed: {error_message}")
+        if status == JobStatus.COMPLETED:
+            logger.info(f"Job {job_id} completed successfully. Video: {job.videoPath}, Metrics: {job.metricsPath}")
+            payload = final_metrics or {}
+        else:
+            logger.error(f"Job {job_id} failed: {job.errorMessage}")
+            payload = {"error": job.errorMessage, "status": "failed"}
 
-        # Broadcast failure
-        if self.broadcast_callback:
-            await self.broadcast_callback(create_websocket_message('job_updated', job.to_dict()))
+        self._broadcast_nowait(create_websocket_message('job_updated', job.to_dict()))
 
-        # Notify completion listeners
         for listener in list(self.completion_listeners):
             try:
-                res = listener(job, {"error": error_message, "status": "failed"})
+                res = listener(job, payload)
                 if asyncio.iscoroutine(res):
-                    asyncio.create_task(res)
+                    self._spawn(res)
             except Exception as e:
-                logger.exception(f"Error in failure listener: {e}")
+                logger.exception(f"Error in completion listener: {e}")
+        return job
+
+    def refresh_job_from_redis(self, job_id: JobId) -> Optional[Job]:
+        """Reload a job's persisted record from Redis into the in-memory cache.
+
+        The RQ worker runs in another process and writes its progress/result straight to
+        Redis, so Redis is the source of truth. The in-memory Job object is updated *in
+        place* (other coroutines may hold a reference to it). Returns None when there is
+        no persisted record; raises on Redis errors so callers can tell "missing" from
+        "could not check".
+        """
+        raw = self.redis.hget('job_queue:jobs', job_id)
+        if not raw:
+            return None
+        fresh = Job.from_json(raw.decode('utf-8') if isinstance(raw, bytes) else raw)
+        job = self.jobs.get(job_id)
+        if job is None:
+            self.jobs[job_id] = fresh
+            if job_id not in self.job_order:
+                self.job_order.append(job_id)
+            job = fresh
+        else:
+            queue_position = job.queuePosition
+            for f in dataclasses.fields(Job):
+                setattr(job, f.name, getattr(fresh, f.name))
+            job.queuePosition = queue_position
+        if job.sessionId:
+            self.job_to_session[job_id] = job.sessionId
+            self.session_to_job[job.sessionId] = job_id
+        if job.rqJobId:
+            self.rq_job_to_job[job.rqJobId] = job_id
+        return job
+
+    def _spawn(self, coro) -> Optional[asyncio.Task]:
+        """Run ``coro`` in the background on the current loop, keeping a strong reference."""
+        try:
+            task = asyncio.get_running_loop().create_task(coro)
+        except RuntimeError:
+            coro.close()
+            return None
+        self._background_tasks.add(task)
+
+        def _done(t: asyncio.Task):
+            self._background_tasks.discard(t)
+            if not t.cancelled() and t.exception() is not None:
+                logger.warning(f"Background job notification failed: {t.exception()!r}")
+
+        task.add_done_callback(_done)
+        return task
+
+    def _broadcast_nowait(self, message: str):
+        """Fire-and-forget broadcast: a slow websocket client must never block job state transitions."""
+        if self.broadcast_callback:
+            self._spawn(self.broadcast_callback(message))
 
     # ============================================================================
     # JOB HISTORY (for completed jobs)
@@ -922,8 +1003,22 @@ class JobQueueManager:
     # ============================================================================
 
     def _save_job_to_redis(self, job: Job):
-        """Save job to Redis for persistence."""
+        """Save job to Redis for persistence.
+
+        A non-terminal in-memory copy never overwrites a terminal record: the worker
+        process may already have written COMPLETED/FAILED while this process still holds
+        a stale RUNNING copy (e.g. a lagging progress event). In that case the terminal
+        status is adopted into memory instead.
+        """
         try:
+            if job.status not in TERMINAL_STATUSES:
+                raw = self.redis.hget('job_queue:jobs', job.id)
+                if raw:
+                    stored = json.loads(raw.decode('utf-8') if isinstance(raw, bytes) else raw)
+                    if stored.get('status') in (JobStatus.COMPLETED.value, JobStatus.FAILED.value):
+                        logger.debug(f"Not overwriting terminal record of job {job.id} with {job.status.value}")
+                        self.refresh_job_from_redis(job.id)
+                        return
             self.redis.hset('job_queue:jobs', job.id, job.to_json())
         except Exception as e:
             logger.error(f"Error saving job {job.id} to Redis: {e}")
@@ -981,24 +1076,75 @@ class JobQueueManager:
                 self.job_order.append(orphan_id)
             self._save_job_order_to_redis()
 
-            # Reconcile zombie running/paused jobs whose worker/session is gone
-            for job in self.jobs.values():
-                if job.status in [JobStatus.RUNNING, JobStatus.PAUSED]:
-                    logger.warning(f"Job {job.id} was found in {job.status.value} state on startup; reconciling to FAILED.")
-                    job.status = JobStatus.FAILED
-                    job.error = "Interrupted by server restart"
-                    job.completedAt = datetime.utcnow().isoformat()
-                    self._save_job_to_redis(job)
+            # Reconcile unfinished jobs against RQ. Training runs in separate RQ worker
+            # processes, so an API-server restart (e.g. uvicorn hot reload) does NOT interrupt
+            # it: only fail jobs whose RQ job really failed or no longer exists.
+            for job in list(self.jobs.values()):
+                if job.status not in TERMINAL_STATUSES:
+                    self._reconcile_unfinished_job_on_startup(job)
 
             logger.info(f"Loaded {len(self.jobs)} jobs from Redis")
 
         except Exception as e:
             logger.error(f"Error loading jobs from Redis: {e}")
 
+    def _reconcile_unfinished_job_on_startup(self, job: Job):
+        """Decide the real state of a queued/running/paused job found in Redis at startup."""
+        if not job.rqJobId:
+            if job.status in (JobStatus.RUNNING, JobStatus.PAUSED):
+                self._fail_on_startup(job, "Interrupted by server restart (no RQ job attached)")
+            return
+        try:
+            rq_job = RQJob.fetch(job.rqJobId, connection=self.redis)
+            rq_status = rq_job.get_status(refresh=True)
+            rq_status = getattr(rq_status, "value", rq_status)
+        except NoSuchJobError:
+            self._fail_on_startup(job, "Training job record disappeared (RQ job no longer exists)")
+            return
+        except Exception as e:
+            logger.warning(f"Could not check RQ status for job {job.id} on startup: {e}")
+            return
+
+        if rq_status == "finished":
+            # The worker function returned normally; it writes COMPLETED itself, so a
+            # non-terminal record here only means that final write was lost.
+            job.status = JobStatus.COMPLETED
+            job.completedAt = job.completedAt or datetime.utcnow().isoformat()
+            self.redis.hset('job_queue:jobs', job.id, job.to_json())
+            logger.info(f"Job {job.id} finished while the server was down; marked completed")
+        elif rq_status in ("failed", "stopped", "canceled"):
+            self._fail_on_startup(job, str(rq_job.exc_info or f"RQ job {rq_status}").strip().splitlines()[-1])
+        elif rq_status == "started" and job.status == JobStatus.QUEUED:
+            job.status = JobStatus.RUNNING
+            self.redis.hset('job_queue:jobs', job.id, job.to_json())
+        else:
+            logger.info(f"Job {job.id} is still {rq_status} in RQ; keeping it {job.status.value} across restart")
+
+    def _fail_on_startup(self, job: Job, reason: str):
+        logger.warning(f"Job {job.id} ({job.status.value}) reconciled to FAILED on startup: {reason}")
+        job.status = JobStatus.FAILED
+        job.errorMessage = reason
+        job.completedAt = datetime.utcnow().isoformat()
+        try:
+            self.redis.hset('job_queue:jobs', job.id, job.to_json())
+        except Exception as e:
+            logger.error(f"Error saving job {job.id} to Redis: {e}")
+
     def shutdown(self):
-        """Clean shutdown - save all state to Redis."""
+        """Clean shutdown.
+
+        Job records are written to Redis on every state change, and RQ workers (separate
+        processes) keep writing to them after this process exits. Re-saving the in-memory
+        copies here would clobber newer worker writes with stale state, so only the order
+        and records missing from Redis are persisted.
+        """
         logger.info("JobQueueManager shutting down...")
         self._save_job_order_to_redis()
-        for job in self.jobs.values():
-            self._save_job_to_redis(job)
+        try:
+            stored_ids = {k.decode('utf-8') if isinstance(k, bytes) else k for k in self.redis.hkeys('job_queue:jobs')}
+            for job in self.jobs.values():
+                if job.id not in stored_ids:
+                    self._save_job_to_redis(job)
+        except Exception as e:
+            logger.error(f"Error persisting jobs on shutdown: {e}")
         logger.info("JobQueueManager shutdown complete")

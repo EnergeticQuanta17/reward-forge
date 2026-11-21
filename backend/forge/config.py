@@ -1,8 +1,10 @@
 import os
 from typing import Dict, Any
 
-FORGE_LLM_PROVIDER = os.getenv("FORGE_LLM_PROVIDER", "agent")   # "agent" | "anthropic" | "fake"
+FORGE_LLM_PROVIDER = os.getenv("FORGE_LLM_PROVIDER", "agent")   # "agent" | "anthropic" | "local" | "fake"
 FORGE_LLM_MODEL = os.getenv("FORGE_LLM_MODEL", "claude-opus-5-5")
+# Judge with the telemetry-overlaid composite packet (forge/judge_frames.py) when one exists.
+FORGE_JUDGE_COMPOSITES = os.getenv("FORGE_JUDGE_COMPOSITES", "true").lower() == "true"
 FORGE_JUDGE_ENABLED = os.getenv("FORGE_JUDGE_ENABLED", "true").lower() == "true"
 FORGE_AGENT_TIMEOUT_S = int(os.getenv("FORGE_AGENT_TIMEOUT_S", "1800"))
 FORGE_AGENT_JUDGE = os.getenv("FORGE_AGENT_JUDGE", "true").lower() == "true"
@@ -23,13 +25,23 @@ PRESETS: Dict[str, Dict[str, int]] = {
 
 SEARCH_TIMESTEPS: Dict[str, int] = {
     "CartPole-v1": 30_000,
-    "LunarLander-v3": 150_000,
+    # Default PPO is still in the "hover" phase at 150k (every candidate looked identical);
+    # touchdowns appear around 250-300k.
+    "LunarLander-v3": 300_000,
     "Hopper-v5": 200_000,
-    "HalfCheetah-v5": 200_000,
+    # Offline probes (default SB3 PPO, single env) on the front-leg-lift goal: fitness was still
+    # at the random baseline at 200k steps and only reached the 0.35 m target around 1M.
+    "HalfCheetah-v5": 1_000_000,
 }
 
 VALIDATION_TIMESTEPS: Dict[str, int] = {k: v * 2 for k, v in SEARCH_TIMESTEPS.items()}
+# 2x of 1M would make each HalfCheetah validation run ~35 min; validate at the search budget.
+VALIDATION_TIMESTEPS["HalfCheetah-v5"] = SEARCH_TIMESTEPS["HalfCheetah-v5"]
+VALIDATION_TIMESTEPS["LunarLander-v3"] = 400_000
 VALIDATION_SEEDS = [11, 23, 37, 41, 59]
+# Every forge evaluation episode (search, validation, random baseline) is capped at this many steps,
+# so "sum"/"final" fitness values are comparable across all of them.
+FORGE_EVAL_MAX_STEPS = 500
 
 MAX_TERMS_PER_CANDIDATE = 6
 MAX_REPAIR_ROUNDS = 2

@@ -34,6 +34,9 @@ class GoalContractDraft(BaseModel):
     fitness: FitnessSpec
     ambiguities: List[str] = Field(default_factory=list)
     candidates: List[RewardCandidateDraft] = Field(min_length=1)
+    # Optional per-goal PPO budget per search candidate. Some goals (a backflip) learn far faster
+    # than the env default; others need more. None -> the env default in SEARCH_TIMESTEPS.
+    training_timesteps: Optional[int] = Field(default=None, ge=20_000, le=2_000_000)
 
 
 class CandidateVerdict(BaseModel):
@@ -80,6 +83,27 @@ class Diagnostics(BaseModel):
     flags: List[HackingFlag] = Field(default_factory=list)
 
 
+class JudgeChecklist(BaseModel):
+    """Structured visual checklist answered by the judge for ONE candidate (judge packet flow).
+
+    The alignment score is computed from it in Python (forge/judge.py::score_checklist); numeric
+    telemetry stays authoritative and overrides contradicting visual claims.
+    """
+    direction: Literal["forward", "backward", "stationary", "unclear"]
+    upright: bool
+    locomotion: Literal["hopping", "walking", "running", "galloping", "sliding", "crawling", "rolling",
+                        "flipped", "falling", "standing_still", "hovering", "landing", "balancing", "other"]
+    torso_ground_contact: bool
+    goal_behavior_visible: Literal["yes", "partially", "no"]
+    exploit_suspected: bool
+    exploit_description: str = Field(default="", max_length=300)
+    behavior_summary: str = Field(max_length=500)
+    concerns: List[str] = Field(default_factory=list, max_length=6)
+    evidence: List[str] = Field(default_factory=list, max_length=8)
+    confidence: Literal["low", "medium", "high"]
+    suspicious_steps: List[int] = Field(default_factory=list, max_length=4)
+
+
 class JudgeVerdict(BaseModel):
     """VLM Judge evaluation result."""
     alignment: int = Field(ge=0, le=10)
@@ -87,6 +111,12 @@ class JudgeVerdict(BaseModel):
     matches_goal: bool
     concerns: List[str] = Field(default_factory=list)
     skipped: Optional[str] = None
+    # Judge-packet flow only (traceability): the checklist(s) the model answered, the exact images
+    # (packet ids, steps, camera, sha256) it saw, and which model produced them.
+    checklist: Optional[Dict[str, Any]] = None
+    evidence: Optional[List[Dict[str, Any]]] = None
+    judge_model: Optional[str] = None
+    passes: Optional[int] = None
 
 
 class CandidateJudgeVerdict(BaseModel):
@@ -161,7 +191,7 @@ class ForgeRecord(BaseModel):
     settings: Dict[str, Any] = Field(default_factory=dict)
     lineage_root_id: Optional[str] = None
     prompt_version: str = "forge-v2"
-    engine: Literal["agent", "anthropic", "fake"] = "agent"
+    engine: Literal["agent", "anthropic", "local", "fake"] = "agent"
     llm_provider: str = "mcp-agent"
     llm_model: str = ""
     model_self_reported: bool = False
@@ -182,7 +212,9 @@ class DraftForgeRequest(BaseModel):
     goal: str = Field(min_length=10, max_length=600)
     environment_id: str
     preset: str = "standard"
-    engine: Optional[Literal["agent", "anthropic", "fake"]] = None
+    engine: Optional[Literal["agent", "anthropic", "local", "fake"]] = None
+    # Autopilot: skip the contract review step and start the search as soon as drafting succeeds.
+    auto_start: bool = False
 
 
 class PatchContractRequest(BaseModel):

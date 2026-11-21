@@ -11,6 +11,7 @@ from .models import (
     Usage,
 )
 from .prompts import render_system_prompt, render_prompt
+from .config import SEARCH_TIMESTEPS, FORGE_EVAL_MAX_STEPS
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,8 @@ def draft_contract(
         "GOAL": goal,
         "ENVIRONMENT_ID": environment_id,
         "CANDIDATE_COUNT": candidate_count,
+        "DEFAULT_TIMESTEPS": SEARCH_TIMESTEPS.get(environment_id, 30_000),
+        "EVAL_STEPS": FORGE_EVAL_MAX_STEPS,
     })
 
     messages = [{"role": "user", "content": user_prompt}]

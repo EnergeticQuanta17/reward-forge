@@ -80,6 +80,9 @@ async def test_orchestrator_cartpole_e2e():
         rl_mgr = RLManager(max_concurrent_sessions=2)
         rl_mgr.set_main_event_loop(asyncio.get_running_loop())
         qm = JobQueueManager(rl_manager=rl_mgr, redis_conn=r, max_concurrent=2)
+        # Jobs from earlier runs of this test persist in Redis under the same forge id; the
+        # orchestrator would re-attach to them instead of submitting fresh validation jobs.
+        qm.jobs = {k: v for k, v in qm.jobs.items() if (v.tags or {}).get("forge_id") != forge.id}
 
         orchestrator = ForgeOrchestrator(
             forge_store=store,
@@ -92,7 +95,10 @@ async def test_orchestrator_cartpole_e2e():
         executor = JobExecutor()
         executor.rl_manager = rl_mgr
 
+        submitted = []
+
         def fast_create_job(req):
+            submitted.append(req)
             req.totalTimesteps = 250  # tiny budget for test speed
             job = original_create_job(req)
             # Run job synchronously in background task
@@ -133,7 +139,10 @@ async def test_orchestrator_cartpole_e2e():
         try:
             with patch("forge.orchestrator.SEARCH_TIMESTEPS", {"CartPole-v1": 250}), \
                  patch("forge.orchestrator.VALIDATION_TIMESTEPS", {"CartPole-v1": 250}), \
-                 patch("forge.orchestrator.PRESETS", {"quick": {"candidates": 1, "generations": 1, "eval_episodes": 2, "validation_seeds": 1}}):
+                 patch("forge.orchestrator.PRESETS", {"quick": {"candidates": 1, "generations": 1, "eval_episodes": 2, "validation_seeds": 1}}), \
+                 patch("forge.orchestrator.rank_candidates", lambda cands, direction="maximize": list(cands)):
+                # rank_candidates may drop a 250-step candidate on diagnostics flags; force a winner so
+                # the validation stage always runs here.
 
                 await orchestrator.start(forge.id)
                 # Wait for orchestrator task to complete
@@ -146,5 +155,13 @@ async def test_orchestrator_cartpole_e2e():
             assert completed_forge.candidates[0].status == "evaluated"
             assert completed_forge.report is not None
             assert completed_forge.lineage_root_id is not None
+
+            # Validation jobs (the baseline has no reward policy) must carry the contract's fitness
+            # spec, or the baseline is scored on default env return instead of fitness.
+            import json as _json
+            val_reqs = [r for r in submitted if r.tags.get("role") in ("validation", "baseline")]
+            assert {r.tags["role"] for r in val_reqs} == {"validation", "baseline"}
+            for r in val_reqs:
+                assert _json.loads(r.tags["fitness_spec"]) == completed_forge.contract.fitness.model_dump()
         finally:
             rl_mgr.shutdown()

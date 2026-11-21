@@ -14,6 +14,7 @@ from .models import (
     ReflectionDraft,
     RewardCandidateDraft,
     JudgeVerdict,
+    JudgeChecklist,
 )
 
 logger = logging.getLogger(__name__)
@@ -86,6 +87,18 @@ class FakeProvider:
         elif schema is RewardCandidateDraft:
             cand_dict = env_data["contract"]["candidates"][0]
             return schema.model_validate(cand_dict), usage
+        elif schema is JudgeChecklist:
+            # direction "unclear" so the offline fixture never contradicts measured telemetry.
+            return (
+                schema.model_validate({
+                    "direction": "unclear", "upright": True, "locomotion": "other",
+                    "torso_ground_contact": False, "goal_behavior_visible": "yes",
+                    "exploit_suspected": False, "exploit_description": "",
+                    "behavior_summary": f"Offline fixture verdict for {environment_id} (no model call)",
+                    "concerns": [], "evidence": ["img0"], "confidence": "medium", "suspicious_steps": [],
+                }),
+                usage,
+            )
         elif schema is JudgeVerdict:
             return (
                 schema.model_validate({
@@ -308,6 +321,9 @@ def get_llm_provider(provider_type: Optional[str] = None, forge_id: Optional[str
         return FakeProvider()
     elif p_type.lower() == "anthropic":
         return AnthropicProvider()
+    elif p_type.lower() == "local":
+        from .local_provider import LocalOpenAIProvider
+        return LocalOpenAIProvider()
     elif p_type.lower() in ("agent", "mcp-agent"):
         from .agent_bridge import AgentBridgeProvider
         return AgentBridgeProvider(forge_id=forge_id or "")

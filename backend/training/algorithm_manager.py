@@ -189,6 +189,7 @@ class WebSocketCallback(BaseCallback):
             step_reward = float(rewards)
 
         self.current_episode_reward += step_reward
+        self._track_other_envs(rewards)
 
         # Capture trajectory data for this step
         self._capture_step_trajectory(step_reward)
@@ -225,6 +226,50 @@ class WebSocketCallback(BaseCallback):
         
         return True
     
+    def _num_envs(self) -> int:
+        try:
+            return max(1, int(getattr(self.training_env, "num_envs", 1) or 1))
+        except Exception:
+            return 1
+
+    def _record_episode_terms(self, step_info: Dict[str, Any], reward: float, length: int) -> None:
+        """Append one finished episode (from any env) to the per-episode training log."""
+        terms = step_info.get("episode_reward_terms") or {}
+        fitness_val = step_info.get("episode_fitness")
+        self.episode_term_history.append({
+            "episode": len(self.episode_term_history) + 1,
+            "terms": terms,
+            "fitness": float(fitness_val) if fitness_val is not None else None,
+            "reward": float(reward),
+            "length": int(length),
+        })
+
+    def _track_other_envs(self, rewards) -> None:
+        """With parallel envs, log finished episodes of envs 1..N-1 too.
+
+        Env 0 keeps driving the detailed per-episode metrics/trajectories (unchanged single-env
+        path); this only makes the episode_terms log (forge train curve and divergence detector)
+        cover every env instead of a 1/N sample.
+        """
+        if not isinstance(rewards, np.ndarray) or rewards.ndim == 0 or rewards.shape[0] <= 1:
+            return
+        n = rewards.shape[0]
+        if getattr(self, "_other_ep_reward", None) is None or self._other_ep_reward.shape[0] != n:
+            self._other_ep_reward = np.zeros(n, dtype=np.float64)
+            self._other_ep_len = np.zeros(n, dtype=np.int64)
+        self._other_ep_reward += rewards.astype(np.float64)
+        self._other_ep_len += 1
+        dones = self.locals.get("dones")
+        infos = self.locals.get("infos") or []
+        if not isinstance(dones, np.ndarray):
+            return
+        for i in range(1, n):
+            if bool(dones[i]):
+                info = infos[i] if i < len(infos) and isinstance(infos[i], dict) else {}
+                self._record_episode_terms(info, float(self._other_ep_reward[i]), int(self._other_ep_len[i]))
+                self._other_ep_reward[i] = 0.0
+                self._other_ep_len[i] = 0
+
     def _capture_step_trajectory(self, step_reward: float):
         """Capture trajectory data for the current step."""
         try:
@@ -602,15 +647,7 @@ class WebSocketCallback(BaseCallback):
         # Collect episode reward terms and fitness from env info if available
         infos = self.locals.get("infos", [{}])
         step_info = infos[0] if (infos and isinstance(infos, (list, tuple)) and isinstance(infos[0], dict)) else {}
-        terms = step_info.get("episode_reward_terms") or {}
-        fitness_val = step_info.get("episode_fitness")
-        self.episode_term_history.append({
-            "episode": int(self.episode_count),
-            "terms": terms,
-            "fitness": float(fitness_val) if fitness_val is not None else None,
-            "reward": float(self.current_episode_reward),
-            "length": int(self.current_episode_length),
-        })
+        self._record_episode_terms(step_info, self.current_episode_reward, self.current_episode_length)
         
         # Send episode completion update
         self._send_episode_update()
@@ -678,7 +715,7 @@ class WebSocketCallback(BaseCallback):
                 remaining_time = 0
         else:
             # Use step-based progress (with improved stability)
-            progress = (self.step_count / self.total_timesteps) * 100
+            progress = (self.step_count * self._num_envs() / self.total_timesteps) * 100
             if progress > 5.0 and elapsed_time > 10:  # Only estimate after 5% progress and 10 seconds
                 estimated_total_time = elapsed_time / (progress / 100)
                 remaining_time = max(0, int(estimated_total_time - elapsed_time))
@@ -737,7 +774,7 @@ class WebSocketCallback(BaseCallback):
                 remaining_time = 0
         else:
             # Use step-based progress (with improved stability)
-            progress = (self.step_count / self.total_timesteps) * 100
+            progress = (self.step_count * self._num_envs() / self.total_timesteps) * 100
             if progress > 5.0 and elapsed_time > 10:  # Only estimate after 5% progress and 10 seconds
                 estimated_total_time = elapsed_time / (progress / 100)
                 remaining_time = max(0, int(estimated_total_time - elapsed_time))
@@ -851,8 +888,14 @@ class AlgorithmManager:
         return algorithms
     
     def create_algorithm(self, session_id: str, algorithm_name: str, 
-                        environment: gym.Env, **hyperparameters) -> BaseAlgorithm:
-        """Create and configure an algorithm instance."""
+                        environment: gym.Env, vec_env=None, device: Optional[str] = None,
+                        **hyperparameters) -> BaseAlgorithm:
+        """Create and configure an algorithm instance.
+
+        ``vec_env``: optional pre-built VecEnv (parallel training, see training/compute.py). When
+        omitted, ``environment`` is wrapped in a single-env DummyVecEnv (legacy behaviour).
+        ``device``: optional torch device; omitted keeps SB3's default ("auto").
+        """
         if algorithm_name not in self.algorithm_classes:
             raise ValueError(f"Unknown algorithm: {algorithm_name}")
         
@@ -863,7 +906,18 @@ class AlgorithmManager:
         self._validate_action_space_compatibility(algorithm_name, environment.action_space)
         
         # Create vectorized environment
-        vec_env = DummyVecEnv([lambda: environment])
+        if vec_env is None:
+            vec_env = DummyVecEnv([lambda: environment])
+        else:
+            # Keep the per-update rollout size constant so timestep budgets keep their meaning.
+            from training.compute import scaled_rollout_params
+            overrides = scaled_rollout_params(algorithm_name, vec_env.num_envs, hyperparameters,
+                                              default_n_steps=int(validated_params.get("n_steps") or 2048))
+            if overrides:
+                logger.info(f"Scaling rollout for {vec_env.num_envs} envs: {overrides}")
+                validated_params.update(overrides)
+        if device:
+            validated_params["device"] = device
         
         try:
             # Get algorithm class

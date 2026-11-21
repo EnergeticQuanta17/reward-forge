@@ -12,6 +12,7 @@ from typing import Dict, Any, List, Optional, Tuple
 from rewards.policy_manager import RewardPolicy, RewardRule
 
 from .expression import evaluate_expression
+from .derived_info import add_derived_info
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +82,7 @@ class CustomRewardWrapper(gym.Wrapper):
         observation, original_reward, terminated, truncated, info = self.env.step(action)
         if not isinstance(info, dict):
             info = {}
+        add_derived_info(self.env, info)
 
         terms_breakdown: Dict[str, float] = {}
         custom_reward = self._calculate_custom_reward(

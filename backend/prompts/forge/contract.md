@@ -9,12 +9,25 @@ Number of diverse candidate strategies requested: {{CANDIDATE_COUNT}}
 
 # Your Task
 Draft a `GoalContractDraft` containing:
-1. `interpretation`: Restate the goal clearly, noting physical dynamics and assumptions.
+1. `interpretation`: 3-5 terse bullet phrases, one per line, each starting with `- ` and a short label.
+   - At most ~12 words per bullet. No prose paragraphs, no full-sentence explanations.
+   - Labels to use: `Goal:`, `Success:`, `Exploit:` (behaviour that must not count), `Constraint:`, `Note:`.
+   - Example:
+     ```
+     - Goal: run in -x direction, torso upright
+     - Success: mean backward velocity >= 1.0 m/s
+     - Exploit: flipping onto back and scooting doesn't count
+     - Note: no termination, episodes run the full horizon
+     ```
 2. `fitness`: The ground-truth metric measuring *goal achievement* (NOT a reward proxy).
    - Prefer physical quantities from `info[...]` or `obs[...]`.
+   - Evaluation episodes are capped at {{EVAL_STEPS}} steps; size `success_threshold` for that horizon.
    - Specify `per_step_expression`, `aggregate` ("mean", "max", "min", "sum", "final"), `direction` ("maximize", "minimize"), and optional `success_threshold`.
 3. `ambiguities`: 1-3 edge cases or potential ambiguities in the user's brief.
 4. `candidates`: {{CANDIDATE_COUNT}} diverse reward candidate strategies:
    - Vary structural strategies (e.g. potential-based shaping vs progress thresholds vs velocity matching), not trivial weight nudges.
    - Set `base_reward_mode` to "replace" (or "add" if augmenting default task reward).
    - Each term must specify `name`, `expression`, `weight`, and `intent`.
+5. `training_timesteps` (optional): PPO steps per search candidate, {{DEFAULT_TIMESTEPS}} by default for this env.
+   - Lower it for behaviours default PPO picks up quickly (e.g. flips, spinning, standing still); raise it for hard locomotion.
+   - Range 20000-2000000. Omit to use the default.

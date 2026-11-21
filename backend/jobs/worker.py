@@ -45,6 +45,7 @@ from core.config import (
     MAX_CONCURRENT_SESSIONS,
     MODEL_SAVE_PATH, VIDEO_SAVE_PATH
 )
+from forge.config import FORGE_EVAL_MAX_STEPS
 from utils.metrics_persistence import get_metrics_persistence
 from utils.video_generator import get_video_generator
 import json
@@ -85,6 +86,8 @@ class JobExecutor:
                 redis_db = int(os.environ.get('REDIS_DB', 0))
                 self.redis = Redis(host=redis_host, port=redis_port, db=redis_db)
         app_state.session_store = get_session_store()
+        self.compute: Optional[Dict[str, Any]] = None  # forge compute settings of the current job
+        self.gpu_lock = None
         self.rl_manager = RLManager(max_concurrent_sessions=MAX_CONCURRENT_SESSIONS)
         self.loop = self._get_or_create_event_loop()
         self.rl_manager.set_main_event_loop(self.loop)
@@ -184,6 +187,22 @@ class JobExecutor:
             total_timesteps = 20000
             max_episodes = job.episodes
 
+        # Forge jobs (search, validation, baseline) use the configured compute settings
+        # (FORGE_DEVICE / FORGE_N_ENVS / FORGE_VEC_ENV); every other job keeps the legacy path.
+        compute = None
+        if job.tags and job.tags.get("evaluate") == "forge":
+            from training.compute import compute_settings_for_job, apply_torch_threads
+            settings = compute_settings_for_job(job.environment)
+            apply_torch_threads(settings.torch_threads)
+            compute = settings.to_dict()
+            logger.info(f"Forge compute settings for job {job.id}: {compute}")
+            if str(compute.get("device", "")).startswith("cuda"):
+                # Shared GPU lock: CUDA training jobs may share the GPU with each other, never with a
+                # local VLM/LLM server (which takes the lock exclusively). Released in execute_training_job.
+                from forge.gpu_lock import GPULock
+                self.gpu_lock = GPULock().acquire(shared=True, what=f"training job {job.id}")
+        self.compute = compute
+
         # Create RLManager session
         session_id = await self.rl_manager.create_session(
             environment_id=job.environment,
@@ -193,6 +212,7 @@ class JobExecutor:
             max_episodes=max_episodes,
             reward_policy_id=job.rewardPolicyId,
             seed=job.seed,
+            compute=compute,
         )
 
         logger.info(f"Created RLManager session {session_id} for job {job.id}")
@@ -391,6 +411,8 @@ def execute_training_job(job_id: str, **kwargs):
                         reward_policy = policy_mgr.load_policy(job.environment, job.rewardPolicyId)
                     
                     fitness_spec = (job.hyperparameters or {}).get("fitness_spec")
+                    if not fitness_spec and job.tags.get("fitness_spec"):
+                        fitness_spec = json.loads(job.tags["fitness_spec"])
                     if not fitness_spec and reward_policy and reward_policy.metadata:
                         fitness_spec = reward_policy.metadata.get("fitness_spec")
                     
@@ -411,7 +433,7 @@ def execute_training_job(job_id: str, **kwargs):
                         environment_id=job.environment,
                         algorithm_id=job.algorithm,
                         seeds=eval_seeds,
-                        max_steps=500,
+                        max_steps=FORGE_EVAL_MAX_STEPS,
                         fitness_spec=fitness_spec,
                         reward_policy=reward_policy,
                         video_dir=Path(VIDEO_SAVE_PATH),
@@ -419,6 +441,10 @@ def execute_training_job(job_id: str, **kwargs):
                         keyframes=6
                     )
                     
+                    # Provenance: how this candidate was trained (device, parallel envs). Evaluation
+                    # itself is unchanged (CPU, FORGE_EVAL_MAX_STEPS, fixed seeds).
+                    eval_result["training_compute"] = executor.compute or {
+                        "device": "sb3-default", "n_envs": 1, "vec_env": "dummy", "trainer_backend": "sb3"}
                     RunArtifacts().save_json(session_id, artifacts["run_id"], "forge_evaluation.json", eval_result)
                     eval_result["evaluation_path"] = str(RunArtifacts().file(session_id, artifacts["run_id"], "forge_evaluation.json"))
                     final_metrics["forge_evaluation"] = eval_result
@@ -471,6 +497,25 @@ def execute_training_job(job_id: str, **kwargs):
 
         # Re-raise exception so RQ marks job as failed
         raise
+
+    finally:
+        # Free the learner (and any CUDA memory) so the next stage -- e.g. a local VLM judge --
+        # can use the GPU. The RQ work-horse also exits after the job, which frees the rest.
+        try:
+            from training.compute import release_training_resources
+            session_id = None
+            try:
+                session_id = executor.load_job_from_redis(job_id).sessionId
+            except Exception:
+                pass
+            report = release_training_resources(executor.rl_manager, session_id)
+            if report.get("cuda"):
+                logger.info(f"Released GPU memory after job {job_id}: {report}")
+        except Exception as release_err:
+            logger.warning(f"Resource release after job {job_id} failed: {release_err}")
+        finally:
+            if executor.gpu_lock is not None:
+                executor.gpu_lock.release()
 
 
 # For testing purposes

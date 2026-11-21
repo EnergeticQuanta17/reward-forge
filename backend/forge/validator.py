@@ -9,12 +9,14 @@ import gymnasium as gym
 import numpy as np
 
 from rewards.expression import parse_expression, evaluate_expression
+from rewards.derived_info import add_derived_info
+
 from rewards.policy_manager import (
     RewardPolicy,
     RewardRule,
     get_reward_policy_manager,
 )
-from .config import MAX_TERMS_PER_CANDIDATE, MAX_REPAIR_ROUNDS
+from .config import MAX_TERMS_PER_CANDIDATE, MAX_REPAIR_ROUNDS, FORGE_EVAL_MAX_STEPS
 from .fitness import compute_fitness
 from .models import RewardCandidateDraft, RewardTerm, FitnessSpec
 from .prompts import _load_env_reference
@@ -125,6 +127,7 @@ def _run_dry_run_worker(
 
                 if not isinstance(step_info, dict):
                     step_info = {}
+                add_derived_info(env, step_info)
 
                 # Evaluate terms
                 step_total_custom = 0.0
@@ -135,7 +138,8 @@ def _run_dry_run_worker(
                         ctx = {
                             "obs": next_obs,
                             "prev_obs": prev_obs,
-                            "action": action,
+                            # Same shape the training wrapper uses, so action[0] works for Discrete spaces.
+                            "action": np.asarray(action).reshape(-1),
                             "info": step_info,
                             "t": float(step + 1),
                             "original_reward": float(reward),
@@ -180,7 +184,12 @@ def _run_dry_run_worker(
             errors.append(f"Term '{name}' failed on {err_count}/{total_steps} steps (>1% error rate)")
         vals = term_values[name]
         if vals and all(v == 0.0 for v in vals):
-            warnings.append(f"Term '{name}' produced 0.0 across all dry-run steps (dead term)")
+            # Guard/penalty terms legitimately stay at 0 under random actions (e.g. a flip penalty),
+            # so word this as "check" rather than calling the term dead.
+            warnings.append(
+                f"Term '{name}' was 0.0 on every random-action dry-run step: fine for a guard or "
+                f"penalty that fires on rare states, otherwise it may be a dead term"
+            )
 
     random_fitness = float(np.mean(all_fitness_values)) if all_fitness_values else 0.0
     return errors, warnings, random_fitness
@@ -270,10 +279,10 @@ def estimate_random_fitness(environment_id: str, fitness_spec: FitnessSpec) -> O
         if is_mujoco:
             with concurrent.futures.ProcessPoolExecutor(max_workers=1) as executor:
                 errors, _w, rand_fit = executor.submit(
-                    _run_dry_run_worker, probe, environment_id, fitness_dict, num_episodes=5, max_steps=1000
+                    _run_dry_run_worker, probe, environment_id, fitness_dict, num_episodes=5, max_steps=FORGE_EVAL_MAX_STEPS
                 ).result(timeout=30)
         else:
-            errors, _w, rand_fit = _run_dry_run_worker(probe, environment_id, fitness_dict, num_episodes=5, max_steps=1000)
+            errors, _w, rand_fit = _run_dry_run_worker(probe, environment_id, fitness_dict, num_episodes=5, max_steps=FORGE_EVAL_MAX_STEPS)
     except Exception:
         return None
     if errors:

@@ -63,6 +63,8 @@ class TrainingSession:
     run_id: Optional[str] = None
     execution_start: Optional[Dict[str, Any]] = None
     seed: Optional[int] = None
+    # Forge compute settings (training/compute.py ComputeSettings.to_dict()); None = legacy single env.
+    compute: Optional[Dict[str, Any]] = None
 
     # Multi-agent fields (Stage 1 - Foundation)
     mode: str = 'single-agent'  # 'single-agent', 'multi-agent', 'population'
@@ -136,7 +138,8 @@ class RLManager:
                            hyperparameters: Dict[str, Any], total_timesteps: int,
                            max_episodes: int = None, session_id: str = None,
                            reward_policy_id: str = None, success_threshold: float = None,
-                           seed: Optional[int] = None) -> str:
+                           seed: Optional[int] = None,
+                           compute: Optional[Dict[str, Any]] = None) -> str:
         """Create a new training session."""
         with self.session_lock:
             # Validate environment exists
@@ -209,7 +212,8 @@ class RLManager:
                 created_at=datetime.utcnow(),
                 reward_policy_id=reward_policy_id,
                 success_threshold=success_threshold,
-                seed=seed
+                seed=seed,
+                compute=dict(compute) if compute else None,
             )
 
             self.active_sessions[session_id] = session
@@ -281,6 +285,7 @@ class RLManager:
         session.execution_start['initialization'] = 'checkpoint_continuation' if existing is not None else 'fresh_training'
         session.execution_start['parent_run_id'] = previous_run_id if existing is not None else None
         session.execution_start['initial_learner'] = learner_identity(existing)
+        session.execution_start['compute'] = dict(session.compute) if session.compute else None
         session.started_at = datetime.utcnow()
         # Persist started_at / status to SQLite for Past Experiments.
         self._persist_start(session)
@@ -375,6 +380,8 @@ class RLManager:
             self.environment_manager.reset_environment(session_id, seed=session.seed)
 
             # Apply custom reward policy if specified
+            reward_policy = None
+            env_config = None
             if session.reward_policy_id:
                 try:
                     logger.info(f"[_run_training] Applying custom reward policy {session.reward_policy_id}")
@@ -462,10 +469,26 @@ class RLManager:
                     model = existing_model
                 else:
                     logger.info(f"[_run_training] Creating new algorithm for session {session_id}")
+                    compute = session.compute or {}
+                    n_envs = int(compute.get("n_envs") or 1)
+                    vec_env = None
+                    if n_envs > 1:
+                        from training.compute import make_training_vec_env
+                        if env_config is None:
+                            env_config = get_config_manager().get_environment(session.environment_id) or {}
+                        # N independently reward-wrapped copies; env.env stays the single
+                        # env used for the post-training recording.
+                        vec_env = make_training_vec_env(
+                            session.environment_id, n_envs, compute.get("vec_env", "dummy"),
+                            reward_policy=reward_policy, env_config=env_config,
+                        )
+                        logger.info(f"[_run_training] Training {session_id} on {n_envs} parallel envs ({compute.get('vec_env')})")
                     model = self.algorithm_manager.create_algorithm(
                         session_id,
                         session.algorithm_name,
                         env.env,
+                        vec_env=vec_env,
+                        device=compute.get("device"),
                         **(session.hyperparameters or {})
                     )
                     

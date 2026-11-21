@@ -1,4 +1,5 @@
 import json
+import json
 import tempfile
 import pytest
 import httpx
@@ -65,8 +66,11 @@ async def test_rl_studio_status(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_forge_create_flow(monkeypatch):
+    drafts = []
+
     def handler(request: httpx.Request):
         if request.url.path == "/api/forge/draft" and request.method == "POST":
+            drafts.append(json.loads(request.content))
             return httpx.Response(
                 200,
                 json={"id": "forge_abc", "status": "drafting", "goal": "Balance pole"},
@@ -103,6 +107,7 @@ async def test_forge_create_flow(monkeypatch):
     assert "forge_abc" in text
     assert "task_contract_1" in text
     assert "Draft a contract for CartPole" in text
+    assert drafts[0]["auto_start"] is True
 
 
 @pytest.mark.asyncio

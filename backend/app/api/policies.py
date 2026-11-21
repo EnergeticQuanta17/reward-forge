@@ -365,7 +365,42 @@ def _latest_policy_preview(artifact: Dict) -> Dict[str, object]:
                     "gate_decision": gate_decision,
                 },
             }
+    forge_preview = _forge_rollout_preview(artifact, root)
+    if forge_preview:
+        return forge_preview
     return {"replay_url": None, "thumbnail_url": None, "evaluation": None}
+
+
+def _forge_rollout_preview(artifact: Dict, root: Path) -> Optional[Dict[str, object]]:
+    """Forge-promoted policies: fall back to the source candidate's recorded evaluation rollout."""
+    provenance = artifact.get("latest_revision", {}).get("provenance") or {}
+    forge_id, candidate_id = provenance.get("forge_id"), provenance.get("candidate_id")
+    if not forge_id or not candidate_id:
+        return None
+    try:
+        from database.forge_store import get_forge_store
+        store = getattr(state, "forge_store", None) or get_forge_store()
+        candidate = next((c for c in store.list_candidates(forge_id) if c.id == candidate_id), None)
+    except Exception:
+        return None
+    evaluation = (candidate.evaluation or {}) if candidate else {}
+    replay_url = evaluation.get("video_url") or evaluation.get("replay_url")
+    keyframes = evaluation.get("keyframe_urls") or []
+    thumbnail_url = keyframes[len(keyframes) // 2] if keyframes else None
+    if not _is_policy_media_file(replay_url, root, ".mp4") or not _is_policy_media_file(thumbnail_url, root, ".jpg"):
+        return None
+    episodes = evaluation.get("episodes", [])
+    return {
+        "replay_url": replay_url,
+        "thumbnail_url": thumbnail_url,
+        "evaluation": {
+            "mean_return": evaluation.get("env_return_mean", evaluation.get("mean_return")),
+            "threshold": None,
+            "completed_seeds": len(episodes),
+            "planned_seeds": len(evaluation.get("seeds", episodes)),
+            "gate_decision": "inconclusive",
+        },
+    }
 
 
 def _is_policy_media_file(url: object, root: Path, suffix: str) -> bool:
@@ -468,6 +503,13 @@ async def get_policy(artifact_id: str):
     artifact = state.policy_store.get(artifact_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail=f"Policy {artifact_id} not found")
+    # Same rollout preview the library cards show (persisted evaluation media, else the
+    # source Forge candidate's recorded rollout). A preview stored on the revision wins.
+    revision = artifact.get("latest_revision")
+    if isinstance(revision, dict) and not (revision.get("preview") or {}).get("replay_url"):
+        preview = _latest_policy_preview(artifact)
+        if preview.get("replay_url"):
+            revision["preview"] = preview
     return artifact
 
 
@@ -604,7 +646,9 @@ async def run_policy_evaluation(artifact_id: str, request: PolicyEvaluationReque
         raise HTTPException(status_code=422, detail="Evaluation seeds must be unique non-negative integers.")
 
     revision = artifact["latest_revision"]
-    checkpoint = _checkpoint_file(revision["source"]["checkpoint_path"])
+    checkpoint = _revision_checkpoint(revision)
+    if checkpoint is None:
+        raise HTTPException(status_code=409, detail="This policy revision has no recorded checkpoint to evaluate.")
     _validate_local_checkpoint(revision, checkpoint)
     try:
         is_microduck = artifact["environment"]["id"].startswith("Microduck-")
@@ -641,6 +685,28 @@ def _checkpoint_file(checkpoint_path: str) -> Path:
     return Path(MODEL_SAVE_PATH).resolve() / Path(checkpoint_path).name
 
 
+def _revision_checkpoint(revision: Dict) -> Optional[Path]:
+    """Resolve a revision's checkpoint file, or None when the revision records no checkpoint.
+
+    Reward Forge promotions reference the run artifact the candidate was trained and scored in;
+    every other revision references a file by name under MODEL_SAVE_PATH.
+    """
+    source = revision.get("source") or {}
+    run_artifact = source.get("run_artifact")
+    if isinstance(run_artifact, dict):
+        from training.run_artifacts import RunArtifacts
+        artifacts = RunArtifacts()
+        session_id, run_id = str(run_artifact.get("session_id", "")), str(run_artifact.get("run_id", ""))
+        try:
+            return artifacts.file(session_id, run_id, "model.zip")
+        except FileNotFoundError:
+            # Recorded but gone: return the expected location so callers report it as missing.
+            return artifacts._directory(session_id, run_id) / "model.zip"
+    if not source.get("checkpoint_path"):
+        return None
+    return _checkpoint_file(source["checkpoint_path"])
+
+
 def _validate_local_checkpoint(revision: Dict, checkpoint: Path) -> None:
     digest = revision.get("source", {}).get("checkpoint_digest")
     required = revision.get("evidence_provenance") in {"local_training_evaluation", "microduck_local_rehearsal", "server_checkpoint_candidate"}
@@ -656,7 +722,7 @@ def _readme(artifact: Dict) -> str:
         f"# {artifact['name']}\n\n"
         f"{artifact['task_summary']}\n\n"
         "This bundle preserves the policy's evaluation decision, lineage, spaces, normalization, and runtime compatibility.\n\n"
-        f"Native format: {revision['model']['format']}\n"
+        f"Native format: {(revision.get('model') or {}).get('format', 'not recorded')}\n"
         f"Environment: {artifact['environment']['id']} ({artifact['environment']['revision']})\n"
         f"Revision: {revision['version']}\n\n"
         "## Re-evaluate the checkpoint\n\n"
@@ -707,15 +773,34 @@ async def download_policy_bundle(artifact_id: str):
             "compiler_notices": [],
         }
     else:
-        checkpoint = _checkpoint_file(revision["source"]["checkpoint_path"])
-        if revision.get("evidence_provenance") in {"local_training_evaluation", "microduck_local_rehearsal"}:
+        checkpoint = _revision_checkpoint(revision)
+        if revision.get("evidence_provenance") == "forge_search_evaluation" or (revision.get("provenance") or {}).get("forge_id"):
+            if checkpoint is not None and (revision.get("source") or {}).get("checkpoint_digest"):
+                _validate_local_checkpoint(revision, checkpoint)
+            evaluation_suite = {
+                "protocol_revision": (revision.get("evaluation") or {}).get("protocol_revision"),
+                "seeds": revision.get("seed_set") or [],
+                "fitness": revision.get("fitness"),
+            }
+            run_plan = {
+                "schema": "rl-studio-run-plan/v1",
+                "description": artifact["task_summary"],
+                "environment": artifact["environment"],
+                "algorithm": artifact["algorithm"],
+                "reward_terms": revision.get("reward_terms") or [],
+                "base_reward_mode": revision.get("base_reward_mode"),
+                "evaluation": evaluation_suite,
+                "provenance": revision.get("provenance"),
+                "compiler_notices": [],
+            }
+        elif revision.get("evidence_provenance") in {"local_training_evaluation", "microduck_local_rehearsal"}:
             _validate_local_checkpoint(revision, checkpoint)
             run_plan = revision["run_plan"]
             evaluation_suite = {**run_plan["evaluation"], "environment_kwargs": run_plan.get("environment_kwargs", {})}
         else:
             run_plan = compile_task_description(artifact["task_summary"], revision["seed_set"])
             evaluation_suite = run_plan["evaluation"]
-    model_included = checkpoint.is_file()
+    model_included = checkpoint is not None and checkpoint.is_file()
     model_path = f"model/{checkpoint.name}" if model_included else None
     reproduced_evaluations = state.policy_store.list_evaluations(artifact_id)
     manifest = {
@@ -727,27 +812,30 @@ async def download_policy_bundle(artifact_id: str):
         "visibility": artifact["visibility"],
         "environment": artifact["environment"],
         "algorithm": artifact["algorithm"],
-        "source": revision["source"],
-        "model": revision["model"],
-        "spaces": revision["spaces"],
-        "normalization": revision["normalization"],
-        "seed_set": revision["seed_set"],
-        "compatibility": revision["compatibility"],
-        "known_limitations": revision["known_limitations"],
+        "source": revision.get("source") or {},
+        "model": revision.get("model"),
+        "spaces": revision.get("spaces"),
+        "normalization": revision.get("normalization"),
+        "seed_set": revision.get("seed_set") or [],
+        "compatibility": revision.get("compatibility"),
+        "known_limitations": revision.get("known_limitations") or [],
         "model_included": model_included,
         "model_path": model_path,
         "run_plan_path": "run-plan.json",
         "evaluation_suite_path": "evaluation-suite.json",
     }
     if not model_included:
-        manifest["model_omission_reason"] = "Referenced checkpoint file is not available on this machine."
+        manifest["model_omission_reason"] = (
+            "Referenced checkpoint file is not available on this machine." if checkpoint is not None
+            else "This policy revision records no checkpoint file."
+        )
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
         bundle.writestr("manifest.json", json.dumps(manifest, indent=2, sort_keys=True))
         bundle.writestr("run-plan.json", json.dumps(run_plan, indent=2, sort_keys=True))
         bundle.writestr("evaluation-suite.json", json.dumps(evaluation_suite, indent=2, sort_keys=True))
-        bundle.writestr("evaluation.json", json.dumps(revision["evaluation"], indent=2, sort_keys=True))
+        bundle.writestr("evaluation.json", json.dumps(revision.get("evaluation"), indent=2, sort_keys=True))
         if reproduced_evaluations:
             bundle.writestr("evaluation-results.json", json.dumps(reproduced_evaluations[0], indent=2, sort_keys=True))
             for episode in reproduced_evaluations[0].get('episodes', []):

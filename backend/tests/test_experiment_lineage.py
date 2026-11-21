@@ -293,5 +293,70 @@ class ExperimentLineageApiTests(unittest.TestCase):
         self.assertIsNone(re.fullmatch(ALLOWED_ORIGIN_REGEX, "http://100.128.0.1:4173"))
 
 
+class ForgeLineageNormalizationTests(unittest.TestCase):
+    """Forge-created nodes are persisted without name/status; the API must fill them from real forge records."""
+
+    def setUp(self):
+        from database.forge_store import ForgeStore
+        self.temp_dir = tempfile.TemporaryDirectory()
+        directory = Path(self.temp_dir.name)
+        self.previous = (state.lineage_store, state.session_store, getattr(state, "forge_store", None), getattr(state, "policy_store", None))
+        state.lineage_store = LineageStore(str(directory / "lineage.db"))
+        state.session_store = SessionStore(str(directory / "sessions.db"))
+        state.forge_store = ForgeStore(str(directory / "forge.db"))
+        state.policy_store = None
+        app = FastAPI()
+        app.include_router(lineage.router)
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        state.lineage_store, state.session_store, state.forge_store, state.policy_store = self.previous
+        self.temp_dir.cleanup()
+
+    def test_forge_root_and_candidate_get_names_status_and_provenance(self):
+        from forge.models import ForgeRecord, RewardCandidate, RewardTerm
+        root = state.lineage_store.create_root({
+            "hypothesis": "hopper hops backwards",
+            "environment_id": "Hopper-v5",
+            "algorithm_id": "PPO",
+            "config_snapshot": {"environment_id": "Hopper-v5", "algorithm_id": "PPO", "preset": "quick", "contract": {}},
+        })
+        child = state.lineage_store.create_branch(root["id"], {
+            "hypothesis": "Reward negative x velocity directly.",
+            "environment_id": "Hopper-v5",
+            "algorithm_id": "PPO",
+            "config_snapshot": {"policy_id": "p1", "base_reward_mode": "replace", "terms": [], "timesteps": 1000, "seed": 42},
+        })
+        state.lineage_store.attach_session(child["id"], "sess-1", "completed")
+        forge = state.forge_store.create_forge(ForgeRecord(id="forge_test", goal="hopper hops backwards", environment_id="Hopper-v5", status="completed", lineage_root_id=root["id"]))
+        state.forge_store.save_candidate(RewardCandidate(
+            id="forge_test_c0", forge_id=forge.id, label="Backward velocity", strategy="Reward negative x velocity directly.",
+            terms=[RewardTerm(name="back", expression="-info['x_velocity']", weight=1.0, intent="go backwards")],
+            status="evaluated", score=1.25, lineage_node_id=child["id"],
+        ))
+
+        tree = self.client.get("/api/experiment-lineage").json()
+        by_id = {node["id"]: node for node in tree["nodes"]}
+        self.assertEqual(by_id[root["id"]]["status"], "completed")
+        self.assertIn("hopper hops backwards", by_id[root["id"]]["name"])
+        self.assertEqual(by_id[child["id"]]["name"], "Backward velocity")
+
+        detail = self.client.get(f"/api/experiment-lineage/{child['id']}").json()
+        self.assertEqual(detail["forge"]["forge_id"], "forge_test")
+        self.assertEqual(detail["forge"]["role"], "candidate")
+        self.assertEqual(detail["forge"]["candidate"]["score"], 1.25)
+        self.assertEqual(detail["parent"]["id"], root["id"])
+
+        root_detail = self.client.get(f"/api/experiment-lineage/{root['id']}").json()
+        self.assertEqual(root_detail["forge"]["role"], "root")
+        self.assertEqual(root_detail["children"][0]["forge_score"], 1.25)
+
+    def test_manual_nodes_have_no_forge_provenance(self):
+        root = self.client.post("/api/experiment-lineage/roots", json=root_payload()).json()
+        detail = self.client.get(f"/api/experiment-lineage/{root['id']}").json()
+        self.assertIsNone(detail["forge"])
+        self.assertEqual(detail["children"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

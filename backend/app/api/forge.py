@@ -4,6 +4,8 @@ import json
 import logging
 import os
 import sqlite3
+
+from forge.agent_bridge import AgentWaitAborted
 import threading
 import uuid
 import zipfile
@@ -25,6 +27,7 @@ from forge.config import (
     PRESETS,
     PROMPT_VERSION,
     SEARCH_TIMESTEPS,
+    VALIDATION_TIMESTEPS,
 )
 from forge.designer import draft_contract
 from forge.models import (
@@ -49,7 +52,46 @@ def _check_provider_ready(engine: Optional[str] = None) -> bool:
     eng = (engine or os.getenv("FORGE_LLM_PROVIDER", FORGE_LLM_PROVIDER)).lower()
     if eng in ("fake", "agent", "mcp-agent"):
         return True
+    if eng == "local":
+        return bool(_local_engine_status().get("ready"))
     return bool(os.getenv("ANTHROPIC_API_KEY"))
+
+
+def _local_engine_status() -> Dict[str, Any]:
+    """Readiness of the local model provider without starting anything.
+
+    Managed profiles are 'ready' when the server binary is on PATH (it is started on demand);
+    external/Ollama profiles when their endpoint answers /v1/models.
+    """
+    import shutil
+    try:
+        from forge.local_models import judge_profile, designer_profile
+        from forge.local_server import base_url_for, check_health
+        judge, designer = judge_profile(), designer_profile()
+    except Exception as e:
+        return {"ready": False, "error": str(e)}
+    out: Dict[str, Any] = {"judge": judge.label(), "designer": designer.label(), "profiles": {}}
+    ready = True
+    for prof in {judge.id: judge, designer.id: designer}.values():
+        if prof.is_managed:
+            binary = os.getenv("FORGE_LOCAL_LLAMA_SERVER", "llama-server") if prof.server == "llama.cpp" else "vllm"
+            ok = bool(shutil.which(binary) or os.path.isfile(binary)) or bool(prof.command)
+            out["profiles"][prof.id] = {"server": prof.server, "binary_found": ok}
+        else:
+            ok = check_health(base_url_for(prof), timeout=2.0, check_health_endpoint=False)
+            out["profiles"][prof.id] = {"server": prof.server, "reachable": ok}
+        ready = ready and ok
+    out["ready"] = ready
+    return out
+
+
+def _local_model_label() -> str:
+    try:
+        from forge.local_models import judge_profile, designer_profile
+        j, d = judge_profile(), designer_profile()
+        return j.label() if j.id == d.id else f"designer={d.label()}, judge={j.label()}"
+    except Exception as e:
+        return f"local (unresolved: {e})"
 
 
 def _broadcast_forge(event_type: str, data: Dict[str, Any]) -> None:
@@ -88,17 +130,27 @@ def _validate_contract_candidates(candidates: List[RewardCandidateDraft], enviro
     return items
 
 
-def _run_draft_in_thread(forge_id: str, goal: str, environment_id: str, candidate_count: int, engine: str):
+def _run_draft_in_thread(forge_id: str, goal: str, environment_id: str, candidate_count: int, engine: str,
+                         auto_start: bool = False, loop: Optional[asyncio.AbstractEventLoop] = None):
     from app import state
     store = getattr(state, "forge_store", None) or get_forge_store()
     try:
         provider = get_llm_provider(engine, forge_id=forge_id)
-        contract, usage = draft_contract(
-            goal=goal,
-            environment_id=environment_id,
-            candidate_count=candidate_count,
-            provider=provider,
-        )
+        try:
+            contract, usage = draft_contract(
+                goal=goal,
+                environment_id=environment_id,
+                candidate_count=candidate_count,
+                provider=provider,
+            )
+        finally:
+            # Local provider: free the GPU before anything else (e.g. autopilot training) starts.
+            end = getattr(provider, "end_generation", None)
+            if callable(end):
+                try:
+                    end()
+                except Exception as e:
+                    logger.warning(f"Releasing the local model after drafting failed: {e}")
 
         forge = store.get_forge(forge_id, include_children=False)
         if not forge:
@@ -119,9 +171,20 @@ def _run_draft_in_thread(forge_id: str, goal: str, environment_id: str, candidat
 
         store.update_forge(forge)
         _broadcast_forge("forge_updated", forge.model_dump())
+
+        if auto_start and loop is not None:
+            errors = _validate_contract_candidates(contract.candidates, environment_id, contract.fitness)
+            if errors:
+                # Leave it awaiting approval so the user can fix the contract by hand.
+                logger.warning(f"Autopilot for {forge_id} paused: contract needs review: {errors}")
+            else:
+                asyncio.run_coroutine_threadsafe(get_forge_orchestrator().start(forge_id), loop)
     except sqlite3.OperationalError:
         # DB connection may have closed if running inside a temporary test harness
         pass
+    except AgentWaitAborted:
+        # Server is reloading: leave the forge in "drafting"; the next process re-adopts the task.
+        logger.info(f"Draft for {forge_id} paused by server shutdown; it resumes on restart")
     except Exception as e:
         logger.error(f"Async drafting failed for {forge_id}: {e}", exc_info=True)
         try:
@@ -146,8 +209,7 @@ def resume_interrupted_drafts() -> int:
         if not forge:
             continue
         try:
-            # Old waiter threads died with the process; their tasks can never be delivered.
-            store.cancel_agent_tasks_for_forge(forge.id)
+            # Open agent tasks from the previous process are re-adopted by the agent bridge.
             count = (forge.settings or {}).get("candidate_count") or PRESETS.get(forge.preset, PRESETS["standard"])["candidates"]
             threading.Thread(
                 target=_run_draft_in_thread,
@@ -162,6 +224,26 @@ def resume_interrupted_drafts() -> int:
             forge.error = "Drafting was interrupted by a server restart"
             store.update_forge(forge)
     return relaunched
+
+
+def _count_rq_workers() -> Optional[int]:
+    """Live RQ worker count (None if Redis is unreachable), used for run-time estimates."""
+    try:
+        from rq import Worker
+        from app import state
+        qm = getattr(state, "job_queue_manager", None)
+        if qm is None or getattr(qm, "redis", None) is None:
+            return None
+        # Count live worker hashes rather than Worker.count(): the rq:workers registry set can
+        # lose members (seen in dev: 3 heartbeating workers, 1 set entry) while the workers keep
+        # consuming jobs, which made the UI report 1 worker.
+        live = 0
+        for key in qm.redis.scan_iter(match=Worker.redis_worker_namespace_prefix + "*", count=100):
+            if qm.redis.type(key) in (b"hash", "hash") and qm.redis.ttl(key) != -2:
+                live += 1
+        return live
+    except Exception:
+        return None
 
 
 @router.get("/capabilities")
@@ -183,20 +265,23 @@ async def get_capabilities():
 
     anthropic_ready = bool(os.getenv("ANTHROPIC_API_KEY"))
     provider = os.getenv("FORGE_LLM_PROVIDER", FORGE_LLM_PROVIDER).lower()
+    local_status = _local_engine_status()
     model = (
         client_info if provider == "agent"
-        else ("fake-fixture" if provider == "fake" else os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL))
+        else ("fake-fixture" if provider == "fake"
+              else (_local_model_label() if provider == "local" else os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL)))
     )
 
     engines = {
         "agent": {"connected": agent_connected, "client": client_info},
         "anthropic": {"ready": anthropic_ready},
+        "local": local_status,
         "fake": {"ready": True},
     }
 
     ready = (
         agent_connected if provider == "agent"
-        else (True if provider == "fake" else anthropic_ready)
+        else (True if provider == "fake" else (bool(local_status.get("ready")) if provider == "local" else anthropic_ready))
     )
 
     return {
@@ -209,6 +294,8 @@ async def get_capabilities():
         "engines": engines,
         "anthropic_model": os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL),
         "search_timesteps": SEARCH_TIMESTEPS,
+        "validation_timesteps": VALIDATION_TIMESTEPS,
+        "workers": _count_rq_workers(),
         # Absolute path so the UI can show a copy-pasteable `claude mcp add` command.
         "mcp_server_dir": str(Path(__file__).resolve().parents[3] / "integrations" / "mcp"),
     }
@@ -224,7 +311,7 @@ async def create_draft(req: DraftForgeRequest):
         )
 
     engine = req.engine or os.getenv("FORGE_LLM_PROVIDER", FORGE_LLM_PROVIDER).lower()
-    if engine not in ("agent", "anthropic", "fake"):
+    if engine not in ("agent", "anthropic", "local", "fake"):
         engine = "agent"
 
     if engine == "anthropic" and not os.getenv("ANTHROPIC_API_KEY"):
@@ -249,7 +336,8 @@ async def create_draft(req: DraftForgeRequest):
     llm_provider = "mcp-agent" if engine == "agent" else engine
     llm_model = (
         client_str if engine == "agent"
-        else ("fake-fixture" if engine == "fake" else os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL))
+        else ("fake-fixture" if engine == "fake"
+              else (_local_model_label() if engine == "local" else os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL)))
     )
 
     record = ForgeRecord(
@@ -260,7 +348,7 @@ async def create_draft(req: DraftForgeRequest):
         preset=preset_name,
         status="drafting",
         contract=None,
-        settings={"candidate_count": candidate_count},
+        settings={"candidate_count": candidate_count, "auto_iterate": bool(req.auto_start)},
         prompt_version=PROMPT_VERSION,
         engine=engine,
         llm_provider=llm_provider,
@@ -273,7 +361,8 @@ async def create_draft(req: DraftForgeRequest):
     store.create_forge(record)
     t = threading.Thread(
         target=_run_draft_in_thread,
-        args=(forge_id, req.goal, req.environment_id, candidate_count, engine),
+        args=(forge_id, req.goal, req.environment_id, candidate_count, engine,
+              req.auto_start, asyncio.get_running_loop()),
         daemon=True,
     )
     t.start()
@@ -478,6 +567,39 @@ async def promote_candidate(forge_id: str, candidate_id: str):
             "confidence_interval": None,
         }
 
+    # Bind the record to the candidate's real checkpoint only when the run artifact on disk
+    # still hashes to the checkpoint that produced the evaluation above; otherwise leave the
+    # checkpoint fields absent rather than pointing at a file we cannot vouch for.
+    checkpoint_digest = (cand.evaluation or {}).get("checkpoint_sha256")
+    checkpoint_source: Dict[str, Any] = {}
+    if checkpoint_digest:
+        from training.run_artifacts import RunArtifacts
+        for session_id in cand.session_ids:
+            run = RunArtifacts().latest(session_id)
+            if run and run.get("model_available") and run.get("model_sha256") == checkpoint_digest:
+                checkpoint_source = {
+                    "checkpoint_digest": checkpoint_digest,
+                    "checkpoint_path": "model.zip",
+                    "run_id": run["run_id"],
+                    "run_artifact": {"session_id": session_id, "run_id": run["run_id"]},
+                }
+                break
+    search_episodes = len((cand.evaluation or {}).get("episodes") or [])
+    known_limitations = [
+        "Reward discovered by Reward Forge; the checkpoint was trained once (single training seed) during search."
+        if evaluation_dict["protocol_revision"] == "forge-search-v1"
+        else "Multi-seed validation covers this candidate's reward; the stored checkpoint is the single search-phase run.",
+        f"Search score is the contract fitness over {search_episodes} deterministic evaluation episodes, not the environment's native return."
+        if search_episodes else "Search score is the contract fitness, not the environment's native return.",
+    ]
+    if not checkpoint_source:
+        known_limitations.append("No checkpoint file matching the evaluated weights was found at promotion time.")
+    try:
+        import stable_baselines3
+        sb3_version = stable_baselines3.__version__
+    except Exception:  # pragma: no cover - SB3 is a hard dependency of training
+        sb3_version = None
+
     artifact = {
         "id": policy_id,
         "slug": slug,
@@ -499,12 +621,21 @@ async def promote_candidate(forge_id: str, candidate_id: str):
             "id": f"rev_{uuid.uuid4().hex[:8]}",
             "version": 1,
             "promoted_at": now,
-            "seed_set": [0],
+            # Evaluation seeds the stored checkpoint was actually scored on during search.
+            "seed_set": list((cand.evaluation or {}).get("seeds") or [0]),
+            "evidence_provenance": "forge_search_evaluation",
             "source": {
                 "checkpoint_digest": None,
                 "study_id": None,
                 "notes": f"Promoted from Reward Forge run {forge.id}",
+                **checkpoint_source,
             },
+            **({"model": {
+                "format": "stable-baselines3-zip",
+                "framework": "Stable-Baselines3",
+                "framework_version": sb3_version,
+            }} if checkpoint_source else {}),
+            "known_limitations": known_limitations,
             "reward_terms": [t.model_dump() if hasattr(t, "model_dump") else t for t in cand.terms],
             "base_reward_mode": cand.base_reward_mode,
             "fitness": forge.contract.fitness.model_dump() if forge.contract else None,
@@ -566,6 +697,29 @@ async def export_showcase_bundle(forge_id: str):
 
     report_data = build_report_data(forge)
     md_content = generate_markdown_report(report_data)
+    # Static players need every candidate's score/media, not just the winner.
+    report_data["candidates"] = [
+        {
+            "id": c.id,
+            "generation": c.generation,
+            "label": c.label,
+            "strategy": c.strategy,
+            "status": c.status,
+            "score": c.score,
+            "flags": [f.model_dump() for f in (c.flags or [])],
+            "evaluation": {
+                k: (c.evaluation or {}).get(k)
+                for k in ("video_url", "keyframe_urls", "env_return_mean", "episode_length_mean", "termination_rate")
+            } if c.evaluation else None,
+        }
+        for c in (forge.candidates or [])
+    ]
+
+    def _video_file(url):
+        if not url:
+            return None
+        vpath = Path(VIDEO_SAVE_PATH) / Path(url).name
+        return vpath if vpath.is_file() else None
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
@@ -580,12 +734,15 @@ async def export_showcase_bundle(forge_id: str):
                     kpath = Path(kpath_str)
                     if kpath.is_file():
                         zip_file.write(kpath, arcname=f"media/{kpath.name}")
-                vurl = cand.evaluation.get("video_url")
-                if vurl:
-                    vname = Path(vurl).name
-                    vpath = Path(VIDEO_SAVE_PATH) / vname
-                    if vpath.is_file():
-                        zip_file.write(vpath, arcname=f"media/{vname}")
+                vpath = _video_file(cand.evaluation.get("video_url"))
+                if vpath:
+                    zip_file.write(vpath, arcname=f"media/{vpath.name}")
+
+        # Baseline vs winner validation rollouts for the side-by-side comparison
+        for arm in ("baseline", "treatment"):
+            vpath = _video_file(((forge.validation or {}).get(arm) or {}).get("video_url"))
+            if vpath:
+                zip_file.write(vpath, arcname=f"media/{vpath.name}")
 
     buffer.seek(0)
     return Response(

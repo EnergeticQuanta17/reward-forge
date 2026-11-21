@@ -192,6 +192,19 @@ def evaluate_checkpoint(
     }
 
 
+def _capture_telemetry(environment_id, base_env, obs, info, reward, t, terminated, rows, qpos_hist, qvel_hist):
+    """Append one telemetry row (and MuJoCo state) for the recorded episode; best effort."""
+    try:
+        from forge.judge_frames import telemetry_row, is_mujoco
+        rows.append(telemetry_row(environment_id, base_env, obs, info, reward, t, terminated))
+        if is_mujoco(base_env):
+            d = base_env.unwrapped.data
+            qpos_hist.append(d.qpos.copy())
+            qvel_hist.append(d.qvel.copy())
+    except Exception:
+        pass
+
+
 def evaluate_generic(
     checkpoint_path: Path,
     environment_id: str,
@@ -218,6 +231,7 @@ def evaluate_generic(
     import numpy as np
     from stable_baselines3 import PPO, DQN, A2C, SAC, TD3
     from forge.fitness import compute_fitness
+    from rewards.derived_info import add_derived_info
     from rewards.env_wrapper import CustomRewardWrapper
     from training.config_loader import get_config_manager
 
@@ -257,6 +271,8 @@ def evaluate_generic(
     video_url = None
     keyframe_urls: List[str] = []
     keyframe_paths: List[str] = []
+    judge_packet: Dict[str, Any] | None = None
+    judge_packet_error: str | None = None
 
     for index, seed in enumerate(seeds):
         record = (index == 0 and video_dir is not None)
@@ -267,6 +283,11 @@ def evaluate_generic(
             env = base_env
 
         frames = []
+        # Recorded episode only: world-frame telemetry per frame (+ MuJoCo states for fixed-camera
+        # replay) feeding the judge packet (forge/judge_frames.py). Row i matches frame i.
+        tel_rows: List[Dict[str, Any]] = []
+        qpos_hist: List[Any] = []
+        qvel_hist: List[Any] = []
         episode_trace = []
         term_sums_accum: Dict[str, float] = {}
         total_env_return = 0.0
@@ -282,6 +303,7 @@ def evaluate_generic(
                 frame = env.render()
                 if frame is not None:
                     frames.append(frame)
+                    _capture_telemetry(environment_id, base_env, obs, info, 0.0, 0, False, tel_rows, qpos_hist, qvel_hist)
 
             length = 0
             terminated = False
@@ -294,6 +316,7 @@ def evaluate_generic(
 
                 if not isinstance(step_info, dict):
                     step_info = {}
+                add_derived_info(base_env, step_info)
 
                 breakdown = step_info.get("reward_breakdown", {})
                 orig_r = float(breakdown.get("original_reward", reward))
@@ -324,6 +347,8 @@ def evaluate_generic(
                     frame = env.render()
                     if frame is not None:
                         frames.append(frame)
+                        _capture_telemetry(environment_id, base_env, obs, step_info, orig_r, length,
+                                           bool(terminated), tel_rows, qpos_hist, qvel_hist)
 
                 if terminated or truncated:
                     if "episode_reward_terms" in step_info:
@@ -387,6 +412,19 @@ def evaluate_generic(
                     except Exception:
                         pass
 
+            # Judge packet (telemetry-overlaid composites). Never fails the evaluation.
+            try:
+                from forge.judge_frames import build_judge_packet
+                states = None
+                if qpos_hist and len(qpos_hist) == len(frames):
+                    states = {"qpos": np.asarray(qpos_hist), "qvel": np.asarray(qvel_hist)}
+                judge_packet = build_judge_packet(environment_id, frames, tel_rows, video_dir, video_stem,
+                                                  states=states)
+                judge_packet["video_path"] = str(video_dir / f"{video_stem}.mp4") if video_url else None
+                Path(judge_packet["packet_path"]).write_text(json.dumps(judge_packet, indent=1, default=float))
+            except Exception as e:
+                judge_packet_error = str(e)[:300]
+
     # Aggregate statistics
     fitness_vals = [ep["fitness"] for ep in episodes]
     env_returns = [ep["return_env"] for ep in episodes]
@@ -413,6 +451,9 @@ def evaluate_generic(
         "replay_url": video_url,
         "keyframe_urls": keyframe_urls,
         "keyframe_paths": keyframe_paths,
+        "judge_packet_path": judge_packet.get("packet_path") if judge_packet else None,
+        "judge_packet_images": [i["path"] for i in judge_packet["images"]] if judge_packet else [],
+        "judge_packet_error": judge_packet_error,
         "evaluated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
 

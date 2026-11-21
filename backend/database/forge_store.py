@@ -22,6 +22,25 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+
+def _validation_summary(baseline_json: Optional[str], treatment_json: Optional[str], comparison_json: Optional[str]) -> Dict[str, Any]:
+    """Validated (multi-seed retrain) numbers for run-list cards; all None when validation hasn't run."""
+    def _load(raw: Optional[str]) -> Dict[str, Any]:
+        try:
+            data = json.loads(raw) if raw else None
+        except (TypeError, ValueError):
+            data = None
+        return data if isinstance(data, dict) else {}
+
+    base, treat, comp = _load(baseline_json), _load(treatment_json), _load(comparison_json)
+    seeds = comp.get("paired_training_seeds") or len(treat.get("per_training_seed") or []) or None
+    return {
+        "validated_score": treat.get("estimate"),
+        "baseline_score": base.get("estimate"),
+        "validation_seeds": seeds,
+        "claim_ready": bool(comp.get("claim_ready")) if comp else None,
+    }
+
 class ForgeStore:
     """Thread-safe SQLite store for Reward Forge state, candidates, and evaluations."""
 
@@ -413,9 +432,11 @@ class ForgeStore:
                            f.engine, f.llm_provider, f.llm_model, f.model_self_reported, f.total_generations,
                            COUNT(c.id) as candidate_count,
                            MAX(c.score) as best_score,
-                           COALESCE(MAX(c.generation), 0) as current_generation
+                           COALESCE(MAX(c.generation), 0) as current_generation,
+                           v.baseline_json, v.treatment_json, v.comparison_json
                     FROM forges f
                     LEFT JOIN forge_candidates c ON f.id = c.forge_id
+                    LEFT JOIN forge_validation v ON f.id = v.forge_id
                     GROUP BY f.id
                     ORDER BY f.created_at DESC
                     """
@@ -426,6 +447,11 @@ class ForgeStore:
                     preset_name = item.get("preset") or "standard"
                     if not item.get("total_generations"):
                         item["total_generations"] = PRESETS.get(preset_name, {}).get("generations", 2)
+                    item.update(_validation_summary(
+                        item.pop("baseline_json", None),
+                        item.pop("treatment_json", None),
+                        item.pop("comparison_json", None),
+                    ))
                     results.append(item)
                 return results
             finally:
@@ -853,6 +879,20 @@ class ForgeStore:
                 row = conn.execute("SELECT * FROM agent_heartbeats ORDER BY last_seen DESC LIMIT 1").fetchone()
                 if not row:
                     return None
+                # A pre-handshake "unknown" ping must not mask a named client seen within the last minute.
+                if row["client_name"] == "unknown-mcp-client":
+                    named = conn.execute(
+                        "SELECT * FROM agent_heartbeats WHERE client_name != 'unknown-mcp-client' "
+                        "ORDER BY last_seen DESC LIMIT 1"
+                    ).fetchone()
+                    if named:
+                        try:
+                            gap = (datetime.fromisoformat(row["last_seen"].replace("Z", "+00:00"))
+                                   - datetime.fromisoformat(named["last_seen"].replace("Z", "+00:00"))).total_seconds()
+                            if gap <= 60.0:
+                                return dict(named)
+                        except Exception:
+                            pass
                 return dict(row)
             finally:
                 conn.close()
