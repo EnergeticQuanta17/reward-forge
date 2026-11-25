@@ -3,6 +3,7 @@ backend/__pycache__/
 backend/**/__pycache__/
 backend/*.py[cod]
 backend/venv/
+backend/venv-jax/
 backend/env/
 backend/.DS_Store
 backend/logs/

@@ -1,0 +1,15 @@
+# GPU-native sim stack (JAX + MJX + Brax + MuJoCo Playground). Separate venv: backend/venv-jax
+#   uv venv venv-jax --python 3.12
+#   uv pip install --python venv-jax/bin/python -r requirements-jax.txt
+# Verified on RTX 5070 Ti (sm_120), driver 595.99 / CUDA 13.2, 2026-11-25.
+# NOTE: playground 1.x (Nov 2026) is a rewrite on MuJoCo Warp/torch with NO JAX locomotion envs and
+# no `registry`. The MJX/Brax envs (Go1, G1, dm_control...) live in playground==0.2.0: keep this pin.
+jax[cuda13]==0.12.1
+mujoco==4.0.1
+mujoco-mjx==4.0.1
+brax==0.14.2
+playground==0.2.0
+orbax-checkpoint==0.12.12
+mediapy==1.2.7
+flax==0.12.12
+numpy==2.5.5
