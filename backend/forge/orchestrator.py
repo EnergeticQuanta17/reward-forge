@@ -35,6 +35,7 @@ from .models import (
     RewardTerm,
     Diagnostics,
 )
+from .domain_randomization import aggregate_robustness, evaluation_fitness, plan_rungs, select_survivors
 from .report import build_report_data
 from .validator import (
     validate_candidate_static,
@@ -78,6 +79,9 @@ def is_infra_crash(reason: str) -> bool:
 
 def pick_finalists(ranked: List[Any], max_finalists: int = 2) -> List[Any]:
     """Top search candidates to validate. A runner-up with a HIGH-severity flag is skipped."""
+    # Candidates eliminated by successive halving only trained on a partial budget: never finalists.
+    full = [c for c in ranked if not ((getattr(c, "evaluation", None) or {}).get("halving") or {}).get("eliminated")]
+    ranked = full or ranked
     finalists = ranked[:1]
     for c in ranked[1:]:
         if len(finalists) >= max_finalists:
@@ -116,6 +120,29 @@ def validation_timesteps_for(forge) -> int:
     if search == default_search:
         return default_val
     return int(round(search * default_val / default_search))
+
+
+def contract_dr(forge) -> Optional[Dict[str, Any]]:
+    """The contract's domain randomisation as a plain dict (None when unset/empty)."""
+    dr = getattr(getattr(forge, "contract", None), "domain_randomization", None)
+    if dr is None or dr.is_empty():
+        return None
+    return dr.model_dump()
+
+
+def halving_enabled(forge) -> bool:
+    h = getattr(getattr(forge, "contract", None), "successive_halving", None)
+    return bool(h and h.enabled)
+
+
+def job_hyperparameters(forge, *, robustness: bool = True, extra: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """Forge-level options carried to the GPU job (see jobs/gpu_training.py); None when there are none."""
+    hp: Dict[str, Any] = dict(extra or {})
+    dr = contract_dr(forge)
+    if dr:
+        hp["domain_randomization"] = dr
+        hp["robustness_eval"] = bool(robustness and dr.get("robustness_eval", True))
+    return hp or None
 
 
 class ForgeOrchestrator:
@@ -497,12 +524,111 @@ class ForgeOrchestrator:
         for cand in candidates:
             if cand.status not in ("queued", "training") or not cand.job_ids:
                 continue
-            res = results.get(cand.job_ids[0])
+            res = results.get(cand.job_ids[-1])
             if res and not res.get("success"):
                 cand.status = "failed"
                 cand.failure_reason = res.get("reason") or "Training failed or incomplete"
                 self.forge_store.save_candidate(cand)
                 self._broadcast("forge_candidate_updated", {"forge_id": cand.forge_id, "candidate": cand.model_dump()})
+
+    @staticmethod
+    def _job_evaluation(job: Any) -> Optional[Dict[str, Any]]:
+        """``forge_evaluation.json`` of a finished job (None when missing)."""
+        if not job or not getattr(job, "sessionId", None):
+            return None
+        try:
+            art = RunArtifacts().latest(job.sessionId)
+            if not art:
+                return None
+            f = RunArtifacts().file(job.sessionId, art["run_id"], "forge_evaluation.json")
+            return json.loads(f.read_text()) if f.is_file() else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    async def _run_halving(self, forge: Any, gen: int, candidates: List[RewardCandidate], plan: List[Dict[str, int]],
+                           preset_cfg: Dict[str, Any], full_timesteps: int) -> Dict[str, Dict[str, Any]]:
+        """Successive halving over this generation's candidates (rung 0 jobs already ran).
+
+        After each rung the worse half (by evaluated fitness at the same cumulative budget) is eliminated and
+        the survivors continue from their saved params (``resume_params_path``) for the next rung's increment.
+        Returns ``{candidate_id: halving mark}`` and appends the schedule to ``forge.settings['halving_log']``.
+        """
+        direction = forge.contract.fitness.direction
+        marks: Dict[str, Dict[str, Any]] = {}
+        log: Dict[str, Any] = {"generation": gen, "full_budget_steps": int(full_timesteps), "rungs": []}
+        alive = [c for c in candidates if c.status in ("queued", "training") and c.job_ids]
+        for r in range(1, len(plan)):
+            scores: Dict[str, float] = {}
+            evals: Dict[str, Dict[str, Any]] = {}
+            for c in alive:
+                ev = self._job_evaluation(self.queue_manager.get_job(c.job_ids[-1]))
+                fit = evaluation_fitness(ev)
+                if fit is not None:
+                    scores[c.id] = fit
+                    evals[c.id] = ev
+                else:  # no measured fitness: cannot keep it alive (never invent a score)
+                    c.status = "failed"
+                    c.failure_reason = "Evaluation artifact (forge_evaluation.json) missing after halving rung"
+                    self.forge_store.save_candidate(c)
+            alive = [c for c in alive if c.id in scores]
+            if not alive:
+                break
+            kept, dropped = select_survivors(scores, direction)
+            prev = plan[r - 1]
+            log["rungs"].append({"rung": r - 1, "cumulative_steps": prev["cumulative_steps"], "scores": scores,
+                                 "kept": kept, "eliminated": dropped, "direction": direction,
+                                 "job_ids": {c.id: c.job_ids[-1] for c in alive}})
+            for cid in dropped:
+                marks[cid] = {"eliminated": True, "eliminated_at_rung": r - 1,
+                              "trained_steps": prev["cumulative_steps"], "full_budget_steps": int(full_timesteps),
+                              "fitness_at_elimination": scores[cid]}
+            survivors = [c for c in alive if c.id in kept]
+            job_ids: List[str] = []
+            for c in survivors:
+                params_path = evals[c.id].get("params_msgpack")
+                if not params_path or not Path(params_path).is_file():
+                    c.status = "failed"
+                    c.failure_reason = "Saved params for halving resume are missing"
+                    self.forge_store.save_candidate(c)
+                    continue
+                last = r == len(plan) - 1
+                req = CreateJobRequest(
+                    name=f"Forge {forge.id[:8]} G{gen} - {c.label} (rung {r})",
+                    environment=forge.environment_id, algorithm=forge.algorithm_id, episodes=20,
+                    totalTimesteps=plan[r]["increment_steps"], rewardPolicyId=c.policy_id, seed=42 + 1000 * r,
+                    hyperparameters=job_hyperparameters(
+                        forge, robustness=last,
+                        extra={"resume_params_path": params_path, "resume_steps_before": prev["cumulative_steps"]}),
+                    tags={"forge_id": forge.id, "candidate_id": c.id, "role": "search", "evaluate": "forge",
+                          "eval_episodes": str(preset_cfg.get("eval_episodes", 5)), "rung": str(r)},
+                )
+                job = self.queue_manager.create_job(req)
+                c.job_ids = list(c.job_ids) + [job.id]
+                c.status = "queued"
+                self.forge_store.save_candidate(c)
+                job_ids.append(job.id)
+            survivors = [c for c in survivors if c.status == "queued"]
+            if job_ids:
+                timeout = max(600.0, float(plan[r]["increment_steps"]) / 200.0 * 3.0) * len(job_ids)
+                results = await self._wait_for_jobs(job_ids, timeout=timeout)
+                self._fail_candidates_for_missing_jobs(survivors, results)
+            alive = [c for c in survivors if c.status in ("queued", "training")]
+            log["rungs"][-1]["next_rung_job_ids"] = {c.id: c.job_ids[-1] for c in alive}
+        for c in alive:  # finished every rung: carries the full-budget result
+            marks[c.id] = {"eliminated": False, "trained_steps": int(full_timesteps),
+                           "full_budget_steps": int(full_timesteps)}
+        log["survivors"] = [c.id for c in alive]
+        settings = dict(forge.settings or {})
+        prior = settings.get("halving_log") or {"generations": []}
+        prior["schedule"] = plan
+        prior["generations"] = [g for g in prior.get("generations", []) if g.get("generation") != gen] + [log]
+        prior["method"] = ("sequential successive halving (eta=2): rung i trains alive candidates to the cumulative "
+                           "budget, the worse half by evaluated fitness is eliminated, survivors resume from params "
+                           "(optimizer state and LR schedule restart; observation normalizer is restored)")
+        settings["halving_log"] = prior
+        forge.settings = settings
+        self.forge_store.update_forge(forge)
+        return marks
 
     async def _release_model(self, provider: Any) -> None:
         """Local provider: stop (or keep alive) the model server and free the GPU before training."""
@@ -589,6 +715,12 @@ class ForgeOrchestrator:
                         )
                         self.forge_store.save_candidate(cand)
                     candidates = [c for c in self.forge_store.list_candidates(forge_id) if c.generation == 0]
+
+                # Successive halving (opt-in, GPU envs): rung budgets for this generation.
+                gen_plan = None
+                if halving_enabled(forge):
+                    gen_plan = plan_rungs(timesteps, len(candidates), forge.contract.successive_halving.rungs)
+                halving_marks: Dict[str, Dict[str, Any]] = {}
 
                 # Step 2a: Validate, repair, and persist policies for draft candidates
                 job_ids_to_await: List[str] = []
@@ -692,15 +824,17 @@ class ForgeOrchestrator:
                             environment=forge.environment_id,
                             algorithm=forge.algorithm_id,
                             episodes=20,
-                            totalTimesteps=timesteps,
+                            totalTimesteps=gen_plan[0]["cumulative_steps"] if gen_plan else timesteps,
                             rewardPolicyId=policy_id,
                             seed=42,
+                            hyperparameters=job_hyperparameters(forge, robustness=not gen_plan),
                             tags={
                                 "forge_id": forge_id,
                                 "candidate_id": cand.id,
                                 "role": "search",
                                 "evaluate": "forge",
                                 "eval_episodes": str(preset_cfg.get("eval_episodes", 5)),
+                                **({"rung": "0"} if gen_plan else {}),
                             },
                         )
                         job = self.queue_manager.create_job(req)
@@ -719,16 +853,19 @@ class ForgeOrchestrator:
                 if job_ids_to_await:
                     # Safety net only (RQ enforces the hard per-job limit). Scale by the number of
                     # jobs because the wait includes time spent queued behind sibling candidates.
-                    cand_timeout = max(600.0, float(timesteps) / 200.0 * 3.0) * len(job_ids_to_await)
+                    first_budget = gen_plan[0]["cumulative_steps"] if gen_plan else timesteps
+                    cand_timeout = max(600.0, float(first_budget) / 200.0 * 3.0) * len(job_ids_to_await)
                     wait_results = await self._wait_for_jobs(job_ids_to_await, timeout=cand_timeout)
                     self._fail_candidates_for_missing_jobs(candidates, wait_results)
+                    if gen_plan:
+                        halving_marks = await self._run_halving(forge, gen, candidates, gen_plan, preset_cfg, timesteps)
 
                 # Step 2c: Ingest results, run visual judge, and compute diagnostics
                 # Pre-collect completed jobs and evaluation artifacts
                 training_history_by_cand: Dict[str, List[Dict[str, Any]]] = {}
                 for cand in candidates:
                     if cand.status in ("queued", "training"):
-                        job_id = cand.job_ids[0] if cand.job_ids else None
+                        job_id = cand.job_ids[-1] if cand.job_ids else None
                         job = self.queue_manager.get_job(job_id) if job_id else None
 
                         if not job or job.status != JobStatus.COMPLETED:
@@ -778,6 +915,8 @@ class ForgeOrchestrator:
                             self.forge_store.save_candidate(cand)
                             self._broadcast("forge_candidate_updated", {"forge_id": forge_id, "candidate": cand.model_dump()})
                             continue
+                        if cand.id in halving_marks:
+                            eval_data["halving"] = halving_marks[cand.id]
                         cand.evaluation = eval_data
                         training_history_by_cand[cand.id] = training_history
                         # Persist the measured evaluation now: the judge step below can wait a
@@ -899,8 +1038,11 @@ class ForgeOrchestrator:
                     summary_lines = []
                     for c in evaluated_this_gen:
                         flag_summary = ", ".join(f.code for f in c.flags) if c.flags else "clean"
+                        hv = (c.evaluation or {}).get("halving") or {}
+                        halved = (f", ELIMINATED by successive halving after {hv.get('trained_steps')} of "
+                                  f"{hv.get('full_budget_steps')} steps (fitness is a partial-budget value)") if hv.get("eliminated") else ""
                         summary_lines.append(
-                            f"- Candidate '{c.label}' (id: {c.id}): fitness_mean={c.diagnostics.fitness_mean if c.diagnostics else c.score:.2f}, flags=[{flag_summary}], strategy={c.strategy}"
+                            f"- Candidate '{c.label}' (id: {c.id}): fitness_mean={c.diagnostics.fitness_mean if c.diagnostics else c.score:.2f}, flags=[{flag_summary}], strategy={c.strategy}{halved}"
                         )
                     cands_summary = "\n".join(summary_lines)
 
@@ -1024,6 +1166,7 @@ class ForgeOrchestrator:
                         seed=seed,
                         # The baseline has no reward policy to carry the fitness spec, so it travels in
                         # the tags; without it the evaluator scores the default env return as "fitness".
+                        hyperparameters=job_hyperparameters(forge),
                         tags={"forge_id": forge_id, "role": role, "seed": str(seed), "evaluate": "forge", "fitness_spec": fitness_tag},
                     )
                     return self.queue_manager.create_job(req).id
@@ -1041,6 +1184,8 @@ class ForgeOrchestrator:
 
                 # Process validation runs using study_statistics
                 from policy_loop.study_statistics import summarize_condition, compare_conditions
+
+                robustness_by_job: Dict[str, Dict[str, Any]] = {}
 
                 def collect_runs(jids: List[str]) -> List[Dict[str, Any]]:
                     runs = []
@@ -1060,6 +1205,8 @@ class ForgeOrchestrator:
                                             edata = json.loads(efile.read_text())
                                             episodes = edata.get("episodes", [])
                                             video_url = edata.get("video_url")
+                                            if edata.get("robustness"):
+                                                robustness_by_job[jid] = edata["robustness"]
                                     except (FileNotFoundError, ValueError):
                                         pass
                             except Exception:
@@ -1081,12 +1228,14 @@ class ForgeOrchestrator:
 
                 baseline_runs = collect_runs(baseline_job_ids)
                 b_summary = summarize_condition(baseline_runs, val_seeds, metric="fitness")
+                b_summary["robustness"] = aggregate_robustness([robustness_by_job[j] for j in baseline_job_ids if j in robustness_by_job])
                 b_summary["video_url"] = next((r["video_url"] for r in baseline_runs if r.get("video_url")), None)
 
                 finalist_results = []
                 for c in finalists:
                     runs = collect_runs(treatment_job_ids[c.id])
                     summ = summarize_condition(runs, val_seeds, metric="fitness")
+                    summ["robustness"] = aggregate_robustness([robustness_by_job[j] for j in treatment_job_ids[c.id] if j in robustness_by_job])
                     summ["video_url"] = next((r["video_url"] for r in runs if r.get("video_url")), None)
                     finalist_results.append((c, summ))
 

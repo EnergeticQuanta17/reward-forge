@@ -1,5 +1,5 @@
 from typing import List, Optional, Dict, Any, Literal
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 
 class FitnessSpec(BaseModel):
@@ -28,6 +28,70 @@ class RewardCandidateDraft(BaseModel):
     parent_candidate_id: Optional[str] = None
 
 
+def _check_range(v: Optional[List[float]], name: str, lo_min: float, hi_max: float) -> Optional[List[float]]:
+    if v is None:
+        return v
+    if len(v) != 2:
+        raise ValueError(f"{name} must be [low, high]")
+    lo, hi = float(v[0]), float(v[1])
+    if not (lo_min <= lo <= hi <= hi_max):
+        raise ValueError(f"{name} must satisfy {lo_min} <= low <= high <= {hi_max} (got [{lo}, {hi}])")
+    return [lo, hi]
+
+
+class PushSpec(BaseModel):
+    """Random velocity pushes applied to the base during training (Playground ``push_config``)."""
+    magnitude_range: List[float] = Field(description="Horizontal base velocity impulse in m/s, U(low, high)")
+    interval_range_s: List[float] = Field(default_factory=lambda: [5.0, 10.0],
+                                          description="Seconds between pushes, U(low, high), per episode")
+
+    @field_validator("magnitude_range")
+    @classmethod
+    def _mag(cls, v):
+        return _check_range(v, "push.magnitude_range", 0.0, 5.0)
+
+    @field_validator("interval_range_s")
+    @classmethod
+    def _interval(cls, v):
+        return _check_range(v, "push.interval_range_s", 0.5, 60.0)
+
+
+class DomainRandomizationSpec(BaseModel):
+    """Optional domain randomisation for GPU (mjx) forges. Every field is optional; None leaves it nominal.
+
+    Only the MuJoCo Playground locomotion families that ship a domain randomizer (Go1, G1, Berkeley Humanoid, T1)
+    support friction / mass_scale, and only envs with a ``push_config`` (Apollo, Berkeley Humanoid, G1, T1)
+    support push. Unsupported combinations are rejected by ``forge.domain_randomization.validate_domain_randomization``.
+    """
+    friction: Optional[List[float]] = Field(default=None, description="Floor sliding friction coefficient U(low, high) per env")
+    mass_scale: Optional[List[float]] = Field(default=None, description="Per-link body mass multiplier U(low, high) per env")
+    push: Optional[PushSpec] = None
+    robustness_eval: bool = Field(default=True, description="Evaluate the trained policy under fixed perturbations")
+
+    @field_validator("friction")
+    @classmethod
+    def _friction(cls, v):
+        return _check_range(v, "friction", 0.05, 3.0)
+
+    @field_validator("mass_scale")
+    @classmethod
+    def _mass(cls, v):
+        return _check_range(v, "mass_scale", 0.5, 1.5)
+
+    def is_empty(self) -> bool:
+        return self.friction is None and self.mass_scale is None and self.push is None
+
+
+class HalvingSpec(BaseModel):
+    """Opt-in successive halving across the candidates of a generation (GPU mjx forges only).
+
+    Rung i trains the alive candidates up to ``cumulative_steps[i]`` of the full search budget, then the worse half
+    (by fitness) is eliminated and the survivors resume from their saved params.
+    """
+    enabled: bool = False
+    rungs: int = Field(default=3, ge=2, le=4, description="Number of rungs (budgets 1/2^(R-1), ..., 1/2, 1 of the full budget)")
+
+
 class GoalContractDraft(BaseModel):
     """Contract draft produced during the initial goal framing step."""
     interpretation: str
@@ -37,6 +101,9 @@ class GoalContractDraft(BaseModel):
     # Optional per-goal PPO budget per search candidate. Some goals (a backflip) learn far faster
     # than the env default; others need more. None -> the env default in SEARCH_TIMESTEPS.
     training_timesteps: Optional[int] = Field(default=None, ge=20_000, le=2_000_000)
+    # GPU (mjx) forges only; set by the user (not the LLM). None / disabled = nominal env, no halving.
+    domain_randomization: Optional[DomainRandomizationSpec] = None
+    successive_halving: Optional[HalvingSpec] = None
 
 
 class CandidateVerdict(BaseModel):
@@ -215,9 +282,15 @@ class DraftForgeRequest(BaseModel):
     engine: Optional[Literal["agent", "anthropic", "local", "fake"]] = None
     # Autopilot: skip the contract review step and start the search as soon as drafting succeeds.
     auto_start: bool = False
+    # GPU (mjx) envs only; rejected with 422 elsewhere.
+    domain_randomization: Optional[DomainRandomizationSpec] = None
+    successive_halving: Optional[HalvingSpec] = None
 
 
 class PatchContractRequest(BaseModel):
     """User request to edit an awaiting_approval contract."""
     fitness: Optional[FitnessSpec] = None
     candidates: Optional[List[RewardCandidateDraft]] = None
+    domain_randomization: Optional[DomainRandomizationSpec] = None
+    successive_halving: Optional[HalvingSpec] = None
+    training_timesteps: Optional[int] = Field(default=None, ge=20_000, le=2_000_000)

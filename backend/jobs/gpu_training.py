@@ -77,7 +77,14 @@ def execute_gpu_job(executor, job_id: str) -> Dict[str, Any]:
         total = job.totalTimesteps if job.totalTimesteps and job.totalTimesteps > 0 else 2_000_000
         hp = dict(job.hyperparameters or {})
         import os
-        compute = {"num_envs": hp.pop("num_envs", None) or int(os.getenv("FORGE_MJX_NUM_ENVS") or 0) or None, "ppo": hp.pop("ppo", None) or hp or None}
+        # Forge-level options travel in the job's hyperparameters; they are not PPO overrides.
+        dr = hp.pop("domain_randomization", None)
+        resume_path = hp.pop("resume_params_path", None)
+        resume_steps = hp.pop("resume_steps_before", 0)
+        robustness = hp.pop("robustness_eval", None)
+        compute = {"num_envs": hp.pop("num_envs", None) or int(os.getenv("FORGE_MJX_NUM_ENVS") or 0) or None, "ppo": hp.pop("ppo", None) or hp or None,
+                   "domain_randomization": dr, "robustness": robustness,
+                   "resume": {"params_path": resume_path, "steps_before": int(resume_steps or 0)} if resume_path else None}
         artifacts = RunArtifacts()
         out_dir = artifacts._directory(session_id, run_id)
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -187,7 +194,10 @@ def _forge_evaluation(job, res, reward_policy, resolve_gpu_env_id, twin_evaluati
     mjx_eval = result["eval"]
     out: Dict[str, Any] = {"environment_id": job.environment, "gpu_environment_id": gpu_env, "algorithm_id": "PPO",
                            "trainer_backend": "mjx", "mjx_evaluation": mjx_eval,
-                           "training_compute": res["training_compute"], "provenance": result["provenance"]}
+                           "training_compute": res["training_compute"], "provenance": result["provenance"],
+                           "domain_randomization": result.get("domain_randomization"),
+                           "robustness": result.get("robustness"), "resume": result.get("resume"),
+                           "params_msgpack": (result.get("artifacts") or {}).get("params_msgpack")}
     twin = None
     if twin_id:
         fitness_spec = (job.hyperparameters or {}).get("fitness_spec")
