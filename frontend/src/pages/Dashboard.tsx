@@ -67,6 +67,7 @@ import { IS_PUBLIC_MODE } from "@/config/public-mode";
 import { PageHeader, StatusBadge, TrainingWorkspace, EnvironmentPluginModal } from "@/components/studio";
 import { Sparkles } from "lucide-react";
 import { API_BASE } from "@/lib/backend";
+import { GpuTelemetryWidget } from "@/components/GpuTelemetry";
 import { GpuEnvBadge } from "@/components/GpuEnvBadge";
 import { formatInt, formatVram, formatWallClock, useGpuEnv } from "@/lib/gpuEnvs";
 import { RunSetup } from "@/pages/training-studio/RunSetup";
@@ -1624,6 +1625,7 @@ const Dashboard = () => {
                   {mjxLive?.stepsPerS != null && ` · ${formatInt(mjxLive.stepsPerS)} steps/s`}
                 </span>
               )}
+              {gpuEnv && <GpuTelemetryWidget active={["starting", "training", "paused"].includes(studio.phase)} />}
               {!IS_PUBLIC_MODE && <span className="font-mono text-[0.6875rem] text-muted-foreground" title="Session id">{trainingState.sessionId ?? "session pending"}</span>}
             </>
           }

@@ -1,0 +1,75 @@
+{
+  "total": 60,
+  "suites": [
+    {
+      "id": "brax",
+      "label": "Brax classics",
+      "count": 6
+    },
+    {
+      "id": "dm_control_suite",
+      "label": "dm_control suite",
+      "count": 25
+    },
+    {
+      "id": "locomotion",
+      "label": "Playground locomotion",
+      "count": 19
+    },
+    {
+      "id": "manipulation",
+      "label": "Playground manipulation",
+      "count": 10
+    }
+  ],
+  "catalog_source": "backend/configs/gpu/gpu_env_catalog.json",
+  "bench": {
+    "gpu": "NVIDIA GeForce RTX 5070 Ti",
+    "source": "bench_phase0.json (gflow jobs 78-81, 2026-11-25, RTX 5070 Ti); random-action stepping, episode_length 1000; see .claude/plans/workstation/bench-results.md",
+    "rows": [
+      {
+        "env": "hopper",
+        "suite": "brax",
+        "num_envs": 8192,
+        "steps_per_s": 338772,
+        "peak_vram_mb": 306.4
+      },
+      {
+        "env": "humanoid",
+        "suite": "brax",
+        "num_envs": 8192,
+        "steps_per_s": 260319,
+        "peak_vram_mb": 673.4
+      },
+      {
+        "env": "Go1JoystickFlatTerrain",
+        "suite": "playground",
+        "num_envs": 8192,
+        "steps_per_s": 222268,
+        "peak_vram_mb": 890.3
+      },
+      {
+        "env": "G1JoystickFlatTerrain",
+        "suite": "playground",
+        "num_envs": 8192,
+        "steps_per_s": 116278,
+        "peak_vram_mb": 2211.7
+      },
+      {
+        "env": "CheetahRun",
+        "suite": "playground",
+        "num_envs": 8192,
+        "steps_per_s": 1783047,
+        "peak_vram_mb": 793.4
+      },
+      {
+        "env": "WalkerWalk",
+        "suite": "playground",
+        "num_envs": 8192,
+        "steps_per_s": 263256,
+        "peak_vram_mb": 664.9
+      }
+    ],
+    "note": "Random-action stepping with auto-reset, episode_length 1000; not training speed."
+  }
+}

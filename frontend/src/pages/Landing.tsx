@@ -2,6 +2,7 @@ import { ArrowRight, Github, MessageSquareText, PlayCircle, Sparkles } from "luc
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { SiteHeader } from "@/components/site/SiteHeader";
+import { GpuEnvSection } from "@/components/site/GpuEnvSection";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { IS_SHOWCASE_ONLY, REPO_URL } from "@/config/public-mode";
 import { SCORE_ROLE_COPY, seedsLabel } from "@/lib/evidence";
@@ -211,6 +212,7 @@ export default function Landing() {
         </section>
 
         <Gallery />
+        <GpuEnvSection />
       </main>
 
       <SiteFooter />

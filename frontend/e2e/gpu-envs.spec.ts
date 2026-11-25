@@ -34,13 +34,13 @@ test.describe("GPU (MJX) environments", () => {
     await expect(page.getByText("Selected · PPO")).toBeVisible();
   });
 
-  test("forge composer only allows GPU envs with forge.supported", async ({ page }) => {
+  test("forge composer lists GPU envs as forge-ready", async ({ page }) => {
     await page.goto("/forge");
     await page.getByText("GPU environments").first().click();
     const picker = page.getByTestId("gpu-env-picker");
     await expect(picker).toBeVisible();
-    const blocked = picker.getByText(/Not available for Reward Forge/).first();
-    await expect(blocked).toBeVisible();
+    // all 60 GPU envs have named-state schemas (64c05f3), so none should be blocked
+    await expect(picker.getByText(/Not available for Reward Forge/)).toHaveCount(0);
     await expect(page.getByTestId("gpu-env-Brax-Hopper").getByRole("button", { name: "Select" })).toBeVisible();
     if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/forge-gpu-envs.png`, fullPage: true });
   });

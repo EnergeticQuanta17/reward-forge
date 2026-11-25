@@ -1,4 +1,5 @@
 from fastapi import APIRouter
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from app import state
@@ -32,3 +33,10 @@ async def health_check():
 async def health_check_compat():
     """Compatibility health endpoint for clients expecting /api/health."""
     return await health_check()
+
+
+@router.get("/api/gpu/telemetry")
+async def gpu_telemetry():
+    """Live GPU utilisation, VRAM and lock owner (training vs judge). available=false without a GPU."""
+    from utils.gpu_telemetry import snapshot
+    return await run_in_threadpool(snapshot)

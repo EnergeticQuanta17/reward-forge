@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { GpuTelemetryWidget } from "@/components/GpuTelemetry";
 import { GpuEnvBadge } from "@/components/GpuEnvBadge";
 import { useWebSocket } from "@/context/WebSocketContext";
 import { MjxRunInfo, describeMjxRun, formatInt, isGpuEnvId, mjxInfoFromEvaluation } from "@/lib/gpuEnvs";
@@ -50,6 +51,7 @@ export function MjxRunChips({ forge }: { forge: ForgeRecord }) {
         {info?.numEnvs != null && ` · ${formatInt(info.numEnvs)} envs`}
         {sps != null && ` · ${formatInt(sps)} steps/s`}
       </Badge>
+      <GpuTelemetryWidget active={forge.status === "running"} />
     </>
   );
 }

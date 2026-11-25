@@ -17,7 +17,7 @@ const STEPS: { title: string; body: string }[] = [
 const STACK = [
   { name: "Frontend", value: "React, TypeScript, Vite, Tailwind and shadcn/ui" },
   { name: "Backend", value: "Python, FastAPI and WebSockets" },
-  { name: "Training", value: "Stable-Baselines3 PPO on Gymnasium and MuJoCo environments" },
+  { name: "Training", value: "Stable-Baselines3 PPO on Gymnasium and MuJoCo environments, plus GPU PPO (Brax) on MuJoCo MJX and Playground environments" },
   { name: "Jobs and storage", value: "Redis with RQ workers, and SQLite" },
   { name: "Reward design", value: "A large language model drafts and reflects on reward functions" },
 ];
