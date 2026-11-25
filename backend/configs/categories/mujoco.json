@@ -1,0 +1,5 @@
+{
+  "id": "mujoco",
+  "name": "MuJoCo Physics",
+  "description": "Advanced 3D physics-based robotic environments"
+}

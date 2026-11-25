@@ -1,0 +1,365 @@
+{
+  "id": "HalfCheetah-v5",
+  "name": "Half Cheetah",
+  "category": "mujoco",
+  "description": "A 2D quadruped robot with the goal of running forward as fast as possible. High-speed locomotion task.",
+  "difficulty": "Hard",
+  "tags": [
+    "a2c",
+    "ddpg",
+    "dqn",
+    "mujoco",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": 4800.0,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      17
+    ],
+    "dtype": "float64",
+    "low": [
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf"
+    ],
+    "high": [
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf"
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "torso height offset (rootz)",
+        "description": "Torso slide-joint z position relative to its start (~0 at rest). This is the torso, NOT the front foot; use info['front_foot_z'] for foot height.",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 1,
+        "name": "torso pitch angle (rooty)",
+        "description": "Torso pitch hinge angle; positive tilts the nose down",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 2,
+        "name": "angle of the back thigh",
+        "description": "angle of the back thigh",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 3,
+        "name": "angle of the back shin",
+        "description": "angle of the back shin",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 4,
+        "name": "angle of the back foot",
+        "description": "angle of the back foot",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 5,
+        "name": "angle of the front thigh",
+        "description": "angle of the front thigh",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 6,
+        "name": "angle of the front shin",
+        "description": "angle of the front shin",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 7,
+        "name": "angle of the front foot",
+        "description": "angle of the front foot",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 8,
+        "name": "torso x velocity (rootx)",
+        "description": "Forward velocity of the torso slide joint",
+        "unit": "velocity (m/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 9,
+        "name": "torso z velocity (rootz)",
+        "description": "Vertical velocity of the torso slide joint",
+        "unit": "velocity (m/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 10,
+        "name": "torso pitch angular velocity (rooty)",
+        "description": "Angular velocity of the torso pitch hinge",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 11,
+        "name": "angular velocity of the back thigh",
+        "description": "angular velocity of the back thigh",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 12,
+        "name": "angular velocity of the back shin",
+        "description": "angular velocity of the back shin",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 13,
+        "name": "angular velocity of the back foot",
+        "description": "angular velocity of the back foot",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 14,
+        "name": "angular velocity of the front thigh",
+        "description": "angular velocity of the front thigh",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 15,
+        "name": "angular velocity of the front shin",
+        "description": "angular velocity of the front shin",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 16,
+        "name": "angular velocity of the front foot",
+        "description": "angular velocity of the front foot",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      6
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "actions": [
+      {
+        "index": 0,
+        "name": "Torque applied on the back thigh rotor",
+        "description": "Torque applied on the back thigh rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 1,
+        "name": "Torque applied on the back shin rotor",
+        "description": "Torque applied on the back shin rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 2,
+        "name": "Torque applied on the back foot rotor",
+        "description": "Torque applied on the back foot rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 3,
+        "name": "Torque applied on the front thigh rotor",
+        "description": "Torque applied on the front thigh rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 4,
+        "name": "Torque applied on the front shin rotor",
+        "description": "Torque applied on the front shin rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 5,
+        "name": "Torque applied on the front foot rotor",
+        "description": "Torque applied on the front foot rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DQN requires discrete action spaces, but HalfCheetah requires continuous control for running"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "PPO is excellent for locomotion tasks and gait learning"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "A2C can work but may be less stable for fast locomotion"
+    },
+    "SAC": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "SAC excels at continuous control locomotion with sample efficiency"
+    },
+    "TD3": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "TD3 provides stable learning for running tasks"
+    },
+    "DDPG": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "DDPG works but TD3 and SAC generally provide better performance"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/mujoco/half_cheetah/",
+    "entryPoint": "gymnasium.envs.mujoco.half_cheetah_v5:HalfCheetahEnv",
+    "sha256": "393b47f45514d064cd17c5da995adb6a95f8b8ed015e4ffbf73a9217e5384724",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  },
+  "forge": {
+    "infoVariables": [
+      {
+        "key": "x_position",
+        "description": "x-coordinate of the torso (rootx) (m)"
+      },
+      {
+        "key": "x_velocity",
+        "description": "forward velocity of the cheetah (m/s)"
+      },
+      {
+        "key": "reward_forward",
+        "description": "native forward velocity reward component"
+      },
+      {
+        "key": "reward_ctrl",
+        "description": "native control penalty component"
+      },
+      {
+        "key": "front_foot_z",
+        "description": "world height of the front foot geom center (m); ~0.1-0.2 standing, larger when the front leg is lifted (derived from MuJoCo state)"
+      },
+      {
+        "key": "back_foot_z",
+        "description": "world height of the back foot geom center (m) (derived from MuJoCo state)"
+      },
+      {
+        "key": "head_z",
+        "description": "world height of the head geom center (m) (derived from MuJoCo state)"
+      },
+      {
+        "key": "torso_z",
+        "description": "world height of the torso body origin (m); ~0.7 standing (derived from MuJoCo state)"
+      },
+      {
+        "key": "torso_angle",
+        "description": "torso pitch angle (rad), same as obs[1] (derived from MuJoCo state)"
+      }
+    ],
+    "actionVariables": [
+      {
+        "index": 0,
+        "name": "back thigh torque",
+        "description": "Torque applied on the back thigh rotor"
+      },
+      {
+        "index": 1,
+        "name": "back shin torque",
+        "description": "Torque applied on the back shin rotor"
+      },
+      {
+        "index": 2,
+        "name": "back foot torque",
+        "description": "Torque applied on the back foot rotor"
+      },
+      {
+        "index": 3,
+        "name": "front thigh torque",
+        "description": "Torque applied on the front thigh rotor"
+      },
+      {
+        "index": 4,
+        "name": "front shin torque",
+        "description": "Torque applied on the front shin rotor"
+      },
+      {
+        "index": 5,
+        "name": "front foot torque",
+        "description": "Torque applied on the front foot rotor"
+      }
+    ],
+    "defaultFitnessHint": "forward velocity distance covered"
+  }
+}

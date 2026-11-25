@@ -1,0 +1,337 @@
+{
+  "id": "BipedalWalker-v3",
+  "name": "BipedalWalker",
+  "category": "box2d",
+  "description": "Teach a bipedal robot to walk across varied terrain. Advanced continuous control challenge.",
+  "difficulty": "Hard",
+  "tags": [
+    "a2c",
+    "box2d",
+    "ddpg",
+    "dqn",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 1600,
+  "reward_threshold": 300,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      24
+    ],
+    "dtype": "float32",
+    "low": [
+      -3.1415927410125732,
+      -5.0,
+      -5.0,
+      -5.0,
+      -3.1415927410125732,
+      -5.0,
+      -3.1415927410125732,
+      -5.0,
+      -0.0,
+      -3.1415927410125732,
+      -5.0,
+      -3.1415927410125732,
+      -5.0,
+      -0.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      3.1415927410125732,
+      5.0,
+      5.0,
+      5.0,
+      3.1415927410125732,
+      5.0,
+      3.1415927410125732,
+      5.0,
+      5.0,
+      3.1415927410125732,
+      5.0,
+      3.1415927410125732,
+      5.0,
+      5.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "Hull angle",
+        "description": "Angle of the hull from horizontal.",
+        "unit": "rad",
+        "range": "-3.1415927410125732 to 3.1415927410125732"
+      },
+      {
+        "index": 1,
+        "name": "Hull rotation speed",
+        "description": "Hull angular velocity multiplied by 2 / FPS.",
+        "unit": "normalized speed",
+        "range": "-5.0 to 5.0"
+      },
+      {
+        "index": 2,
+        "name": "Horizontal speed",
+        "description": "Horizontal hull velocity scaled by 0.3 \u00d7 (VIEWPORT_W / SCALE) / FPS.",
+        "unit": "normalized speed",
+        "range": "-5.0 to 5.0"
+      },
+      {
+        "index": 3,
+        "name": "Vertical speed",
+        "description": "Vertical hull velocity scaled by 0.3 \u00d7 (VIEWPORT_H / SCALE) / FPS.",
+        "unit": "normalized speed",
+        "range": "-5.0 to 5.0"
+      },
+      {
+        "index": 4,
+        "name": "First hip angle",
+        "description": "First hip joint angle.",
+        "unit": "rad",
+        "range": "-3.1415927410125732 to 3.1415927410125732"
+      },
+      {
+        "index": 5,
+        "name": "First hip speed",
+        "description": "First hip speed divided by SPEED_HIP.",
+        "unit": "normalized speed",
+        "range": "-5.0 to 5.0"
+      },
+      {
+        "index": 6,
+        "name": "First knee angle",
+        "description": "First knee joint angle plus 1.",
+        "unit": "offset rad",
+        "range": "-3.1415927410125732 to 3.1415927410125732"
+      },
+      {
+        "index": 7,
+        "name": "First knee speed",
+        "description": "First knee speed divided by SPEED_KNEE.",
+        "unit": "normalized speed",
+        "range": "-5.0 to 5.0"
+      },
+      {
+        "index": 8,
+        "name": "First leg contact",
+        "description": "1 when the first leg touches the ground.",
+        "unit": "boolean",
+        "range": "-0.0 to 5.0"
+      },
+      {
+        "index": 9,
+        "name": "Second hip angle",
+        "description": "Second hip joint angle.",
+        "unit": "rad",
+        "range": "-3.1415927410125732 to 3.1415927410125732"
+      },
+      {
+        "index": 10,
+        "name": "Second hip speed",
+        "description": "Second hip speed divided by SPEED_HIP.",
+        "unit": "normalized speed",
+        "range": "-5.0 to 5.0"
+      },
+      {
+        "index": 11,
+        "name": "Second knee angle",
+        "description": "Second knee joint angle plus 1.",
+        "unit": "offset rad",
+        "range": "-3.1415927410125732 to 3.1415927410125732"
+      },
+      {
+        "index": 12,
+        "name": "Second knee speed",
+        "description": "Second knee speed divided by SPEED_KNEE.",
+        "unit": "normalized speed",
+        "range": "-5.0 to 5.0"
+      },
+      {
+        "index": 13,
+        "name": "Second leg contact",
+        "description": "1 when the second leg touches the ground.",
+        "unit": "boolean",
+        "range": "-0.0 to 5.0"
+      },
+      {
+        "index": 14,
+        "name": "Lidar beam 1",
+        "description": "Fraction of the beam length before the closest terrain intersection; 1 means no hit.",
+        "unit": "dimensionless",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 15,
+        "name": "Lidar beam 2",
+        "description": "Fraction of the beam length before the closest terrain intersection; 1 means no hit.",
+        "unit": "dimensionless",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 16,
+        "name": "Lidar beam 3",
+        "description": "Fraction of the beam length before the closest terrain intersection; 1 means no hit.",
+        "unit": "dimensionless",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 17,
+        "name": "Lidar beam 4",
+        "description": "Fraction of the beam length before the closest terrain intersection; 1 means no hit.",
+        "unit": "dimensionless",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 18,
+        "name": "Lidar beam 5",
+        "description": "Fraction of the beam length before the closest terrain intersection; 1 means no hit.",
+        "unit": "dimensionless",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 19,
+        "name": "Lidar beam 6",
+        "description": "Fraction of the beam length before the closest terrain intersection; 1 means no hit.",
+        "unit": "dimensionless",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 20,
+        "name": "Lidar beam 7",
+        "description": "Fraction of the beam length before the closest terrain intersection; 1 means no hit.",
+        "unit": "dimensionless",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 21,
+        "name": "Lidar beam 8",
+        "description": "Fraction of the beam length before the closest terrain intersection; 1 means no hit.",
+        "unit": "dimensionless",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 22,
+        "name": "Lidar beam 9",
+        "description": "Fraction of the beam length before the closest terrain intersection; 1 means no hit.",
+        "unit": "dimensionless",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 23,
+        "name": "Lidar beam 10",
+        "description": "Fraction of the beam length before the closest terrain intersection; 1 means no hit.",
+        "unit": "dimensionless",
+        "range": "-1.0 to 1.0"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      4
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "actions": [
+      {
+        "index": 0,
+        "name": "First hip motor",
+        "description": "Signed motor command controls joint speed and torque magnitude; magnitude is clipped to 1.",
+        "unit": "normalized command",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 1,
+        "name": "First knee motor",
+        "description": "Signed motor command controls joint speed and torque magnitude; magnitude is clipped to 1.",
+        "unit": "normalized command",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 2,
+        "name": "Second hip motor",
+        "description": "Signed motor command controls joint speed and torque magnitude; magnitude is clipped to 1.",
+        "unit": "normalized command",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 3,
+        "name": "Second knee motor",
+        "description": "Signed motor command controls joint speed and torque magnitude; magnitude is clipped to 1.",
+        "unit": "normalized command",
+        "range": "-1.0 to 1.0"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DQN requires discrete action spaces, but BipedalWalker requires continuous control for precise joint movements"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "PPO is excellent for complex continuous control and locomotion tasks"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "A2C can work but may be unstable for such complex continuous control"
+    },
+    "SAC": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "SAC is highly effective for complex continuous control tasks like bipedal walking"
+    },
+    "TD3": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "TD3 provides stable learning for complex continuous control environments"
+    },
+    "DDPG": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "DDPG can work but TD3 generally provides better stability"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/box2d/bipedal_walker/",
+    "entryPoint": "gymnasium.envs.box2d.bipedal_walker:BipedalWalker",
+    "sha256": "e96db6df5e74b1d1da011fee69d2c95d81f37f577ee653a55e53edd5a88cbb7e",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  }
+}

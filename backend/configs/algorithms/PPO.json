@@ -1,0 +1,74 @@
+{
+  "id": "PPO",
+  "name": "PPO",
+  "category": "policy_gradient",
+  "description": "Proximal Policy Optimization for both discrete and continuous actions",
+  "action_space_type": "both",
+  "tags": [
+    "policy_gradient",
+    "both",
+    "stable-baselines3"
+  ],
+  "hyperparameters": {
+    "learning_rate": {
+      "default": 0.0003,
+      "type": "float",
+      "description": "learning rate"
+    },
+    "n_steps": {
+      "default": 2048,
+      "type": "int",
+      "description": "n steps"
+    },
+    "batch_size": {
+      "default": 64,
+      "type": "int",
+      "description": "batch size"
+    },
+    "n_epochs": {
+      "default": 10,
+      "type": "int",
+      "description": "n epochs"
+    },
+    "gamma": {
+      "default": 0.99,
+      "type": "float",
+      "description": "gamma"
+    },
+    "gae_lambda": {
+      "default": 0.95,
+      "type": "float",
+      "description": "gae lambda"
+    },
+    "clip_range": {
+      "default": 0.2,
+      "type": "float",
+      "description": "clip range"
+    },
+    "clip_range_vf": {
+      "default": null,
+      "type": "str",
+      "description": "clip range vf"
+    },
+    "ent_coef": {
+      "default": 0.0,
+      "type": "float",
+      "description": "ent coef"
+    },
+    "vf_coef": {
+      "default": 0.5,
+      "type": "float",
+      "description": "vf coef"
+    },
+    "max_grad_norm": {
+      "default": 0.5,
+      "type": "float",
+      "description": "max grad norm"
+    },
+    "policy": {
+      "default": "MlpPolicy",
+      "type": "str",
+      "description": "policy"
+    }
+  }
+}

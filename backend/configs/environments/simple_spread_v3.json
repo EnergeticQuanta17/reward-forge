@@ -1,0 +1,224 @@
+{
+  "id": "simple_spread_v3",
+  "name": "Simple Spread (Multi-Agent)",
+  "category": "multi_agent",
+  "description": "3 cooperative agents must spread out to cover 3 landmarks. Agents are rewarded for covering all landmarks and penalized for colliding with each other. This encourages coordination and spatial reasoning.",
+  "difficulty": "Medium",
+  "tags": [
+    "a2c",
+    "ddpg",
+    "dqn",
+    "ippo",
+    "multi_agent",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 25,
+  "reward_threshold": null,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      18
+    ],
+    "dtype": "float32",
+    "low": [
+      "-inf"
+    ],
+    "high": [
+      "inf"
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "Own x velocity",
+        "description": "Agent horizontal velocity.",
+        "unit": "world units/step",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 1,
+        "name": "Own y velocity",
+        "description": "Agent vertical velocity.",
+        "unit": "world units/step",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 2,
+        "name": "Own x position",
+        "description": "Agent absolute horizontal position.",
+        "unit": "world units",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 3,
+        "name": "Own y position",
+        "description": "Agent absolute vertical position.",
+        "unit": "world units",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 4,
+        "name": "Landmark 1 relative x",
+        "description": "Landmark position minus this agent position.",
+        "unit": "world units",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 5,
+        "name": "Landmark 1 relative y",
+        "description": "Landmark position minus this agent position.",
+        "unit": "world units",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 6,
+        "name": "Landmark 2 relative x",
+        "description": "Landmark position minus this agent position.",
+        "unit": "world units",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 7,
+        "name": "Landmark 2 relative y",
+        "description": "Landmark position minus this agent position.",
+        "unit": "world units",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 8,
+        "name": "Landmark 3 relative x",
+        "description": "Landmark position minus this agent position.",
+        "unit": "world units",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 9,
+        "name": "Landmark 3 relative y",
+        "description": "Landmark position minus this agent position.",
+        "unit": "world units",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 10,
+        "name": "Other agent 1 relative x",
+        "description": "Other agent position minus this agent position.",
+        "unit": "world units",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 11,
+        "name": "Other agent 1 relative y",
+        "description": "Other agent position minus this agent position.",
+        "unit": "world units",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 12,
+        "name": "Other agent 2 relative x",
+        "description": "Other agent position minus this agent position.",
+        "unit": "world units",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 13,
+        "name": "Other agent 2 relative y",
+        "description": "Other agent position minus this agent position.",
+        "unit": "world units",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 14,
+        "name": "Other agent 1 communication channel 0",
+        "description": "Communication channel value; default agents are silent.",
+        "unit": "dimensionless",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 15,
+        "name": "Other agent 1 communication channel 1",
+        "description": "Communication channel value; default agents are silent.",
+        "unit": "dimensionless",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 16,
+        "name": "Other agent 2 communication channel 0",
+        "description": "Communication channel value; default agents are silent.",
+        "unit": "dimensionless",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 17,
+        "name": "Other agent 2 communication channel 1",
+        "description": "Communication channel value; default agents are silent.",
+        "unit": "dimensionless",
+        "range": "-inf to inf"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Discrete",
+    "shape": [],
+    "n": 5,
+    "dtype": "int64",
+    "start": 0,
+    "actions": [
+      {
+        "index": 0,
+        "name": "Movement choice",
+        "description": "0 no action; 1 left; 2 right; 3 down; 4 up. Continuous mode instead uses five values in [0,1].",
+        "unit": "action ID",
+        "range": "0 to 4"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DQN requires discrete action spaces, but Simple Spread uses continuous control"
+    },
+    "PPO": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "Standard PPO doesn't support multi-agent scenarios. Use IPPO instead"
+    },
+    "A2C": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "Standard A2C doesn't support multi-agent scenarios"
+    },
+    "SAC": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "Standard SAC doesn't support multi-agent scenarios"
+    },
+    "TD3": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "Standard TD3 doesn't support multi-agent scenarios"
+    },
+    "DDPG": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "Standard DDPG doesn't support multi-agent scenarios"
+    },
+    "IPPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "IPPO (Independent PPO) is designed for multi-agent cooperative scenarios with continuous actions"
+    }
+  },
+  "source": {
+    "package": "pettingzoo.mpe (legacy identifier)",
+    "version": "1.24.3 source; not installed",
+    "sourceUrl": "https://github.com/Farama-Foundation/PettingZoo/blob/1.24.3/pettingzoo/mpe/simple_spread/simple_spread.py",
+    "url": "https://mpe2.farama.org/environments/simple_spread/",
+    "checked": "2026-10-02",
+    "status": "documentation only; dependency unavailable"
+  },
+  "multi_agent": {
+    "framework": "pettingzoo"
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "id": "FrozenLake-v1",
+  "name": "Frozen Lake",
+  "category": "toy_text",
+  "description": "Navigate a frozen lake to reach the goal while avoiding holes.",
+  "difficulty": "Easy",
+  "tags": [
+    "a2c",
+    "ddpg",
+    "dqn",
+    "ppo",
+    "sac",
+    "td3",
+    "toy_text"
+  ],
+  "max_episode_steps": 100,
+  "reward_threshold": 0.7,
+  "observation_space": {
+    "type": "Discrete",
+    "shape": [],
+    "n": 16,
+    "dtype": "int64",
+    "start": 0,
+    "observations": [
+      {
+        "index": 0,
+        "name": "Encoded lake tile",
+        "description": "One integer: row \u00d7 map width + column. Default 4 \u00d7 4 map. Tile type and map layout determine holes and goal; an increasing ID does not necessarily mean progress.",
+        "unit": "tile ID",
+        "range": "0 to 15"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Discrete",
+    "shape": [],
+    "n": 4,
+    "dtype": "int64",
+    "start": 0,
+    "actions": [
+      {
+        "index": 0,
+        "name": "Action choice",
+        "description": "One action ID, not one variable per choice. 0: Left; 1: Down; 2: Right; 3: Up",
+        "unit": "action ID",
+        "range": "0 to 3"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "DQN works well for discrete state and action spaces"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "PPO may be overkill for such a simple environment"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "A2C can work but simpler methods are often better"
+    },
+    "SAC": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "SAC is designed for continuous action spaces only"
+    },
+    "TD3": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "TD3 is designed for continuous action spaces only"
+    },
+    "DDPG": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DDPG is designed for continuous action spaces only"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/toy_text/frozen_lake/",
+    "entryPoint": "gymnasium.envs.toy_text.frozen_lake:FrozenLakeEnv",
+    "sha256": "4787a0636ef160a92ce83fad191096a8b13d95f1bcfd8da7fe5c28680f1b4d13",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  }
+}

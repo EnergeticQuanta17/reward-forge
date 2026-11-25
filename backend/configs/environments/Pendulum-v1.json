@@ -1,0 +1,121 @@
+{
+  "id": "Pendulum-v1",
+  "name": "Pendulum",
+  "category": "classic_control",
+  "description": "Swing up and balance an inverted pendulum using continuous torque control.",
+  "difficulty": "Medium",
+  "tags": [
+    "a2c",
+    "classic_control",
+    "ddpg",
+    "dqn",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 200,
+  "reward_threshold": null,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      3
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0,
+      -8.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      8.0
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "Upright alignment",
+        "description": "Cosine of the angle: +1 is upright, 0 is horizontal, \u22121 is hanging down.",
+        "unit": "dimensionless",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 1,
+        "name": "Angle direction",
+        "description": "Sine of the angle. Together with upright alignment it describes the angle; it is not an angle in radians.",
+        "unit": "dimensionless",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 2,
+        "name": "Rotation speed",
+        "description": "Angular velocity of the pendulum. Squaring this value penalizes fast rotation in either direction.",
+        "unit": "rad/s",
+        "range": "-8.0 to 8.0"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      1
+    ],
+    "dtype": "float32",
+    "low": [
+      -2.0
+    ],
+    "high": [
+      2.0
+    ],
+    "actions": [
+      {
+        "index": 0,
+        "name": "Applied torque",
+        "description": "Positive torque rotates counterclockwise; negative torque rotates clockwise.",
+        "unit": "N\u00b7m",
+        "range": "-2.0 to 2.0"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DQN requires discrete action spaces, but Pendulum has continuous actions"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "PPO handles continuous control tasks effectively"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "A2C works with continuous actions but less stable than PPO"
+    },
+    "SAC": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "SAC excels at continuous control with sample efficiency"
+    },
+    "TD3": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "TD3 provides stable continuous control learning"
+    },
+    "DDPG": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "DDPG works but TD3 is generally more stable"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/classic_control/pendulum/",
+    "entryPoint": "gymnasium.envs.classic_control.pendulum:PendulumEnv",
+    "sha256": "ff7149cbcd2e1d196bced43f664b1dde0ea3580c8144ed0393bda3dcc0d554b9",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  }
+}

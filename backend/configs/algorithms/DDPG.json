@@ -1,0 +1,59 @@
+{
+  "id": "DDPG",
+  "name": "DDPG",
+  "category": "actor_critic",
+  "description": "Deep Deterministic Policy Gradient for continuous actions",
+  "action_space_type": "continuous",
+  "tags": [
+    "actor_critic",
+    "continuous",
+    "stable-baselines3"
+  ],
+  "hyperparameters": {
+    "learning_rate": {
+      "default": 0.001,
+      "type": "float",
+      "description": "learning rate"
+    },
+    "buffer_size": {
+      "default": 1000000,
+      "type": "int",
+      "description": "buffer size"
+    },
+    "batch_size": {
+      "default": 100,
+      "type": "int",
+      "description": "batch size"
+    },
+    "tau": {
+      "default": 0.005,
+      "type": "float",
+      "description": "tau"
+    },
+    "gamma": {
+      "default": 0.99,
+      "type": "float",
+      "description": "gamma"
+    },
+    "train_freq": {
+      "default": 1,
+      "type": "int",
+      "description": "train freq"
+    },
+    "gradient_steps": {
+      "default": -1,
+      "type": "int",
+      "description": "gradient steps"
+    },
+    "action_noise": {
+      "default": null,
+      "type": "str",
+      "description": "action noise"
+    },
+    "policy": {
+      "default": "MlpPolicy",
+      "type": "str",
+      "description": "policy"
+    }
+  }
+}

@@ -1,0 +1,355 @@
+{
+  "id": "Pusher-v5",
+  "name": "Pusher",
+  "category": "mujoco",
+  "description": "A 3D robotic arm with the goal of pushing a cylindrical object to a target location. Complex manipulation task.",
+  "difficulty": "Hard",
+  "tags": [
+    "a2c",
+    "ddpg",
+    "dqn",
+    "mujoco",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 100,
+  "reward_threshold": 0.0,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      23
+    ],
+    "dtype": "float64",
+    "low": [
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf"
+    ],
+    "high": [
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf"
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "Rotation of the panning the shoulder",
+        "description": "Rotation of the panning the shoulder",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 1,
+        "name": "Rotation of the shoulder lifting joint",
+        "description": "Rotation of the shoulder lifting joint",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 2,
+        "name": "Rotation of the shoulder rolling joint",
+        "description": "Rotation of the shoulder rolling joint",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 3,
+        "name": "Rotation of hinge joint that flexed the elbow",
+        "description": "Rotation of hinge joint that flexed the elbow",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 4,
+        "name": "Rotation of hinge that rolls the forearm",
+        "description": "Rotation of hinge that rolls the forearm",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 5,
+        "name": "Rotation of flexing the wrist",
+        "description": "Rotation of flexing the wrist",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 6,
+        "name": "Rotation of rolling the wrist",
+        "description": "Rotation of rolling the wrist",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 7,
+        "name": "Rotational velocity of the panning the shoulder",
+        "description": "Rotational velocity of the panning the shoulder",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 8,
+        "name": "Rotational velocity of the shoulder lifting joint",
+        "description": "Rotational velocity of the shoulder lifting joint",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 9,
+        "name": "Rotational velocity of the shoulder rolling joint",
+        "description": "Rotational velocity of the shoulder rolling joint",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 10,
+        "name": "Rotational velocity of hinge joint that flexed the elbow",
+        "description": "Rotational velocity of hinge joint that flexed the elbow",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 11,
+        "name": "Rotational velocity of hinge that rolls the forearm",
+        "description": "Rotational velocity of hinge that rolls the forearm",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 12,
+        "name": "Rotational velocity of flexing the wrist",
+        "description": "Rotational velocity of flexing the wrist",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 13,
+        "name": "Rotational velocity of rolling the wrist",
+        "description": "Rotational velocity of rolling the wrist",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 14,
+        "name": "x-coordinate of the fingertip of the pusher",
+        "description": "x-coordinate of the fingertip of the pusher",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 15,
+        "name": "y-coordinate of the fingertip of the pusher",
+        "description": "y-coordinate of the fingertip of the pusher",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 16,
+        "name": "z-coordinate of the fingertip of the pusher",
+        "description": "z-coordinate of the fingertip of the pusher",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 17,
+        "name": "x-coordinate of the object to be moved",
+        "description": "x-coordinate of the object to be moved",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 18,
+        "name": "y-coordinate of the object to be moved",
+        "description": "y-coordinate of the object to be moved",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 19,
+        "name": "z-coordinate of the object to be moved",
+        "description": "z-coordinate of the object to be moved",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 20,
+        "name": "x-coordinate of the goal position of the object",
+        "description": "x-coordinate of the goal position of the object",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 21,
+        "name": "y-coordinate of the goal position of the object",
+        "description": "y-coordinate of the goal position of the object",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 22,
+        "name": "z-coordinate of the goal position of the object",
+        "description": "z-coordinate of the goal position of the object",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      7
+    ],
+    "dtype": "float32",
+    "low": [
+      -2.0,
+      -2.0,
+      -2.0,
+      -2.0,
+      -2.0,
+      -2.0,
+      -2.0
+    ],
+    "high": [
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0
+    ],
+    "actions": [
+      {
+        "index": 0,
+        "name": "Rotation of the panning the shoulder",
+        "description": "Rotation of the panning the shoulder",
+        "unit": "torque (N m)",
+        "range": "-2.0 to 2.0"
+      },
+      {
+        "index": 1,
+        "name": "Rotation of the shoulder lifting joint",
+        "description": "Rotation of the shoulder lifting joint",
+        "unit": "torque (N m)",
+        "range": "-2.0 to 2.0"
+      },
+      {
+        "index": 2,
+        "name": "Rotation of the shoulder rolling joint",
+        "description": "Rotation of the shoulder rolling joint",
+        "unit": "torque (N m)",
+        "range": "-2.0 to 2.0"
+      },
+      {
+        "index": 3,
+        "name": "Rotation of hinge joint that flexed the elbow",
+        "description": "Rotation of hinge joint that flexed the elbow",
+        "unit": "torque (N m)",
+        "range": "-2.0 to 2.0"
+      },
+      {
+        "index": 4,
+        "name": "Rotation of hinge that rolls the forearm",
+        "description": "Rotation of hinge that rolls the forearm",
+        "unit": "torque (N m)",
+        "range": "-2.0 to 2.0"
+      },
+      {
+        "index": 5,
+        "name": "Rotation of flexing the wrist",
+        "description": "Rotation of flexing the wrist",
+        "unit": "torque (N m)",
+        "range": "-2.0 to 2.0"
+      },
+      {
+        "index": 6,
+        "name": "Rotation of rolling the wrist",
+        "description": "Rotation of rolling the wrist",
+        "unit": "torque (N m)",
+        "range": "-2.0 to 2.0"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DQN requires discrete action spaces, but Pusher requires continuous control for manipulation"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "PPO handles complex manipulation tasks with contact dynamics effectively"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "A2C may struggle with the complexity of manipulation and contact"
+    },
+    "SAC": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "SAC excels at complex continuous control with object manipulation"
+    },
+    "TD3": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "TD3 provides stable learning for manipulation tasks"
+    },
+    "DDPG": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "DDPG works but TD3 and SAC generally provide better performance"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/mujoco/pusher/",
+    "entryPoint": "gymnasium.envs.mujoco.pusher_v5:PusherEnv",
+    "sha256": "ac4aebc5c168c91d0ef27420aea3a16bda00e18ebf04144ce3d6122f059db039",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  }
+}

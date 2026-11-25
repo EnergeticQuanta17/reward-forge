@@ -1,0 +1,123 @@
+{
+  "id": "CarRacing-v3",
+  "name": "Car Racing",
+  "category": "box2d",
+  "description": "Drive a car around a racetrack using continuous steering, acceleration, and braking.",
+  "difficulty": "Hard",
+  "tags": [
+    "a2c",
+    "box2d",
+    "ddpg",
+    "dqn",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": 900,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      96,
+      96,
+      3
+    ],
+    "dtype": "uint8",
+    "low": [
+      0
+    ],
+    "high": [
+      255
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "RGB image pixels",
+        "description": "96 \u00d7 96 \u00d7 3 top-down image, flattened in row, column, RGB order. Index = (row \u00d7 96 + column) \u00d7 3 + channel; channels 0/1/2 are red/green/blue. Pixels are not speed or position sensors.",
+        "unit": "8-bit channel",
+        "range": "0 to 255"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      3
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      0.0,
+      0.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "actions": [
+      {
+        "index": 0,
+        "name": "Steering",
+        "description": "\u22121 left, +1 right.",
+        "unit": "dimensionless",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 1,
+        "name": "Gas",
+        "description": "0 no gas, 1 full gas.",
+        "unit": "dimensionless",
+        "range": "0.0 to 1.0"
+      },
+      {
+        "index": 2,
+        "name": "Brake",
+        "description": "0 no braking, 1 full braking.",
+        "unit": "dimensionless",
+        "range": "0.0 to 1.0"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DQN requires discrete action spaces, but CarRacing needs continuous control for smooth driving"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "PPO handles both continuous control and image observations well"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "A2C can work but may struggle with the complex visual observations"
+    },
+    "SAC": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "SAC excels at continuous control tasks, especially with complex observations"
+    },
+    "TD3": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "TD3 provides stable continuous control for driving tasks"
+    },
+    "DDPG": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "DDPG can work but TD3 generally provides better performance"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/box2d/car_racing/",
+    "entryPoint": "gymnasium.envs.box2d.car_racing:CarRacing",
+    "sha256": "d0d8c61ba32101d480b46c416b6a0854614efd6f7180aba1276ac0ec4e7f3662",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  }
+}

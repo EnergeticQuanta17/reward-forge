@@ -3,8 +3,8 @@
 In-process:  srv = FakeOpenAIServer(responses=[...]).start(); srv.base_url; srv.requests; srv.stop()
 Subprocess:  python fake_openai_server.py --port 18081   (answers every chat call with --default)
 
-``responses`` items are strings (message content) or callables ``(body) -> str``. When the queue is
-empty, ``default`` is used.
+``responses`` items are strings (message content), ``(content, finish_reason)`` tuples, or callables
+``(body) -> str``. When the queue is empty, ``default`` is used.
 """
 import argparse
 import json
@@ -49,9 +49,12 @@ class FakeOpenAIServer:
                     outer.requests.append(body)
                     item = outer.responses.pop(0) if outer.responses else outer.default
                     content = item(body) if callable(item) else item
+                    finish = "stop"
+                    if isinstance(content, tuple):
+                        content, finish = content
                     return self._send(200, {
                         "id": "chatcmpl-fake", "object": "chat.completion", "model": body.get("model"),
-                        "choices": [{"index": 0, "finish_reason": "stop",
+                        "choices": [{"index": 0, "finish_reason": finish,
                                      "message": {"role": "assistant", "content": content}}],
                         "usage": {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18},
                     })

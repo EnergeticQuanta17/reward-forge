@@ -1,0 +1,292 @@
+{
+  "id": "Walker2d-v5",
+  "name": "Walker2d",
+  "category": "mujoco",
+  "description": "A 2D bipedal robot with the goal of walking forward. Classic bipedal locomotion task.",
+  "difficulty": "Hard",
+  "tags": [
+    "a2c",
+    "ddpg",
+    "dqn",
+    "mujoco",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": null,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      17
+    ],
+    "dtype": "float64",
+    "low": [
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf"
+    ],
+    "high": [
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf"
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "z-coordinate of the torso (height of Walker2d)",
+        "description": "z-coordinate of the torso (height of Walker2d)",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 1,
+        "name": "angle of the torso",
+        "description": "angle of the torso",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 2,
+        "name": "angle of the thigh joint",
+        "description": "angle of the thigh joint",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 3,
+        "name": "angle of the leg joint",
+        "description": "angle of the leg joint",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 4,
+        "name": "angle of the foot joint",
+        "description": "angle of the foot joint",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 5,
+        "name": "angle of the left thigh joint",
+        "description": "angle of the left thigh joint",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 6,
+        "name": "angle of the left leg joint",
+        "description": "angle of the left leg joint",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 7,
+        "name": "angle of the left foot joint",
+        "description": "angle of the left foot joint",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 8,
+        "name": "velocity of the x-coordinate of the torso",
+        "description": "velocity of the x-coordinate of the torso",
+        "unit": "velocity (m/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 9,
+        "name": "velocity of the z-coordinate (height) of the torso",
+        "description": "velocity of the z-coordinate (height) of the torso",
+        "unit": "velocity (m/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 10,
+        "name": "angular velocity of the angle of the torso",
+        "description": "angular velocity of the angle of the torso",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 11,
+        "name": "angular velocity of the thigh hinge",
+        "description": "angular velocity of the thigh hinge",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 12,
+        "name": "angular velocity of the leg hinge",
+        "description": "angular velocity of the leg hinge",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 13,
+        "name": "angular velocity of the foot hinge",
+        "description": "angular velocity of the foot hinge",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 14,
+        "name": "angular velocity of the thigh hinge",
+        "description": "angular velocity of the thigh hinge",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 15,
+        "name": "angular velocity of the leg hinge",
+        "description": "angular velocity of the leg hinge",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 16,
+        "name": "angular velocity of the foot hinge",
+        "description": "angular velocity of the foot hinge",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      6
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "actions": [
+      {
+        "index": 0,
+        "name": "Torque applied on the thigh rotor",
+        "description": "Torque applied on the thigh rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 1,
+        "name": "Torque applied on the leg rotor",
+        "description": "Torque applied on the leg rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 2,
+        "name": "Torque applied on the foot rotor",
+        "description": "Torque applied on the foot rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 3,
+        "name": "Torque applied on the left thigh rotor",
+        "description": "Torque applied on the left thigh rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 4,
+        "name": "Torque applied on the left leg rotor",
+        "description": "Torque applied on the left leg rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 5,
+        "name": "Torque applied on the left foot rotor",
+        "description": "Torque applied on the left foot rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DQN requires discrete action spaces, but Walker2d requires continuous control for walking"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "PPO is excellent for bipedal locomotion and gait learning"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "A2C may be less stable for bipedal walking"
+    },
+    "SAC": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "SAC excels at bipedal locomotion with sample efficiency"
+    },
+    "TD3": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "TD3 provides stable learning for walking tasks"
+    },
+    "DDPG": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "DDPG works but TD3 and SAC generally provide better performance"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/mujoco/walker2d/",
+    "entryPoint": "gymnasium.envs.mujoco.walker2d_v5:Walker2dEnv",
+    "sha256": "66e1d4dacbb913a08da0bfed28d7ab6f1abc23df8aad07f2af4b9daf4eb07c5f",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  }
+}

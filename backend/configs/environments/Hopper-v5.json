@@ -1,0 +1,257 @@
+{
+  "id": "Hopper-v5",
+  "name": "Hopper",
+  "category": "mujoco",
+  "description": "A 2D one-legged robot with the goal of hopping forward. Challenging balance and locomotion task.",
+  "difficulty": "Hard",
+  "tags": [
+    "a2c",
+    "ddpg",
+    "dqn",
+    "mujoco",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": 3800.0,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      11
+    ],
+    "dtype": "float64",
+    "low": [
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf"
+    ],
+    "high": [
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf"
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "z-coordinate of the torso (height of hopper)",
+        "description": "z-coordinate of the torso (height of hopper)",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 1,
+        "name": "angle of the torso",
+        "description": "angle of the torso",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 2,
+        "name": "angle of the thigh joint",
+        "description": "angle of the thigh joint",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 3,
+        "name": "angle of the leg joint",
+        "description": "angle of the leg joint",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 4,
+        "name": "angle of the foot joint",
+        "description": "angle of the foot joint",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 5,
+        "name": "velocity of the x-coordinate of the torso",
+        "description": "velocity of the x-coordinate of the torso",
+        "unit": "velocity (m/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 6,
+        "name": "velocity of the z-coordinate (height) of the torso",
+        "description": "velocity of the z-coordinate (height) of the torso",
+        "unit": "velocity (m/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 7,
+        "name": "angular velocity of the angle of the torso",
+        "description": "angular velocity of the angle of the torso",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 8,
+        "name": "angular velocity of the thigh hinge",
+        "description": "angular velocity of the thigh hinge",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 9,
+        "name": "angular velocity of the leg hinge",
+        "description": "angular velocity of the leg hinge",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 10,
+        "name": "angular velocity of the foot hinge",
+        "description": "angular velocity of the foot hinge",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      3
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "actions": [
+      {
+        "index": 0,
+        "name": "Torque applied on the thigh rotor",
+        "description": "Torque applied on the thigh rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 1,
+        "name": "Torque applied on the leg rotor",
+        "description": "Torque applied on the leg rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 2,
+        "name": "Torque applied on the foot rotor",
+        "description": "Torque applied on the foot rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DQN requires discrete action spaces, but Hopper requires continuous control for hopping"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "PPO handles balance and locomotion tasks effectively"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "A2C may struggle with the balance requirements"
+    },
+    "SAC": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "SAC excels at continuous control with challenging balance dynamics"
+    },
+    "TD3": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "TD3 provides stable learning for hopping tasks"
+    },
+    "DDPG": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "DDPG works but TD3 and SAC generally provide better stability"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/mujoco/hopper/",
+    "entryPoint": "gymnasium.envs.mujoco.hopper_v5:HopperEnv",
+    "sha256": "7a899dd748041a04d92d84c8702f67a92c5c62f4989a2dd31a24e8510114ce97",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  },
+  "forge": {
+    "infoVariables": [
+      {
+        "key": "x_position",
+        "description": "x-coordinate of the torso (m)"
+      },
+      {
+        "key": "z_distance_from_origin",
+        "description": "z-distance of torso from origin (m)"
+      },
+      {
+        "key": "x_velocity",
+        "description": "forward velocity of the torso (m/s)"
+      },
+      {
+        "key": "reward_forward",
+        "description": "native forward velocity reward component"
+      },
+      {
+        "key": "reward_ctrl",
+        "description": "native control penalty component"
+      },
+      {
+        "key": "reward_survive",
+        "description": "native healthy survival bonus"
+      }
+    ],
+    "actionVariables": [
+      {
+        "index": 0,
+        "name": "thigh joint torque",
+        "description": "Torque applied on the thigh rotor"
+      },
+      {
+        "index": 1,
+        "name": "leg joint torque",
+        "description": "Torque applied on the leg rotor"
+      },
+      {
+        "index": 2,
+        "name": "foot joint torque",
+        "description": "Torque applied on the foot rotor"
+      }
+    ],
+    "defaultFitnessHint": "torso peak height and upright landing"
+  }
+}

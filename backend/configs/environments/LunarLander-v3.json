@@ -1,0 +1,171 @@
+{
+  "id": "LunarLander-v3",
+  "name": "LunarLander",
+  "category": "classic_control",
+  "description": "Land a spacecraft safely between flags. Requires learning precise control and fuel management.",
+  "difficulty": "Medium",
+  "tags": [
+    "a2c",
+    "classic_control",
+    "ddpg",
+    "dqn",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": 200,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      8
+    ],
+    "dtype": "float32",
+    "low": [
+      -2.5,
+      -2.5,
+      -10.0,
+      -10.0,
+      -6.2831854820251465,
+      -10.0,
+      -0.0,
+      -0.0
+    ],
+    "high": [
+      2.5,
+      2.5,
+      10.0,
+      10.0,
+      6.2831854820251465,
+      10.0,
+      1.0,
+      1.0
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "Horizontal position",
+        "description": "Scaled horizontal displacement from the landing pad center. Zero is centered.",
+        "unit": "scaled position",
+        "range": "-2.5 to 2.5"
+      },
+      {
+        "index": 1,
+        "name": "Vertical position",
+        "description": "Scaled height relative to the landing pad.",
+        "unit": "scaled position",
+        "range": "-2.5 to 2.5"
+      },
+      {
+        "index": 2,
+        "name": "Horizontal velocity",
+        "description": "Scaled horizontal speed; not raw meters per second.",
+        "unit": "scaled velocity",
+        "range": "-10.0 to 10.0"
+      },
+      {
+        "index": 3,
+        "name": "Vertical velocity",
+        "description": "Scaled vertical speed; negative means descending.",
+        "unit": "scaled velocity",
+        "range": "-10.0 to 10.0"
+      },
+      {
+        "index": 4,
+        "name": "Body angle",
+        "description": "Rotation of the lander; zero is upright.",
+        "unit": "rad",
+        "range": "-6.2831854820251465 to 6.2831854820251465"
+      },
+      {
+        "index": 5,
+        "name": "Rotation speed",
+        "description": "Angular velocity multiplied by 0.4; multiply this observation by 2.5 for rad/s.",
+        "unit": "scaled rad/s",
+        "range": "-10.0 to 10.0"
+      },
+      {
+        "index": 6,
+        "name": "Left leg contact",
+        "description": "1 when the left leg touches ground, otherwise 0.",
+        "unit": "boolean",
+        "range": "-0.0 to 1.0"
+      },
+      {
+        "index": 7,
+        "name": "Right leg contact",
+        "description": "1 when the right leg touches ground, otherwise 0.",
+        "unit": "boolean",
+        "range": "-0.0 to 1.0"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Discrete",
+    "shape": [],
+    "n": 4,
+    "dtype": "int64",
+    "start": 0,
+    "actions": [
+      {
+        "index": 0,
+        "name": "Action choice",
+        "description": "One action ID, not one variable per choice. 0: No engine; 1: Left orientation engine; 2: Main engine; 3: Right orientation engine",
+        "unit": "action ID",
+        "range": "0 to 3"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "DQN excels at discrete control with complex state spaces"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "PPO handles the complex landing dynamics well"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "A2C performs well on this intermediate difficulty task"
+    },
+    "SAC": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "SAC is designed for continuous action spaces only"
+    },
+    "TD3": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "TD3 is designed for continuous action spaces only"
+    },
+    "DDPG": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DDPG is designed for continuous action spaces only"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/box2d/lunar_lander/",
+    "entryPoint": "gymnasium.envs.box2d.lunar_lander:LunarLander",
+    "sha256": "af2a7f8910b4ffc30cfe1ab0aa441092e374d5085918d0f1b99e0c0dffec2869",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  },
+  "forge": {
+    "infoVariables": [],
+    "actionVariables": [
+      {
+        "index": 0,
+        "name": "Engine Firing Choice",
+        "description": "Discrete choice: 0 = do nothing, 1 = fire left engine, 2 = fire main engine, 3 = fire right engine"
+      }
+    ],
+    "defaultFitnessHint": "soft landing between flags with low fuel use"
+  }
+}

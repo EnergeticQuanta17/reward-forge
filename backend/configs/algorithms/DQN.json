@@ -1,0 +1,69 @@
+{
+  "id": "DQN",
+  "name": "DQN",
+  "category": "value_based",
+  "description": "Deep Q-Network for discrete action spaces",
+  "action_space_type": "discrete",
+  "tags": [
+    "value_based",
+    "discrete",
+    "stable-baselines3"
+  ],
+  "hyperparameters": {
+    "learning_rate": {
+      "default": 0.0001,
+      "type": "float",
+      "description": "learning rate"
+    },
+    "buffer_size": {
+      "default": 1000000,
+      "type": "int",
+      "description": "buffer size"
+    },
+    "batch_size": {
+      "default": 32,
+      "type": "int",
+      "description": "batch size"
+    },
+    "gamma": {
+      "default": 0.99,
+      "type": "float",
+      "description": "gamma"
+    },
+    "exploration_fraction": {
+      "default": 0.1,
+      "type": "float",
+      "description": "exploration fraction"
+    },
+    "exploration_initial_eps": {
+      "default": 1.0,
+      "type": "float",
+      "description": "exploration initial eps"
+    },
+    "exploration_final_eps": {
+      "default": 0.02,
+      "type": "float",
+      "description": "exploration final eps"
+    },
+    "target_update_interval": {
+      "default": 1000,
+      "type": "int",
+      "description": "target update interval"
+    },
+    "train_freq": {
+      "default": 4,
+      "type": "int",
+      "description": "train freq"
+    },
+    "gradient_steps": {
+      "default": 1,
+      "type": "int",
+      "description": "gradient steps"
+    },
+    "policy": {
+      "default": "MlpPolicy",
+      "type": "str",
+      "description": "policy"
+    }
+  }
+}

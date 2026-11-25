@@ -1,0 +1,193 @@
+{
+  "id": "Reacher-v5",
+  "name": "Reacher",
+  "category": "mujoco",
+  "description": "A 2D robotic arm with the goal of reaching a randomly spawned target object. Precision continuous control task.",
+  "difficulty": "Medium",
+  "tags": [
+    "a2c",
+    "ddpg",
+    "dqn",
+    "mujoco",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 50,
+  "reward_threshold": -3.75,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      10
+    ],
+    "dtype": "float64",
+    "low": [
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf"
+    ],
+    "high": [
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf"
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "cosine of the angle of the first arm",
+        "description": "cosine of the angle of the first arm",
+        "unit": "unitless",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 1,
+        "name": "cosine of the angle of the second arm",
+        "description": "cosine of the angle of the second arm",
+        "unit": "unitless",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 2,
+        "name": "sine of the angle of the first arm",
+        "description": "sine of the angle of the first arm",
+        "unit": "unitless",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 3,
+        "name": "sine of the angle of the second arm",
+        "description": "sine of the angle of the second arm",
+        "unit": "unitless",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 4,
+        "name": "x-coordinate of the target",
+        "description": "x-coordinate of the target",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 5,
+        "name": "y-coordinate of the target",
+        "description": "y-coordinate of the target",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 6,
+        "name": "angular velocity of the first arm",
+        "description": "angular velocity of the first arm",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 7,
+        "name": "angular velocity of the second arm",
+        "description": "angular velocity of the second arm",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 8,
+        "name": "x-value of position_fingertip - position_target",
+        "description": "x-value of position_fingertip - position_target",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 9,
+        "name": "y-value of position_fingertip - position_target",
+        "description": "y-value of position_fingertip - position_target",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      2
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0
+    ],
+    "actions": [
+      {
+        "index": 0,
+        "name": "Torque applied at the first hinge (connecting the link to the point of fixture)",
+        "description": "Torque applied at the first hinge (connecting the link to the point of fixture)",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 1,
+        "name": "Torque applied at the second hinge (connecting the two links)",
+        "description": "Torque applied at the second hinge (connecting the two links)",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DQN requires discrete action spaces, but Reacher requires continuous control for precise reaching"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "PPO handles continuous control and inverse kinematics learning effectively"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "A2C works but may be less sample-efficient for reaching tasks"
+    },
+    "SAC": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "SAC excels at precise continuous control with sample efficiency"
+    },
+    "TD3": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "TD3 provides stable learning for robotic manipulation"
+    },
+    "DDPG": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "DDPG works but TD3 is generally more stable"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/mujoco/reacher/",
+    "entryPoint": "gymnasium.envs.mujoco.reacher_v5:ReacherEnv",
+    "sha256": "5e9ae83479730e875d5192e74c53a878d766ffb56607e677a4d7f0cd81b7abd7",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  }
+}

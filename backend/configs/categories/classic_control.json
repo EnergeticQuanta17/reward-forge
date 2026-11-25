@@ -1,0 +1,5 @@
+{
+  "id": "classic_control",
+  "name": "Classic Control",
+  "description": "Simple control problems with continuous or discrete actions"
+}

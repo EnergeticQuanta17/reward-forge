@@ -1,0 +1,130 @@
+{
+  "id": "InvertedPendulum-v5",
+  "name": "Inverted Pendulum",
+  "category": "mujoco",
+  "description": "MuJoCo version of CartPole with continuous actions. Balance a pole on a cart by applying continuous force control.",
+  "difficulty": "Easy",
+  "tags": [
+    "a2c",
+    "ddpg",
+    "dqn",
+    "mujoco",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": 950.0,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      4
+    ],
+    "dtype": "float64",
+    "low": [
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf"
+    ],
+    "high": [
+      "inf",
+      "inf",
+      "inf",
+      "inf"
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "position of the cart along the linear surface",
+        "description": "position of the cart along the linear surface",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 1,
+        "name": "vertical angle of the pole on the cart",
+        "description": "vertical angle of the pole on the cart",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 2,
+        "name": "linear velocity of the cart",
+        "description": "linear velocity of the cart",
+        "unit": "velocity (m/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 3,
+        "name": "angular velocity of the pole on the cart",
+        "description": "angular velocity of the pole on the cart",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      1
+    ],
+    "dtype": "float32",
+    "low": [
+      -3.0
+    ],
+    "high": [
+      3.0
+    ],
+    "actions": [
+      {
+        "index": 0,
+        "name": "Force applied on the cart",
+        "description": "Force applied on the cart",
+        "unit": "Force (N)",
+        "range": "-3.0 to 3.0"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DQN requires discrete action spaces, but InvertedPendulum uses continuous control"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "PPO handles continuous control tasks effectively, good for learning smooth balancing"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "A2C works with continuous actions but less stable than PPO for balancing tasks"
+    },
+    "SAC": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "SAC excels at continuous control with sample efficiency"
+    },
+    "TD3": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "TD3 provides stable continuous control learning"
+    },
+    "DDPG": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "DDPG works but TD3 is generally more stable"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/mujoco/inverted_pendulum/",
+    "entryPoint": "gymnasium.envs.mujoco.inverted_pendulum_v5:InvertedPendulumEnv",
+    "sha256": "a78ce1013890fcbd6cdfd9ac249738bf003ccde2a4a66633e3fddaee99551f2a",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  }
+}

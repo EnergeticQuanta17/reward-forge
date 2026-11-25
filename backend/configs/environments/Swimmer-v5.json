@@ -1,0 +1,175 @@
+{
+  "id": "Swimmer-v5",
+  "name": "Swimmer",
+  "category": "mujoco",
+  "description": "A 3-link swimming robot with the goal of swimming forward in a 2D fluid environment.",
+  "difficulty": "Medium",
+  "tags": [
+    "a2c",
+    "ddpg",
+    "dqn",
+    "mujoco",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": 360.0,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      8
+    ],
+    "dtype": "float64",
+    "low": [
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf"
+    ],
+    "high": [
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf"
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "angle of the front tip",
+        "description": "angle of the front tip",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 1,
+        "name": "angle of the first rotor",
+        "description": "angle of the first rotor",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 2,
+        "name": "angle of the second rotor",
+        "description": "angle of the second rotor",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 3,
+        "name": "velocity of the tip along the x-axis",
+        "description": "velocity of the tip along the x-axis",
+        "unit": "velocity (m/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 4,
+        "name": "velocity of the tip along the y-axis",
+        "description": "velocity of the tip along the y-axis",
+        "unit": "velocity (m/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 5,
+        "name": "angular velocity of front tip",
+        "description": "angular velocity of front tip",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 6,
+        "name": "angular velocity of first rotor",
+        "description": "angular velocity of first rotor",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 7,
+        "name": "angular velocity of second rotor",
+        "description": "angular velocity of second rotor",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      2
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0
+    ],
+    "actions": [
+      {
+        "index": 0,
+        "name": "Torque applied on the first rotor",
+        "description": "Torque applied on the first rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 1,
+        "name": "Torque applied on the second rotor",
+        "description": "Torque applied on the second rotor",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DQN requires discrete action spaces, but Swimmer requires continuous control for swimming"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "PPO handles continuous locomotion tasks effectively"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "A2C works but may be less efficient for swimming tasks"
+    },
+    "SAC": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "SAC excels at continuous control with fluid dynamics"
+    },
+    "TD3": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "TD3 provides stable learning for swimming tasks"
+    },
+    "DDPG": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "DDPG works but TD3 and SAC generally provide better performance"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/mujoco/swimmer/",
+    "entryPoint": "gymnasium.envs.mujoco.swimmer_v5:SwimmerEnv",
+    "sha256": "150db34346718cff1a09991e24c60998e7ccd11a5d8e4936edf841e4f3c6857e",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  }
+}

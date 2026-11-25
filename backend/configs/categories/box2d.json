@@ -1,0 +1,5 @@
+{
+  "id": "box2d",
+  "name": "Box2D Physics",
+  "description": "2D physics-based environments"
+}

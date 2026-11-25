@@ -1,0 +1,458 @@
+{
+  "CartPole-v1": {
+    "contract": {
+      "interpretation": "Offline fixture contract: keep the pole balanced near the track center (no model call).",
+      "fitness": {
+        "description": "Steps survived with the pole upright (offline fixture)",
+        "per_step_expression": "1.0",
+        "aggregate": "sum",
+        "direction": "maximize",
+        "success_threshold": 475.0
+      },
+      "ambiguities": [
+        "Fixture: how close to center counts as centered."
+      ],
+      "candidates": [
+        {
+          "label": "Upright and centered",
+          "strategy": "Reward small pole angle and small cart offset.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "upright",
+              "expression": "1.0 - abs(obs[2]) / 0.21",
+              "weight": 1.0,
+              "intent": "keep the pole vertical"
+            },
+            {
+              "name": "centered",
+              "expression": "-abs(obs[0]) / 2.4",
+              "weight": 0.5,
+              "intent": "stay near the track center"
+            }
+          ]
+        },
+        {
+          "label": "Calm motion",
+          "strategy": "Survival bonus plus a penalty on angular velocity.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "alive",
+              "expression": "1.0",
+              "weight": 1.0,
+              "intent": "survive each step"
+            },
+            {
+              "name": "calm",
+              "expression": "-abs(obs[3])",
+              "weight": 0.2,
+              "intent": "avoid fast pole swings"
+            }
+          ]
+        },
+        {
+          "label": "Survival only",
+          "strategy": "Plain per-step survival reward.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "alive",
+              "expression": "1.0",
+              "weight": 1.0,
+              "intent": "survive each step"
+            }
+          ]
+        }
+      ]
+    },
+    "reflection": {
+      "analysis": "Offline fixture reflection for CartPole-v1 (no model call).",
+      "per_candidate": [
+        {
+          "candidate_id": "cand_0",
+          "verdict": "promising",
+          "reason": "Fixture: highest fitness in the generation."
+        },
+        {
+          "candidate_id": "cand_1",
+          "verdict": "weak",
+          "reason": "Fixture: lower fitness than cand_0."
+        }
+      ],
+      "next_candidates": [
+        {
+          "label": "Upright and centered v2",
+          "strategy": "Refine the leading candidate with a stronger center term.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "upright",
+              "expression": "1.0 - abs(obs[2]) / 0.21",
+              "weight": 1.0,
+              "intent": "keep the pole vertical"
+            },
+            {
+              "name": "centered",
+              "expression": "-abs(obs[0]) / 2.4",
+              "weight": 1.0,
+              "intent": "stay near the track center"
+            }
+          ],
+          "parent_candidate_id": "cand_0"
+        },
+        {
+          "label": "Calm survival",
+          "strategy": "Survival with a velocity penalty.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "alive",
+              "expression": "1.0",
+              "weight": 1.0,
+              "intent": "survive"
+            },
+            {
+              "name": "calm",
+              "expression": "-abs(obs[1])",
+              "weight": 0.1,
+              "intent": "slow cart"
+            }
+          ],
+          "parent_candidate_id": "cand_1"
+        }
+      ]
+    }
+  },
+  "LunarLander-v3": {
+    "contract": {
+      "interpretation": "Offline fixture contract: land softly on the pad (no model call).",
+      "fitness": {
+        "description": "Environment return (offline fixture)",
+        "per_step_expression": "original_reward",
+        "aggregate": "sum",
+        "direction": "maximize",
+        "success_threshold": 200.0
+      },
+      "ambiguities": [],
+      "candidates": [
+        {
+          "label": "Soft landing",
+          "strategy": "Penalize distance to pad, speed and tilt; reward leg contact.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "near_pad",
+              "expression": "-sqrt(obs[0]*obs[0] + obs[1]*obs[1])",
+              "weight": 1.0,
+              "intent": "approach the pad"
+            },
+            {
+              "name": "slow",
+              "expression": "-sqrt(obs[2]*obs[2] + obs[3]*obs[3])",
+              "weight": 1.0,
+              "intent": "descend slowly"
+            },
+            {
+              "name": "level",
+              "expression": "-abs(obs[4])",
+              "weight": 0.5,
+              "intent": "stay level"
+            },
+            {
+              "name": "legs",
+              "expression": "obs[6] + obs[7]",
+              "weight": 0.3,
+              "intent": "touch down on both legs"
+            }
+          ]
+        },
+        {
+          "label": "Env reward plus tilt",
+          "strategy": "Keep the default reward and add a tilt penalty.",
+          "base_reward_mode": "add",
+          "terms": [
+            {
+              "name": "level",
+              "expression": "-abs(obs[4])",
+              "weight": 0.5,
+              "intent": "stay level"
+            }
+          ]
+        },
+        {
+          "label": "Hover low",
+          "strategy": "Reward low altitude and low speed.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "low",
+              "expression": "-abs(obs[1])",
+              "weight": 1.0,
+              "intent": "get low"
+            },
+            {
+              "name": "slow",
+              "expression": "-abs(obs[3])",
+              "weight": 1.0,
+              "intent": "slow descent"
+            }
+          ]
+        }
+      ]
+    },
+    "reflection": {
+      "analysis": "Offline fixture reflection for LunarLander-v3 (no model call).",
+      "per_candidate": [
+        {
+          "candidate_id": "cand_0",
+          "verdict": "promising",
+          "reason": "Fixture: highest fitness in the generation."
+        },
+        {
+          "candidate_id": "cand_1",
+          "verdict": "weak",
+          "reason": "Fixture: lower fitness than cand_0."
+        }
+      ],
+      "next_candidates": [
+        {
+          "label": "Soft landing v2",
+          "strategy": "Stronger leg-contact bonus.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "near_pad",
+              "expression": "-sqrt(obs[0]*obs[0] + obs[1]*obs[1])",
+              "weight": 1.0,
+              "intent": "approach"
+            },
+            {
+              "name": "legs",
+              "expression": "obs[6] + obs[7]",
+              "weight": 1.0,
+              "intent": "touch down"
+            }
+          ],
+          "parent_candidate_id": "cand_0"
+        }
+      ]
+    }
+  },
+  "Hopper-v5": {
+    "contract": {
+      "interpretation": "Offline fixture contract: hop forward while staying upright (no model call).",
+      "fitness": {
+        "description": "Mean forward velocity (offline fixture)",
+        "per_step_expression": "info[\"x_velocity\"]",
+        "aggregate": "mean",
+        "direction": "maximize"
+      },
+      "ambiguities": [],
+      "candidates": [
+        {
+          "label": "Forward hop",
+          "strategy": "Forward velocity with a healthy bonus and control cost.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "forward",
+              "expression": "info[\"x_velocity\"]",
+              "weight": 1.0,
+              "intent": "move forward"
+            },
+            {
+              "name": "healthy",
+              "expression": "1.0",
+              "weight": 1.0,
+              "intent": "stay alive"
+            },
+            {
+              "name": "ctrl",
+              "expression": "-(action[0]*action[0] + action[1]*action[1] + action[2]*action[2])",
+              "weight": 0.001,
+              "intent": "small torques"
+            }
+          ]
+        },
+        {
+          "label": "Upright forward",
+          "strategy": "Forward velocity gated by an upright torso.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "forward",
+              "expression": "info[\"x_velocity\"]",
+              "weight": 1.0,
+              "intent": "move forward"
+            },
+            {
+              "name": "upright",
+              "expression": "-abs(obs[1])",
+              "weight": 0.5,
+              "intent": "keep the torso upright"
+            }
+          ]
+        },
+        {
+          "label": "Tall hopper",
+          "strategy": "Reward torso height above 1.2.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "height",
+              "expression": "obs[0] - 1.2",
+              "weight": 2.0,
+              "intent": "stay tall"
+            },
+            {
+              "name": "healthy",
+              "expression": "1.0",
+              "weight": 1.0,
+              "intent": "stay alive"
+            }
+          ]
+        }
+      ]
+    },
+    "reflection": {
+      "analysis": "Offline fixture reflection for Hopper-v5 (no model call).",
+      "per_candidate": [
+        {
+          "candidate_id": "cand_0",
+          "verdict": "promising",
+          "reason": "Fixture: highest fitness in the generation."
+        },
+        {
+          "candidate_id": "cand_1",
+          "verdict": "weak",
+          "reason": "Fixture: lower fitness than cand_0."
+        }
+      ],
+      "next_candidates": [
+        {
+          "label": "Forward hop v2",
+          "strategy": "Higher forward weight.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "forward",
+              "expression": "info[\"x_velocity\"]",
+              "weight": 2.0,
+              "intent": "move forward"
+            },
+            {
+              "name": "healthy",
+              "expression": "1.0",
+              "weight": 1.0,
+              "intent": "stay alive"
+            }
+          ],
+          "parent_candidate_id": "cand_0"
+        }
+      ]
+    }
+  },
+  "HalfCheetah-v5": {
+    "contract": {
+      "interpretation": "Offline fixture contract: run forward fast without flipping (no model call).",
+      "fitness": {
+        "description": "Mean forward velocity (offline fixture)",
+        "per_step_expression": "info[\"x_velocity\"]",
+        "aggregate": "mean",
+        "direction": "maximize"
+      },
+      "ambiguities": [],
+      "candidates": [
+        {
+          "label": "Run forward",
+          "strategy": "Forward velocity minus a control cost.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "forward",
+              "expression": "info[\"x_velocity\"]",
+              "weight": 1.0,
+              "intent": "run forward"
+            },
+            {
+              "name": "ctrl",
+              "expression": "-(action[0]*action[0] + action[3]*action[3])",
+              "weight": 0.1,
+              "intent": "small torques"
+            }
+          ]
+        },
+        {
+          "label": "Run upright",
+          "strategy": "Forward velocity with a torso pitch penalty.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "forward",
+              "expression": "info[\"x_velocity\"]",
+              "weight": 1.0,
+              "intent": "run forward"
+            },
+            {
+              "name": "level",
+              "expression": "-abs(obs[1])",
+              "weight": 0.5,
+              "intent": "avoid flipping"
+            }
+          ]
+        },
+        {
+          "label": "Env reward",
+          "strategy": "Keep the default reward.",
+          "base_reward_mode": "add",
+          "terms": [
+            {
+              "name": "bonus",
+              "expression": "0.0",
+              "weight": 1.0,
+              "intent": "no extra shaping"
+            }
+          ]
+        }
+      ]
+    },
+    "reflection": {
+      "analysis": "Offline fixture reflection for HalfCheetah-v5 (no model call).",
+      "per_candidate": [
+        {
+          "candidate_id": "cand_0",
+          "verdict": "promising",
+          "reason": "Fixture: highest fitness in the generation."
+        },
+        {
+          "candidate_id": "cand_1",
+          "verdict": "weak",
+          "reason": "Fixture: lower fitness than cand_0."
+        }
+      ],
+      "next_candidates": [
+        {
+          "label": "Run forward v2",
+          "strategy": "Lower control cost.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "forward",
+              "expression": "info[\"x_velocity\"]",
+              "weight": 1.0,
+              "intent": "run forward"
+            },
+            {
+              "name": "ctrl",
+              "expression": "-(action[0]*action[0])",
+              "weight": 0.05,
+              "intent": "small torques"
+            }
+          ],
+          "parent_candidate_id": "cand_0"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "id": "SAC",
+  "name": "SAC",
+  "category": "actor_critic",
+  "description": "Soft Actor-Critic for continuous action spaces",
+  "action_space_type": "continuous",
+  "tags": [
+    "actor_critic",
+    "continuous",
+    "stable-baselines3"
+  ],
+  "hyperparameters": {
+    "learning_rate": {
+      "default": 0.0003,
+      "type": "float",
+      "description": "learning rate"
+    },
+    "buffer_size": {
+      "default": 1000000,
+      "type": "int",
+      "description": "buffer size"
+    },
+    "batch_size": {
+      "default": 256,
+      "type": "int",
+      "description": "batch size"
+    },
+    "tau": {
+      "default": 0.005,
+      "type": "float",
+      "description": "tau"
+    },
+    "gamma": {
+      "default": 0.99,
+      "type": "float",
+      "description": "gamma"
+    },
+    "train_freq": {
+      "default": 1,
+      "type": "int",
+      "description": "train freq"
+    },
+    "gradient_steps": {
+      "default": 1,
+      "type": "int",
+      "description": "gradient steps"
+    },
+    "ent_coef": {
+      "default": "auto",
+      "type": "str",
+      "description": "ent coef"
+    },
+    "target_update_interval": {
+      "default": 1,
+      "type": "int",
+      "description": "target update interval"
+    },
+    "policy": {
+      "default": "MlpPolicy",
+      "type": "str",
+      "description": "policy"
+    }
+  }
+}

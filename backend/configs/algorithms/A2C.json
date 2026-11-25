@@ -1,0 +1,59 @@
+{
+  "id": "A2C",
+  "name": "A2C",
+  "category": "policy_gradient",
+  "description": "Advantage Actor-Critic for both discrete and continuous actions",
+  "action_space_type": "both",
+  "tags": [
+    "policy_gradient",
+    "both",
+    "stable-baselines3"
+  ],
+  "hyperparameters": {
+    "learning_rate": {
+      "default": 0.0007,
+      "type": "float",
+      "description": "learning rate"
+    },
+    "n_steps": {
+      "default": 5,
+      "type": "int",
+      "description": "n steps"
+    },
+    "gamma": {
+      "default": 0.99,
+      "type": "float",
+      "description": "gamma"
+    },
+    "gae_lambda": {
+      "default": 1.0,
+      "type": "float",
+      "description": "gae lambda"
+    },
+    "ent_coef": {
+      "default": 0.01,
+      "type": "float",
+      "description": "ent coef"
+    },
+    "vf_coef": {
+      "default": 0.25,
+      "type": "float",
+      "description": "vf coef"
+    },
+    "max_grad_norm": {
+      "default": 0.5,
+      "type": "float",
+      "description": "max grad norm"
+    },
+    "normalize_advantage": {
+      "default": false,
+      "type": "bool",
+      "description": "normalize advantage"
+    },
+    "policy": {
+      "default": "MlpPolicy",
+      "type": "str",
+      "description": "policy"
+    }
+  }
+}

@@ -1,0 +1,563 @@
+{
+  "id": "Ant-v5",
+  "name": "Ant",
+  "category": "mujoco",
+  "description": "A 3D quadruped robot that must coordinate four legs to move forward efficiently. Advanced continuous control with complex multi-joint dynamics.",
+  "difficulty": "Expert",
+  "tags": [
+    "a2c",
+    "ddpg",
+    "dqn",
+    "mujoco",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": 6000.0,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      105
+    ],
+    "dtype": "float64",
+    "low": [
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf"
+    ],
+    "high": [
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf"
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "z-coordinate of the torso (centre)",
+        "description": "z-coordinate of the torso (centre)",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 1,
+        "name": "w-orientation of the torso (centre)",
+        "description": "w-orientation of the torso (centre) Quaternion component; not an Euler angle.",
+        "unit": "quaternion component (dimensionless)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 2,
+        "name": "x-orientation of the torso (centre)",
+        "description": "x-orientation of the torso (centre) Quaternion component; not an Euler angle.",
+        "unit": "quaternion component (dimensionless)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 3,
+        "name": "y-orientation of the torso (centre)",
+        "description": "y-orientation of the torso (centre) Quaternion component; not an Euler angle.",
+        "unit": "quaternion component (dimensionless)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 4,
+        "name": "z-orientation of the torso (centre)",
+        "description": "z-orientation of the torso (centre) Quaternion component; not an Euler angle.",
+        "unit": "quaternion component (dimensionless)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 5,
+        "name": "angle between torso and first link on front left",
+        "description": "angle between torso and first link on front left",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 6,
+        "name": "angle between the two links on the front left",
+        "description": "angle between the two links on the front left",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 7,
+        "name": "angle between torso and first link on front right",
+        "description": "angle between torso and first link on front right",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 8,
+        "name": "angle between the two links on the front right",
+        "description": "angle between the two links on the front right",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 9,
+        "name": "angle between torso and first link on back left",
+        "description": "angle between torso and first link on back left",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 10,
+        "name": "angle between the two links on the back left",
+        "description": "angle between the two links on the back left",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 11,
+        "name": "angle between torso and first link on back right",
+        "description": "angle between torso and first link on back right",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 12,
+        "name": "angle between the two links on the back right",
+        "description": "angle between the two links on the back right",
+        "unit": "angle (rad)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 13,
+        "name": "x-coordinate velocity of the torso",
+        "description": "x-coordinate velocity of the torso",
+        "unit": "velocity (m/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 14,
+        "name": "y-coordinate velocity of the torso",
+        "description": "y-coordinate velocity of the torso",
+        "unit": "velocity (m/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 15,
+        "name": "z-coordinate velocity of the torso",
+        "description": "z-coordinate velocity of the torso",
+        "unit": "velocity (m/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 16,
+        "name": "x-coordinate angular velocity of the torso",
+        "description": "x-coordinate angular velocity of the torso",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 17,
+        "name": "y-coordinate angular velocity of the torso",
+        "description": "y-coordinate angular velocity of the torso",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 18,
+        "name": "z-coordinate angular velocity of the torso",
+        "description": "z-coordinate angular velocity of the torso",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 19,
+        "name": "angular velocity of angle between torso and front left link",
+        "description": "angular velocity of angle between torso and front left link",
+        "unit": "rad/s",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 20,
+        "name": "angular velocity of the angle between front left links",
+        "description": "angular velocity of the angle between front left links",
+        "unit": "rad/s",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 21,
+        "name": "angular velocity of angle between torso and front right link",
+        "description": "angular velocity of angle between torso and front right link",
+        "unit": "rad/s",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 22,
+        "name": "angular velocity of the angle between front right links",
+        "description": "angular velocity of the angle between front right links",
+        "unit": "rad/s",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 23,
+        "name": "angular velocity of angle between torso and back left link",
+        "description": "angular velocity of angle between torso and back left link",
+        "unit": "rad/s",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 24,
+        "name": "angular velocity of the angle between back left links",
+        "description": "angular velocity of the angle between back left links",
+        "unit": "rad/s",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 25,
+        "name": "angular velocity of angle between torso and back right link",
+        "description": "angular velocity of angle between torso and back right link",
+        "unit": "rad/s",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 26,
+        "name": "angular velocity of the angle between back right links",
+        "description": "angular velocity of the angle between back right links",
+        "unit": "rad/s",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 27,
+        "name": "External contact forces",
+        "description": "13 bodies \u00d7 6 components in body order (world body excluded): force x/y/z, torque x/y/z. See body IDs in the full reference.",
+        "unit": "N / N\u00b7m",
+        "range": "-inf to inf"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      8
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "actions": [
+      {
+        "index": 0,
+        "name": "Torque applied on the rotor between the torso and back right hip",
+        "description": "Torque applied on the rotor between the torso and back right hip",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 1,
+        "name": "Torque applied on the rotor between the back right two links",
+        "description": "Torque applied on the rotor between the back right two links",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 2,
+        "name": "Torque applied on the rotor between the torso and front left hip",
+        "description": "Torque applied on the rotor between the torso and front left hip",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 3,
+        "name": "Torque applied on the rotor between the front left two links",
+        "description": "Torque applied on the rotor between the front left two links",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 4,
+        "name": "Torque applied on the rotor between the torso and front right hip",
+        "description": "Torque applied on the rotor between the torso and front right hip",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 5,
+        "name": "Torque applied on the rotor between the front right two links",
+        "description": "Torque applied on the rotor between the front right two links",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 6,
+        "name": "Torque applied on the rotor between the torso and back left hip",
+        "description": "Torque applied on the rotor between the torso and back left hip",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      },
+      {
+        "index": 7,
+        "name": "Torque applied on the rotor between the back left two links",
+        "description": "Torque applied on the rotor between the back left two links",
+        "unit": "torque (N m)",
+        "range": "-1.0 to 1.0"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DQN requires discrete action spaces, but Ant requires continuous control for precise multi-joint coordination"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "PPO is highly effective for complex continuous control and locomotion tasks with high-dimensional action spaces"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "A2C can work but may be less stable and sample-efficient for such complex continuous control"
+    },
+    "SAC": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "SAC excels at high-dimensional continuous control with excellent sample efficiency and stability"
+    },
+    "TD3": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "TD3 provides stable learning for complex continuous control with reduced overestimation"
+    },
+    "DDPG": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "DDPG works but TD3 and SAC generally provide better stability and performance"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/mujoco/ant/",
+    "entryPoint": "gymnasium.envs.mujoco.ant_v5:AntEnv",
+    "sha256": "df1d38643b3b7702d8497726cc0cea98e5bc2ebf5f47235f136839ff3f6f7fa0",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  }
+}

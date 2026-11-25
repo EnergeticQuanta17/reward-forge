@@ -1,0 +1,175 @@
+{
+  "id": "InvertedDoublePendulum-v5",
+  "name": "Inverted Double Pendulum",
+  "category": "mujoco",
+  "description": "A more challenging 2-pole variation of CartPole with continuous control. Balance two connected poles on a cart.",
+  "difficulty": "Medium",
+  "tags": [
+    "a2c",
+    "ddpg",
+    "dqn",
+    "mujoco",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": 9100.0,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      9
+    ],
+    "dtype": "float64",
+    "low": [
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf",
+      "-inf"
+    ],
+    "high": [
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf",
+      "inf"
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "position of the cart along the linear surface",
+        "description": "position of the cart along the linear surface",
+        "unit": "position (m)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 1,
+        "name": "sine of the angle between the cart and the first pole",
+        "description": "sine of the angle between the cart and the first pole",
+        "unit": "unitless",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 2,
+        "name": "sine of the angle between the two poles",
+        "description": "sine of the angle between the two poles",
+        "unit": "unitless",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 3,
+        "name": "cosine of the angle between the cart and the first pole",
+        "description": "cosine of the angle between the cart and the first pole",
+        "unit": "unitless",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 4,
+        "name": "cosine of the angle between the two poles",
+        "description": "cosine of the angle between the two poles",
+        "unit": "unitless",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 5,
+        "name": "velocity of the cart",
+        "description": "velocity of the cart",
+        "unit": "velocity (m/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 6,
+        "name": "angular velocity of the angle between the cart and the first pole",
+        "description": "angular velocity of the angle between the cart and the first pole",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 7,
+        "name": "angular velocity of the angle between the two poles",
+        "description": "angular velocity of the angle between the two poles",
+        "unit": "angular velocity (rad/s)",
+        "range": "-inf to inf"
+      },
+      {
+        "index": 8,
+        "name": "constraint force - x",
+        "description": "constraint force - x",
+        "unit": "Force (N)",
+        "range": "-inf to inf"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      1
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0
+    ],
+    "high": [
+      1.0
+    ],
+    "actions": [
+      {
+        "index": 0,
+        "name": "Force applied on the cart",
+        "description": "Force applied on the cart",
+        "unit": "Force (N)",
+        "range": "-1.0 to 1.0"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DQN requires discrete action spaces, but InvertedDoublePendulum uses continuous control"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "PPO handles complex continuous control effectively for coupled pendulum systems"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "A2C works but may struggle with coupled dynamics"
+    },
+    "SAC": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "SAC excels at continuous control with challenging dynamics"
+    },
+    "TD3": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "TD3 provides stable learning for complex balancing tasks"
+    },
+    "DDPG": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "DDPG works but TD3 is generally more stable"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/mujoco/inverted_double_pendulum/",
+    "entryPoint": "gymnasium.envs.mujoco.inverted_double_pendulum_v5:InvertedDoublePendulumEnv",
+    "sha256": "023220b85b4343699a87c5c83bbb53ab8ab5f24fa782997f08cf2fbb59a66e60",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  }
+}

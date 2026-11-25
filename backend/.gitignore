@@ -105,3 +105,8 @@ metrics/**/*
 *.csv
 *.yaml
 *.yml
+# Offline FakeProvider fixtures are source, not run output
+!forge/fixtures/
+!forge/fixtures/*.json
+!configs/
+!configs/**/*.json

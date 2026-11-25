@@ -1,0 +1,106 @@
+{
+  "id": "MountainCar-v0",
+  "name": "Mountain Car",
+  "category": "classic_control",
+  "description": "Drive an underpowered car up a steep mountain using momentum.",
+  "difficulty": "Medium",
+  "tags": [
+    "a2c",
+    "classic_control",
+    "ddpg",
+    "dqn",
+    "ppo",
+    "sac",
+    "td3"
+  ],
+  "max_episode_steps": 200,
+  "reward_threshold": -110.0,
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      2
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.2000000476837158,
+      -0.07000000029802322
+    ],
+    "high": [
+      0.6000000238418579,
+      0.07000000029802322
+    ],
+    "observations": [
+      {
+        "index": 0,
+        "name": "position of the car along the x-axis",
+        "description": "position of the car along the x-axis",
+        "unit": "position units",
+        "range": "-1.2000000476837158 to 0.6000000238418579"
+      },
+      {
+        "index": 1,
+        "name": "velocity of the car",
+        "description": "velocity of the car",
+        "unit": "position units/step",
+        "range": "-0.07000000029802322 to 0.07000000029802322"
+      }
+    ]
+  },
+  "action_space": {
+    "type": "Discrete",
+    "shape": [],
+    "n": 3,
+    "dtype": "int64",
+    "start": 0,
+    "actions": [
+      {
+        "index": 0,
+        "name": "Action choice",
+        "description": "One action ID, not one variable per choice. 0: Accelerate left; 1: No acceleration; 2: Accelerate right",
+        "unit": "action ID",
+        "range": "0 to 2"
+      }
+    ]
+  },
+  "compatible_algorithms": {
+    "DQN": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "DQN works well for discrete sparse reward environments"
+    },
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "PPO handles sparse rewards effectively"
+    },
+    "A2C": {
+      "compatible": true,
+      "recommended": false,
+      "reason": "A2C may struggle with sparse rewards but still compatible"
+    },
+    "SAC": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "SAC is designed for continuous action spaces only"
+    },
+    "TD3": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "TD3 is designed for continuous action spaces only"
+    },
+    "DDPG": {
+      "compatible": false,
+      "recommended": false,
+      "reason": "DDPG is designed for continuous action spaces only"
+    }
+  },
+  "source": {
+    "package": "gymnasium",
+    "version": "1.2.0",
+    "url": "https://gymnasium.farama.org/environments/classic_control/mountain_car/",
+    "entryPoint": "gymnasium.envs.classic_control.mountain_car:MountainCarEnv",
+    "sha256": "f97a9b162f329b6c8a1234b25d3df620fd45186fa333b7a789c1568265866309",
+    "checked": "2026-10-02",
+    "status": "default reset verified"
+  }
+}

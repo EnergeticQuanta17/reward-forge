@@ -152,6 +152,28 @@ def test_repair_retry_then_success_and_give_up():
         srv.stop()
 
 
+def test_truncated_thinking_falls_back_to_grammar_without_parsing_partial_json():
+    # Seen on the workstation: thinking ran into max_tokens, and the cut-off answer contained only a
+    # balanced inner object ("fitness"), which used to be parsed and fail validation.
+    partial = '<think>long plan</think>{"analysis": "x", "next_candidates": [{"label": "A", "terms": [{"name": "up"'
+    srv = FakeOpenAIServer(responses=[(partial, "length"), json.dumps(REFLECTION)]).start()
+    try:
+        prof = _external(srv.base_url)
+        prov = LocalOpenAIProvider(judge=prof, designer=prof, manager=LocalModelManager())
+        draft, usage = prov.structured(system="sys", messages=[{"role": "user", "content": "reflect"}],
+                                       schema=ReflectionDraft)
+        assert draft.next_candidates[0].label == "Upright" and len(srv.requests) == 2
+        retry = srv.requests[1]
+        assert retry["chat_template_kwargs"] == {"enable_thinking": False}
+        assert retry["response_format"]["json_schema"]["name"] == "ReflectionDraft"
+        assert [m["role"] for m in retry["messages"]] == ["system", "user"]   # truncated text not replayed
+        assert prov.calls[-1] == {"profile": prof.id, "schema": "ReflectionDraft", "thinking": False,
+                                  "grammar": True, "attempts": 2}
+        assert usage.total_tokens == 36
+    finally:
+        srv.stop()
+
+
 def test_get_llm_provider_local(monkeypatch):
     from forge.llm import get_llm_provider
     prov = get_llm_provider("local")

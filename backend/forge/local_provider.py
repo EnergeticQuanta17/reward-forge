@@ -146,12 +146,24 @@ class LocalOpenAIProvider:
         usage = Usage(cost_usd=0.0)
         last_err = ""
         attempts = 1 + max(0, int(MAX_REPAIR_ROUNDS))
+        base_convo = convo
         for attempt in range(attempts):
             body = self._body(prof, convo, schema.__name__, json_schema, thinking, use_grammar, max_tokens)
-            text, u = self._post(base_url, body)
+            text, u, finish = self._post(base_url, body)
             usage.prompt_tokens += u.get("prompt_tokens", 0) or 0
             usage.completion_tokens += u.get("completion_tokens", 0) or 0
             usage.total_tokens = usage.prompt_tokens + usage.completion_tokens
+            if finish == "length":
+                # Output cut off at max_tokens (usually a runaway thinking block). Parsing a truncated
+                # answer can pick up an inner object (e.g. just "fitness"), so never parse it. Retry the
+                # original request with thinking off and the JSON-schema grammar, which always fits.
+                last_err = (f"output truncated at max_tokens={max_tokens} "
+                            f"(thinking={'on' if thinking else 'off'})")
+                logger.warning("Local model %s: %s for %s (attempt %d/%d); retrying with thinking off "
+                               "and grammar", prof.id, last_err, schema.__name__, attempt + 1, attempts)
+                thinking, use_grammar = False, True
+                convo = [{"role": "system", "content": system}] + [dict(m) for m in base_convo[1:]]
+                continue
             try:
                 parsed = schema.model_validate(extract_json(text))
                 self.calls.append({"profile": prof.id, "schema": schema.__name__, "thinking": thinking,
@@ -192,7 +204,7 @@ class LocalOpenAIProvider:
                     {**last, "content": list(last["content"]) + [{"type": "text", "text": tag}]}]
         return body
 
-    def _post(self, base_url: str, body: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
+    def _post(self, base_url: str, body: Dict[str, Any]) -> Tuple[str, Dict[str, Any], str]:
         try:
             r = requests.post(f"{base_url}/chat/completions", json=body, timeout=request_timeout_s())
         except requests.RequestException as e:
@@ -202,4 +214,4 @@ class LocalOpenAIProvider:
         data = r.json()
         choice = (data.get("choices") or [{}])[0]
         msg = choice.get("message") or {}
-        return msg.get("content") or "", data.get("usage") or {}
+        return msg.get("content") or "", data.get("usage") or {}, choice.get("finish_reason") or "stop"
