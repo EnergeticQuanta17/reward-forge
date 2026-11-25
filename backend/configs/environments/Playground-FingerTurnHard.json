@@ -66,7 +66,76 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "joint_pos",
+        "shape": [
+          2
+        ],
+        "units": "rad",
+        "description": "Finger joint angles [proximal, distal]."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          2
+        ],
+        "units": "rad/s",
+        "description": "Finger joint angular velocities [proximal, distal]."
+      },
+      {
+        "name": "hinge_angle",
+        "shape": [],
+        "units": "rad",
+        "description": "Angle of the free spinner hinge (unwrapped)."
+      },
+      {
+        "name": "hinge_vel",
+        "shape": [],
+        "units": "rad/s",
+        "description": "Angular velocity of the spinner."
+      },
+      {
+        "name": "tip_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Fingertip position [x, z] relative to the spinner hinge."
+      },
+      {
+        "name": "touch",
+        "shape": [
+          2
+        ],
+        "units": "N",
+        "description": "Touch sensor readings [top pad, bottom pad] on the fingertip (0 = no contact)."
+      },
+      {
+        "name": "target_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Target position [x, z] on the spinner relative to the spinner hinge."
+      },
+      {
+        "name": "tip_to_target",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Vector [dx, dz] from the fingertip to the target."
+      },
+      {
+        "name": "target_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Signed distance from the fingertip to the target surface: negative = tip inside the target (the default reward is 1 when target_dist <= 0)."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

@@ -66,7 +66,64 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "cup_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Cup position [x, z] in the world plane (z up)."
+      },
+      {
+        "name": "cup_vel",
+        "shape": [
+          2
+        ],
+        "units": "m/s",
+        "description": "Cup velocity [x, z]."
+      },
+      {
+        "name": "ball_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Ball position [x, z] in the world plane (z up)."
+      },
+      {
+        "name": "ball_vel",
+        "shape": [
+          2
+        ],
+        "units": "m/s",
+        "description": "Ball velocity [x, z]."
+      },
+      {
+        "name": "target_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Target position [x, z] inside the cup (the bottom of the cup)."
+      },
+      {
+        "name": "ball_to_target",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Ball position minus target position [dx, dz]; the default reward is 1 only while both |dx| and |dz| are below (target size - ball size)."
+      },
+      {
+        "name": "ball_to_target_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Euclidean distance between the ball and the target."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

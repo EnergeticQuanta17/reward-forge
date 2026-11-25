@@ -176,6 +176,14 @@
         ],
         "units": "rad/s",
         "description": "Joint angular velocities, same order as joint_pos."
+      },
+      {
+        "name": "com_vel",
+        "shape": [
+          3
+        ],
+        "units": "m/s",
+        "description": "Velocity [x, y, z] of the whole-body center of mass in the world frame (the move/stand reward uses its horizontal part)."
       }
     ],
     "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"

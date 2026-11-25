@@ -76,7 +76,118 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "joint_pos",
+        "shape": [
+          7
+        ],
+        "units": "rad",
+        "description": "Arm joint angles [joint1..joint7], base to flange."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          7
+        ],
+        "units": "rad/s",
+        "description": "Arm joint angular velocities."
+      },
+      {
+        "name": "gripper_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position [x, y, z] of the Robotiq gripper site."
+      },
+      {
+        "name": "gripper_down",
+        "shape": [],
+        "units": "",
+        "description": "World-z component of the gripper approach axis: -1 when pointing straight down."
+      },
+      {
+        "name": "box_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position [x, y, z] of the cube."
+      },
+      {
+        "name": "box_quat",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "Cube orientation quaternion [w, x, y, z]."
+      },
+      {
+        "name": "target_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position the cube must be pushed to (randomized on the table, a curriculum widens it)."
+      },
+      {
+        "name": "target_quat",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "Goal orientation quaternion [w, x, y, z] (yaw about the vertical axis)."
+      },
+      {
+        "name": "gripper_to_box",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "Vector from the gripper to the cube."
+      },
+      {
+        "name": "gripper_to_box_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the gripper to the cube."
+      },
+      {
+        "name": "box_to_target",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "Vector from the cube to the goal position."
+      },
+      {
+        "name": "box_to_target_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the cube to the goal position (decreases as the cube is pushed toward it)."
+      },
+      {
+        "name": "box_target_angle",
+        "shape": [],
+        "units": "rad",
+        "description": "Smallest rotation angle (0..pi) between the cube and the goal orientation."
+      },
+      {
+        "name": "hand_wall_contact",
+        "shape": [],
+        "units": "",
+        "description": "1.0 if a finger pad or the hand touches the wall (episode terminates)."
+      },
+      {
+        "name": "hand_floor_contact",
+        "shape": [],
+        "units": "",
+        "description": "1.0 if a finger pad or the hand touches the floor (episode terminates)."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

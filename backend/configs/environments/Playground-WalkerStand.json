@@ -74,7 +74,62 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "torso_x",
+        "shape": [],
+        "units": "m",
+        "description": "Torso x position."
+      },
+      {
+        "name": "torso_z",
+        "shape": [],
+        "units": "m",
+        "description": "Torso height above the ground."
+      },
+      {
+        "name": "torso_pitch",
+        "shape": [],
+        "units": "rad",
+        "description": "Torso pitch angle."
+      },
+      {
+        "name": "joint_pos",
+        "shape": [
+          6
+        ],
+        "units": "rad",
+        "description": "Joint angles [right hip, right knee, right ankle, left hip, left knee, left ankle]."
+      },
+      {
+        "name": "forward_vel",
+        "shape": [],
+        "units": "m/s",
+        "description": "x velocity of the torso."
+      },
+      {
+        "name": "vertical_vel",
+        "shape": [],
+        "units": "m/s",
+        "description": "z velocity of the torso."
+      },
+      {
+        "name": "pitch_rate",
+        "shape": [],
+        "units": "rad/s",
+        "description": "Torso pitch angular velocity."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          6
+        ],
+        "units": "rad/s",
+        "description": "Joint angular velocities, same order as joint_pos."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

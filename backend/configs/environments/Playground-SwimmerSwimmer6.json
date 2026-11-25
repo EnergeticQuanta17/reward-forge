@@ -72,7 +72,68 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "head_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Head position [x, y] in the world (planar swimmer in a viscous fluid)."
+      },
+      {
+        "name": "head_heading",
+        "shape": [],
+        "units": "rad",
+        "description": "Head heading angle about the vertical axis (counter-clockwise from above)."
+      },
+      {
+        "name": "head_vel",
+        "shape": [
+          2
+        ],
+        "units": "m/s",
+        "description": "Head velocity [x, y] in the world frame."
+      },
+      {
+        "name": "head_yaw_rate",
+        "shape": [],
+        "units": "rad/s",
+        "description": "Head angular velocity about the vertical axis."
+      },
+      {
+        "name": "joint_pos",
+        "shape": [
+          5
+        ],
+        "units": "rad",
+        "description": "The 5 body joint angles, head to tail."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          5
+        ],
+        "units": "rad/s",
+        "description": "Body joint angular velocities, same order as joint_pos."
+      },
+      {
+        "name": "nose_to_target",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Vector from the nose to the target expressed in the head frame [forward, left]."
+      },
+      {
+        "name": "nose_to_target_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the nose to the target (reward 1 inside the target radius, long-tail falloff)."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

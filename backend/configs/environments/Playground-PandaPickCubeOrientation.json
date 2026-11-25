@@ -78,7 +78,138 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "joint_pos",
+        "shape": [
+          7
+        ],
+        "units": "rad",
+        "description": "Arm joint angles [joint1..joint7], base to flange."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          7
+        ],
+        "units": "rad/s",
+        "description": "Arm joint angular velocities, same order as joint_pos."
+      },
+      {
+        "name": "finger_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Finger slide positions [left, right]; each 0 = closed, ~0.04 = fully open."
+      },
+      {
+        "name": "gripper_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position [x, y, z] of the gripper site between the finger tips."
+      },
+      {
+        "name": "gripper_down",
+        "shape": [],
+        "units": "",
+        "description": "World-z component of the gripper approach axis: -1 when the fingers point straight down."
+      },
+      {
+        "name": "box_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position [x, y, z] of the cube center (cube starts on the table at z ~0.03)."
+      },
+      {
+        "name": "box_quat",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "Cube orientation quaternion [w, x, y, z]."
+      },
+      {
+        "name": "box_height",
+        "shape": [],
+        "units": "m",
+        "description": "Cube center height above the floor (table top ~0.03)."
+      },
+      {
+        "name": "target_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the goal the cube must reach (randomized in the air above the table)."
+      },
+      {
+        "name": "target_quat",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "Goal orientation quaternion [w, x, y, z] (randomized: the cube must also be rotated to it)."
+      },
+      {
+        "name": "gripper_to_box",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "Vector from the gripper to the cube [dx, dy, dz]."
+      },
+      {
+        "name": "gripper_to_box_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the gripper to the cube (the env counts it as reached below 0.012 m)."
+      },
+      {
+        "name": "box_to_target",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "Vector from the cube to the goal [dx, dy, dz]."
+      },
+      {
+        "name": "box_to_target_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the cube to the goal position (decreases as the cube is carried toward it)."
+      },
+      {
+        "name": "box_target_angle",
+        "shape": [],
+        "units": "rad",
+        "description": "Smallest rotation angle (0..pi) between the cube and the goal orientation."
+      },
+      {
+        "name": "reached_box",
+        "shape": [],
+        "units": "",
+        "description": "1.0 once the gripper has been within 0.012 m of the cube during this episode (latched), else 0.0; the default reward only pays for moving the cube to the goal after this is 1."
+      },
+      {
+        "name": "hand_floor_contact",
+        "shape": [],
+        "units": "",
+        "description": "1.0 if a finger pad or the hand touches the floor / table (penalized by the default reward)."
+      },
+      {
+        "name": "hand_box_contact",
+        "shape": [],
+        "units": "",
+        "description": "1.0 if the cube touches the hand body."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

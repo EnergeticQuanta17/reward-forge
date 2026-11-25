@@ -66,7 +66,54 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "joint_pos",
+        "shape": [
+          2
+        ],
+        "units": "rad",
+        "description": "Finger joint angles [proximal, distal]."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          2
+        ],
+        "units": "rad/s",
+        "description": "Finger joint angular velocities [proximal, distal]."
+      },
+      {
+        "name": "hinge_angle",
+        "shape": [],
+        "units": "rad",
+        "description": "Angle of the free spinner hinge (unwrapped)."
+      },
+      {
+        "name": "hinge_vel",
+        "shape": [],
+        "units": "rad/s",
+        "description": "Angular velocity of the spinner. NOTE the default reward is 1 when hinge_vel <= -15 (spinning in the NEGATIVE direction), 0 otherwise."
+      },
+      {
+        "name": "tip_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Fingertip position [x, z] relative to the spinner hinge."
+      },
+      {
+        "name": "touch",
+        "shape": [
+          2
+        ],
+        "units": "N",
+        "description": "Touch sensor readings [top pad, bottom pad] on the fingertip (0 = no contact)."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

@@ -94,7 +94,134 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "torso_x",
+        "shape": [],
+        "units": "m",
+        "description": "Trunk x position in the world."
+      },
+      {
+        "name": "torso_y",
+        "shape": [],
+        "units": "m",
+        "description": "Trunk y position in the world."
+      },
+      {
+        "name": "torso_z",
+        "shape": [],
+        "units": "m",
+        "description": "Trunk origin height above the world z = 0 plane (the floor on flat terrain)."
+      },
+      {
+        "name": "base_quat",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "Trunk orientation quaternion [w, x, y, z]."
+      },
+      {
+        "name": "up_z",
+        "shape": [],
+        "units": "",
+        "description": "World-up component of the trunk z axis (1 = upright, 0 = on its side, <0 = upside down)."
+      },
+      {
+        "name": "gravity_body",
+        "shape": [
+          3
+        ],
+        "units": "",
+        "description": "Unit gravity direction expressed in the trunk frame; [0, 0, -1] when upright. gravity_body[0:2] is the tilt (0 when level)."
+      },
+      {
+        "name": "forward_vec",
+        "shape": [
+          3
+        ],
+        "units": "",
+        "description": "World-frame unit vector of the trunk forward (x) axis; forward_vec[2] > 0 means the nose points upward."
+      },
+      {
+        "name": "yaw",
+        "shape": [],
+        "units": "rad",
+        "description": "Heading: rotation of the forward axis about world z (counter-clockwise from above)."
+      },
+      {
+        "name": "world_lin_vel",
+        "shape": [
+          3
+        ],
+        "units": "m/s",
+        "description": "Trunk linear velocity [x, y, z] in the WORLD frame."
+      },
+      {
+        "name": "base_lin_vel",
+        "shape": [
+          3
+        ],
+        "units": "m/s",
+        "description": "Trunk linear velocity [forward, left, up] in the trunk frame (forward-positive when moving along the direction it faces)."
+      },
+      {
+        "name": "base_ang_vel",
+        "shape": [
+          3
+        ],
+        "units": "rad/s",
+        "description": "Trunk angular velocity [roll, pitch, yaw rate] in the trunk frame (yaw rate positive = turning left / counter-clockwise from above)."
+      },
+      {
+        "name": "joint_pos",
+        "shape": [
+          12
+        ],
+        "units": "rad",
+        "description": "Joint angles of the 12 actuated joints, model order: [FR_hip_joint, FR_thigh_joint, FR_calf_joint, FL_hip_joint, FL_thigh_joint, FL_calf_joint, RR_hip_joint, RR_thigh_joint, RR_calf_joint, RL_hip_joint, RL_thigh_joint, RL_calf_joint]. 0 is the model's zero pose."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          12
+        ],
+        "units": "rad/s",
+        "description": "Joint angular velocities, same order as joint_pos."
+      },
+      {
+        "name": "feet_pos",
+        "shape": [
+          12
+        ],
+        "units": "m",
+        "description": "World position of each foot as [x0, y0, z0, x1, y1, z1, ...] in the order [FR, FL, RR, RL]."
+      },
+      {
+        "name": "feet_height",
+        "shape": [
+          4
+        ],
+        "units": "m",
+        "description": "World z of each foot site in the order [FR, FL, RR, RL] (0 on a flat floor when the foot is on it)."
+      },
+      {
+        "name": "feet_contact",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "1.0 if the foot touches the floor else 0.0, order [FR, FL, RR, RL]."
+      },
+      {
+        "name": "head_z",
+        "shape": [],
+        "units": "m",
+        "description": "Height of the head site above the ground."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

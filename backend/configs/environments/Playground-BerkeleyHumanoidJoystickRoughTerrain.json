@@ -94,7 +94,160 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "torso_x",
+        "shape": [],
+        "units": "m",
+        "description": "Torso x position in the world."
+      },
+      {
+        "name": "torso_y",
+        "shape": [],
+        "units": "m",
+        "description": "Torso y position in the world."
+      },
+      {
+        "name": "torso_z",
+        "shape": [],
+        "units": "m",
+        "description": "Torso origin height above the world z = 0 plane (the floor on flat terrain)."
+      },
+      {
+        "name": "base_quat",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "Torso orientation quaternion [w, x, y, z]."
+      },
+      {
+        "name": "up_z",
+        "shape": [],
+        "units": "",
+        "description": "World-up component of the torso z axis (1 = upright, 0 = on its side, <0 = upside down)."
+      },
+      {
+        "name": "gravity_body",
+        "shape": [
+          3
+        ],
+        "units": "",
+        "description": "Unit gravity direction expressed in the torso frame; [0, 0, -1] when upright. gravity_body[0:2] is the tilt (0 when level)."
+      },
+      {
+        "name": "forward_vec",
+        "shape": [
+          3
+        ],
+        "units": "",
+        "description": "World-frame unit vector of the torso forward (x) axis; forward_vec[2] > 0 means the nose points upward."
+      },
+      {
+        "name": "yaw",
+        "shape": [],
+        "units": "rad",
+        "description": "Heading: rotation of the forward axis about world z (counter-clockwise from above)."
+      },
+      {
+        "name": "world_lin_vel",
+        "shape": [
+          3
+        ],
+        "units": "m/s",
+        "description": "Torso linear velocity [x, y, z] in the WORLD frame."
+      },
+      {
+        "name": "base_lin_vel",
+        "shape": [
+          3
+        ],
+        "units": "m/s",
+        "description": "Torso linear velocity [forward, left, up] in the torso frame (forward-positive when moving along the direction it faces)."
+      },
+      {
+        "name": "base_ang_vel",
+        "shape": [
+          3
+        ],
+        "units": "rad/s",
+        "description": "Torso angular velocity [roll, pitch, yaw rate] in the torso frame (yaw rate positive = turning left / counter-clockwise from above)."
+      },
+      {
+        "name": "joint_pos",
+        "shape": [
+          12
+        ],
+        "units": "rad",
+        "description": "Joint angles of the 12 actuated joints, model order: [LL_HR, LL_HAA, LL_HFE, LL_KFE, LL_FFE, LL_FAA, LR_HR, LR_HAA, LR_HFE, LR_KFE, LR_FFE, LR_FAA]. 0 is the model's zero pose."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          12
+        ],
+        "units": "rad/s",
+        "description": "Joint angular velocities, same order as joint_pos."
+      },
+      {
+        "name": "feet_pos",
+        "shape": [
+          6
+        ],
+        "units": "m",
+        "description": "World position of each foot as [x0, y0, z0, x1, y1, z1, ...] in the order [left, right]."
+      },
+      {
+        "name": "feet_height",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "World z of each foot site in the order [left, right] (0 on a flat floor when the foot is on it)."
+      },
+      {
+        "name": "feet_contact",
+        "shape": [
+          2
+        ],
+        "units": "",
+        "description": "1.0 if the foot touches the floor else 0.0, order [left, right]."
+      },
+      {
+        "name": "command",
+        "shape": [
+          3
+        ],
+        "units": "",
+        "description": "Joystick command [forward vel m/s, lateral vel m/s, yaw rate rad/s] in the base frame; the env's default reward tracks it with base_lin_vel[0:2] and base_ang_vel[2]."
+      },
+      {
+        "name": "feet_air_time",
+        "shape": [
+          2
+        ],
+        "units": "s",
+        "description": "Time each foot has been in the air since its last touchdown (0 while it is on the floor), order [left, right]."
+      },
+      {
+        "name": "prev_action",
+        "shape": [
+          12
+        ],
+        "units": "",
+        "description": "Action of the previous control step (the current action is the `action` variable of the expression context); use for action-rate penalties."
+      },
+      {
+        "name": "gait_phase",
+        "shape": [
+          2
+        ],
+        "units": "rad",
+        "description": "Per-foot gait clock phase wrapped to [-pi, pi), order [left, right]; it advances every step. The env's feet-phase reward asks each foot to follow a height bump that rises from phase -pi to a peak at 0 and falls back to 0 at +pi."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

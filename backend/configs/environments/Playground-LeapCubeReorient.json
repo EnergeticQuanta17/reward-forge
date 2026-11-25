@@ -102,7 +102,134 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "joint_pos",
+        "shape": [
+          16
+        ],
+        "units": "rad",
+        "description": "Joint angles of the Leap hand in model order: index [mcp, rot, pip, dip], middle [mcp, rot, pip, dip], ring [mcp, rot, pip, dip], thumb [cmc, axl, mcp, ipl]."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          16
+        ],
+        "units": "rad/s",
+        "description": "Hand joint angular velocities, same order as joint_pos."
+      },
+      {
+        "name": "palm_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the palm."
+      },
+      {
+        "name": "fingertip_pos",
+        "shape": [
+          12
+        ],
+        "units": "m",
+        "description": "World position of each fingertip as [x0, y0, z0, x1, y1, z1, ...], order [th, if, mf, rf]."
+      },
+      {
+        "name": "fingertip_to_cube_dist",
+        "shape": [
+          4
+        ],
+        "units": "m",
+        "description": "Distance from each fingertip to the cube center, order [th, if, mf, rf]."
+      },
+      {
+        "name": "cube_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position [x, y, z] of the cube center (the cube rests on the palm; it has fallen if z drops far below the palm)."
+      },
+      {
+        "name": "cube_quat",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "Cube orientation quaternion [w, x, y, z]."
+      },
+      {
+        "name": "cube_lin_vel",
+        "shape": [
+          3
+        ],
+        "units": "m/s",
+        "description": "Cube linear velocity in the world frame."
+      },
+      {
+        "name": "cube_ang_vel",
+        "shape": [
+          3
+        ],
+        "units": "rad/s",
+        "description": "Cube angular velocity in the world frame; z > 0 is counter-clockwise seen from above."
+      },
+      {
+        "name": "cube_up",
+        "shape": [
+          3
+        ],
+        "units": "",
+        "description": "World-frame direction of the cube's z axis."
+      },
+      {
+        "name": "cube_to_palm",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "Cube position minus palm position."
+      },
+      {
+        "name": "cube_to_palm_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance between the cube and the palm (the env keeps the cube within ~2 cm of its start offset)."
+      },
+      {
+        "name": "prev_action",
+        "shape": [
+          16
+        ],
+        "units": "",
+        "description": "Action of the previous control step (the current action is the `action` variable); use for action-rate penalties."
+      },
+      {
+        "name": "goal_quat",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "Goal orientation quaternion [w, x, y, z] of the cube (changes after each success)."
+      },
+      {
+        "name": "goal_up",
+        "shape": [
+          3
+        ],
+        "units": "",
+        "description": "World-frame direction of the goal cube z axis."
+      },
+      {
+        "name": "cube_goal_angle",
+        "shape": [],
+        "units": "rad",
+        "description": "Smallest rotation angle (0..pi) between the cube and the goal orientation; 0 = reached (the default reward is 1 below 0.2 rad)."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

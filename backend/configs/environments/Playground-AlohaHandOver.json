@@ -90,7 +90,144 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "left_arm_pos",
+        "shape": [
+          6
+        ],
+        "units": "rad",
+        "description": "Left arm joint angles [waist, shoulder, elbow, forearm_roll, wrist_angle, wrist_rotate]."
+      },
+      {
+        "name": "right_arm_pos",
+        "shape": [
+          6
+        ],
+        "units": "rad",
+        "description": "Right arm joint angles, same order as left_arm_pos."
+      },
+      {
+        "name": "arm_vel",
+        "shape": [
+          12
+        ],
+        "units": "rad/s",
+        "description": "Arm joint angular velocities: left arm 0..5 then right arm 6..11 (same joint order as the _pos variables)."
+      },
+      {
+        "name": "left_finger_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Left gripper finger slide positions [left finger, right finger] (larger = more open)."
+      },
+      {
+        "name": "right_finger_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Right gripper finger slide positions [left finger, right finger] (larger = more open)."
+      },
+      {
+        "name": "left_gripper_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the left gripper site."
+      },
+      {
+        "name": "right_gripper_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the right gripper site."
+      },
+      {
+        "name": "table_contact",
+        "shape": [],
+        "units": "",
+        "description": "1.0 if a gripper finger touches the table (penalized by the default reward)."
+      },
+      {
+        "name": "box_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position [x, y, z] of the box; the left arm picks it at x < -0.1 and hands it over near x = 0."
+      },
+      {
+        "name": "box_quat",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "Box orientation quaternion [w, x, y, z]."
+      },
+      {
+        "name": "box_top_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the box's top grasp site (the left gripper grasps here)."
+      },
+      {
+        "name": "box_bottom_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the box's bottom grasp site (the right gripper grasps here)."
+      },
+      {
+        "name": "target_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position the right arm must carry the box to."
+      },
+      {
+        "name": "box_to_target",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "Vector from the box to the final target position."
+      },
+      {
+        "name": "box_to_target_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the box to the final target position."
+      },
+      {
+        "name": "box_to_handover_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the box to the handover point [0, 0, 0.24] between the arms."
+      },
+      {
+        "name": "left_gripper_to_box_top_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the left gripper to the box top site."
+      },
+      {
+        "name": "right_gripper_to_box_bottom_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the right gripper to the box bottom site."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

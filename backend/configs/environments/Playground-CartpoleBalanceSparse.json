@@ -64,7 +64,46 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "cart_pos",
+        "shape": [],
+        "units": "m",
+        "description": "Cart position along the rail (0 = center, positive = +x)."
+      },
+      {
+        "name": "cart_vel",
+        "shape": [],
+        "units": "m/s",
+        "description": "Cart velocity."
+      },
+      {
+        "name": "pole_angle",
+        "shape": [],
+        "units": "rad",
+        "description": "Pole hinge angle: 0 = pole straight up, positive = tilted toward +x, +-pi = hanging down (unwrapped: the swing-up task can wind past +-pi)."
+      },
+      {
+        "name": "pole_vel",
+        "shape": [],
+        "units": "rad/s",
+        "description": "Pole angular velocity."
+      },
+      {
+        "name": "pole_cos",
+        "shape": [],
+        "units": "",
+        "description": "World-up component of the pole axis: +1 upright, -1 hanging down (the dense reward uses (cos + 1) / 2)."
+      },
+      {
+        "name": "pole_sin",
+        "shape": [],
+        "units": "",
+        "description": "World-x component of the pole axis: positive when the pole leans toward +x."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

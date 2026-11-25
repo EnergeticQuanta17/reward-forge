@@ -66,7 +66,48 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "mass_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Point mass position [x, y] (planar arena, tendon-actuated)."
+      },
+      {
+        "name": "mass_vel",
+        "shape": [
+          2
+        ],
+        "units": "m/s",
+        "description": "Point mass velocity [x, y]."
+      },
+      {
+        "name": "target_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Target position [x, y]."
+      },
+      {
+        "name": "mass_to_target",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Vector [dx, dy] from the mass to the target."
+      },
+      {
+        "name": "mass_to_target_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the mass to the target (reward ~1 inside the target radius)."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

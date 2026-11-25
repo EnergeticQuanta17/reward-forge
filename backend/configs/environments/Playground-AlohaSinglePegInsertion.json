@@ -90,7 +90,178 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "left_arm_pos",
+        "shape": [
+          6
+        ],
+        "units": "rad",
+        "description": "Left arm joint angles [waist, shoulder, elbow, forearm_roll, wrist_angle, wrist_rotate]."
+      },
+      {
+        "name": "right_arm_pos",
+        "shape": [
+          6
+        ],
+        "units": "rad",
+        "description": "Right arm joint angles, same order as left_arm_pos."
+      },
+      {
+        "name": "arm_vel",
+        "shape": [
+          12
+        ],
+        "units": "rad/s",
+        "description": "Arm joint angular velocities: left arm 0..5 then right arm 6..11 (same joint order as the _pos variables)."
+      },
+      {
+        "name": "left_finger_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Left gripper finger slide positions [left finger, right finger] (larger = more open)."
+      },
+      {
+        "name": "right_finger_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Right gripper finger slide positions [left finger, right finger] (larger = more open)."
+      },
+      {
+        "name": "left_gripper_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the left gripper site."
+      },
+      {
+        "name": "right_gripper_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the right gripper site."
+      },
+      {
+        "name": "table_contact",
+        "shape": [],
+        "units": "",
+        "description": "1.0 if a gripper finger touches the table (penalized by the default reward)."
+      },
+      {
+        "name": "socket_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the socket body (held by the LEFT arm)."
+      },
+      {
+        "name": "socket_quat",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "Socket orientation quaternion [w, x, y, z]."
+      },
+      {
+        "name": "peg_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the peg body (held by the RIGHT arm)."
+      },
+      {
+        "name": "peg_quat",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "Peg orientation quaternion [w, x, y, z]."
+      },
+      {
+        "name": "socket_entrance_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the socket opening site."
+      },
+      {
+        "name": "socket_rear_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the socket's rear (deepest) site."
+      },
+      {
+        "name": "peg_end1_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the peg's first end site."
+      },
+      {
+        "name": "peg_end2_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the peg's leading end site (the end to insert)."
+      },
+      {
+        "name": "socket_up_z",
+        "shape": [],
+        "units": "",
+        "description": "World-z component of the socket body z axis (1 = aligned with world up)."
+      },
+      {
+        "name": "peg_up_z",
+        "shape": [],
+        "units": "",
+        "description": "World-z component of the peg body z axis (1 = aligned with world up)."
+      },
+      {
+        "name": "left_gripper_to_socket_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the left gripper to the socket body."
+      },
+      {
+        "name": "right_gripper_to_peg_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the right gripper to the peg body."
+      },
+      {
+        "name": "socket_to_goal_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the socket body to its lifted goal position [-0.05, 0, 0.15]."
+      },
+      {
+        "name": "peg_to_goal_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the peg body to its lifted goal position [0.05, 0, 0.15]."
+      },
+      {
+        "name": "peg_insertion_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance between the peg's leading end and the socket rear; 0 = fully inserted (the insertion reward needs <= 0.001 m)."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

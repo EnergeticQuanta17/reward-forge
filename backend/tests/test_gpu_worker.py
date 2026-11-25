@@ -25,25 +25,241 @@ from rewards.state_schema_mjx import SCHEMA_ENV_IDS, build_extractor  # noqa: E4
 BACKEND = Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture
+def jnp_clip_compat(monkeypatch):
+    """Playground 0.2.0's LeapCubeReorient / PandaRobotiqPushCube call ``jnp.clip(x, a_max=...)`` which the installed JAX
+    rejects (``a_min`` / ``a_max`` were removed). Shim it for these tests; the worker needs the same shim to run them."""
+    import jax.numpy as jnp
+    orig = jnp.clip
+
+    def clip(x, *args, a_min=None, a_max=None, **kw):
+        if a_min is not None or a_max is not None:
+            kw.setdefault("min", a_min)
+            kw.setdefault("max", a_max)
+        return orig(x, *args, **kw)
+    monkeypatch.setattr(jnp, "clip", clip)
+
+
+def _data(state):
+    return state.pipeline_state if hasattr(state, "pipeline_state") else state.data
+
+
+def _rollout(env_id, n_steps=3, seed=0):
+    """(env, mj_model, dt, [states]) after reset + n_steps random-action steps (CPU)."""
+    import jax.numpy as jnp
+    env, m, dt, _, _ = E.load_base_env(env_id)
+    st = jax.jit(env.reset)(jax.random.PRNGKey(seed))
+    step = jax.jit(env.step)
+    rng = np.random.RandomState(seed)
+    states, actions = [st], []
+    for _ in range(n_steps):
+        a = jnp.asarray(rng.uniform(-1, 1, env.action_size), jnp.float32)
+        st = step(st, a)
+        states.append(st)
+        actions.append(a)
+    return env, m, dt, states, actions
+
+
 def _extract(env_id):
     env, m, dt, _, _ = E.load_base_env(env_id)
     st = env.reset(jax.random.PRNGKey(0))
-    data = st.pipeline_state if hasattr(st, "pipeline_state") else st.data
-    info = st.info
-    return build_extractor(env_id, m)(data, data, info, dt)
+    data = _data(st)
+    return build_extractor(env_id, m)(data, data, st.info, dt)
 
 
-@pytest.mark.parametrize("env_id", ["Brax-Hopper", "Brax-HalfCheetah", "Brax-Walker2d", "Brax-Ant", "Brax-Humanoid",
-                                    "Playground-Go1JoystickFlatTerrain", "Playground-G1JoystickFlatTerrain",
-                                    "Playground-CheetahRun", "Playground-WalkerWalk", "Playground-HumanoidWalk"])
-def test_extractor_matches_schema(env_id):
+NEEDS_CLIP_COMPAT = ("Playground-LeapCubeReorient", "Playground-PandaRobotiqPushCube")
+
+
+def test_every_gpu_env_has_a_schema():
+    """All 60 catalog envs (6 Brax + 54 MuJoCo Playground 0.2.0) are forge-supported out of the box."""
+    from mujoco_playground import registry
+    expected = {"Playground-" + n for n in registry.ALL_ENVS} | set(E.BRAX_NAMES)
+    assert len(expected) == 60 and set(SCHEMA_ENV_IDS) == expected
+    for env_id in SCHEMA_ENV_IDS:
+        schema = get_schema(env_id, "mjx")
+        assert schema is not None and schema.variables and schema.describe()
+        for v in schema.variables.values():
+            assert v.units is not None and len(v.description) > 10, (env_id, v.name)
+
+
+@pytest.mark.parametrize("env_id", SCHEMA_ENV_IDS)
+def test_extractor_and_reward_for_every_env(env_id, request):
+    """build -> reset -> step x3 on CPU; jitted extractor output == schema (names, shapes, finite); a reward expression
+    over several state names compiles, runs through the RewardInjector and equals the same expression on the extractor."""
+    import jax.numpy as jnp
+    if env_id in NEEDS_CLIP_COMPAT:
+        request.getfixturevalue("jnp_clip_compat")
+    from gpu_worker.reward import make_reward_injector
+    env, m, dt, states, actions = _rollout(env_id)
     schema = get_schema(env_id, "mjx")
-    assert schema is not None and env_id in SCHEMA_ENV_IDS
-    out = _extract(env_id)
+    ex = build_extractor(env_id, m)
+    out = jax.jit(lambda d, p, i: ex(d, p, i, dt))(_data(states[-1]), _data(states[-2]), states[-1].info)
     assert set(out) == set(schema.variables), (set(out) ^ set(schema.variables))
     for name, var in schema.variables.items():
-        assert tuple(np.shape(out[name])) == var.shape, (name, np.shape(out[name]), var.shape)
-        assert np.all(np.isfinite(np.asarray(out[name])))
+        assert tuple(np.shape(out[name])) == var.shape, (env_id, name, np.shape(out[name]), var.shape)
+        assert np.all(np.isfinite(np.asarray(out[name]))), (env_id, name)
+
+    # sample reward: a scalar + a vector element (+ a second vector element when there is one) + action / t
+    scal = [n for n, v in schema.variables.items() if not v.is_vector]
+    vec = [(n, v) for n, v in schema.variables.items() if v.is_vector]
+    expr = (f'state["{scal[0]}"] - 0.1 * state["{vec[0][0]}"][0] + 0.01 * action[0] - 0.001 * t' if scal and vec else
+            f'state["{scal[0]}"] + 0.01 * action[0]' if scal else f'state["{vec[0][0]}"][0] - 0.001 * t')
+    if len(vec) > 1:
+        expr += f' + 0.05 * state["{vec[-1][0]}"][{vec[-1][1].shape[0] - 1}]'
+    spec = {"mode": "add", "terms": [{"name": "t1", "expression": expr, "weight": 2.0},
+                                      {"name": "t2", "expression": f'abs(state["{(scal or [vec[0][0]])[0]}"][0])'
+                                       if not scal else f'abs(state["{scal[-1]}"])', "weight": 1.0}]}
+    w = make_reward_injector(env, env_id=env_id, mj_model=m, dt=dt, reward_spec=spec)
+    s0 = jax.jit(w.reset)(jax.random.PRNGKey(0))
+    step = jax.jit(w.step)
+    s1 = step(s0, actions[0])
+    s2 = step(s1, actions[1])
+    for s in (s1, s2):
+        assert np.isfinite(float(s.reward)) and np.isfinite(float(s.metrics["custom_reward"]))
+        assert np.isfinite(float(s.metrics["term/t1"])) and np.isfinite(float(s.metrics["term/t2"]))
+    # the injected term equals the expression evaluated on the extractor output of the stepped state
+    o = ex(_data(s2), _data(s1), s2.info, dt)
+    val = lambda n, i=None: float(o[n] if i is None else o[n][i])   # noqa: E731
+    exp = (val(scal[0]) - 0.1 * val(vec[0][0], 0) + 0.01 * float(actions[1][0]) - 0.001 * 2.0 if scal and vec else
+           val(scal[0]) + 0.01 * float(actions[1][0]) if scal else val(vec[0][0], 0) - 0.001 * 2.0)
+    if len(vec) > 1:
+        exp += 0.05 * val(vec[-1][0], vec[-1][1].shape[0] - 1)
+    assert float(s2.metrics["term/t1"]) == pytest.approx(2.0 * exp, rel=2e-3, abs=2e-3)
+
+
+# ---------------------------------------------------------------- semantics spot checks (scripted states)
+def _forward(env, data):
+    from mujoco import mjx
+    return mjx.forward(env.mjx_model, data)
+
+
+def test_legged_velocity_and_orientation_conventions():
+    """Go1: heading +90 deg with world velocity +y is FORWARD motion (base_lin_vel[0] > 0); yaw rate sign; gravity."""
+    import jax.numpy as jnp
+    env, m, dt, _, _ = E.load_base_env("Playground-Go1JoystickFlatTerrain")
+    st = env.reset(jax.random.PRNGKey(0))
+    ex = build_extractor("Playground-Go1JoystickFlatTerrain", m)
+    d = _data(st)
+    c = float(np.cos(np.pi / 4))
+    qpos = d.qpos.at[3:7].set(jnp.array([c, 0.0, 0.0, c]))                 # yaw = +90 deg: facing world +y
+    qvel = d.qvel.at[0:6].set(jnp.array([0.0, 1.0, 0.0, 0.0, 0.0, 0.7]))   # moving along world +y, turning left
+    out = ex(_forward(env, d.replace(qpos=qpos, qvel=qvel)), None, st.info, dt)
+    np.testing.assert_allclose(out["base_lin_vel"], [1.0, 0.0, 0.0], atol=1e-5)    # forward positive
+    np.testing.assert_allclose(out["world_lin_vel"], [0.0, 1.0, 0.0], atol=1e-6)
+    assert float(out["base_ang_vel"][2]) == pytest.approx(0.7)                         # yaw rate positive = left turn
+    assert float(out["yaw"]) == pytest.approx(np.pi / 2, abs=1e-5)
+    np.testing.assert_allclose(out["forward_vec"], [0.0, 1.0, 0.0], atol=1e-5)
+    np.testing.assert_allclose(out["gravity_body"], [0.0, 0.0, -1.0], atol=1e-5)
+    assert float(out["up_z"]) == pytest.approx(1.0, abs=1e-6)
+    # moving backwards / sideways flips the right components
+    qvel2 = d.qvel.at[0:3].set(jnp.array([0.0, -1.0, 0.0]))
+    assert float(ex(d.replace(qpos=qpos, qvel=qvel2), None, st.info, dt)["base_lin_vel"][0]) < 0
+    # pitched nose-up 90 deg: forward_vec points up, up_z ~ 0
+    s2 = np.sin(np.pi / 4)
+    q_up = d.qpos.at[3:7].set(jnp.array([s2, 0.0, -s2, 0.0]))                         # rotation about -y by 90 deg
+    o2 = ex(d.replace(qpos=q_up), None, st.info, dt)
+    assert float(o2["forward_vec"][2]) == pytest.approx(1.0, abs=1e-5) and abs(float(o2["up_z"])) < 1e-5
+
+
+@pytest.mark.parametrize("env_id,tol_lin", [("Playground-SpotFlatTerrainJoystick", 0.1), ("Playground-T1JoystickFlatTerrain", 0.1),
+                                            ("Playground-Op3Joystick", 0.1), ("Playground-BerkeleyHumanoidJoystickFlatTerrain", 0.1),
+                                            ("Playground-Go1JoystickFlatTerrain", None), ("Playground-G1JoystickFlatTerrain", None)])
+def test_legged_extractor_agrees_with_playground_sensors(env_id, tol_lin):
+    """base-frame quantities of the family builder agree with the env's own IMU sensors on a perturbed (moving) state."""
+    import jax.numpy as jnp
+    from rewards.state_schema_mjx._core import sensor_slice
+    env, m, dt, states, _ = _rollout(env_id, n_steps=6)
+    d = _data(states[-1])
+    out = build_extractor(env_id, m)(d, d, states[-1].info, dt)
+    suf = "_pelvis" if "G1" in env_id else ""
+    adr, _ = sensor_slice(m, "forwardvector" + suf)
+    np.testing.assert_allclose(out["forward_vec"], d.sensordata[adr:adr + 3], atol=0.03)
+    adr, _ = sensor_slice(m, "upvector" + suf)
+    assert float(out["up_z"]) == pytest.approx(float(d.sensordata[adr + 2]), abs=0.03)
+    if tol_lin:
+        adr, _ = sensor_slice(m, "local_linvel" + suf)
+        np.testing.assert_allclose(out["base_lin_vel"], d.sensordata[adr:adr + 3], atol=tol_lin)
+
+
+def test_legged_feet_contact_and_height():
+    import jax.numpy as jnp
+    env_id = "Playground-Go1JoystickFlatTerrain"
+    env, m, dt, _, _ = E.load_base_env(env_id)
+    st = jax.jit(env.reset)(jax.random.PRNGKey(0))
+    ex = build_extractor(env_id, m)
+    d = _data(st)
+    out = ex(d, d, st.info, dt)
+    assert out["feet_contact"].shape == (4,) and float(out["feet_contact"].sum()) == 4.0   # standing on all four feet
+    assert float(out["feet_height"].max()) < 0.06
+    up = _forward(env, d.replace(qpos=d.qpos.at[2].set(1.0)))                              # dropped 0.5 m above the floor
+    o2 = ex(up, None, st.info, dt)
+    assert float(o2["feet_contact"].sum()) == 0.0 and float(o2["feet_height"].min()) > 0.4
+
+
+def test_manipulation_goal_distances_move_with_the_object():
+    import jax.numpy as jnp
+    env_id = "Playground-PandaPickCube"
+    env, m, dt, states, _ = _rollout(env_id, n_steps=1)    # (Panda's reset state has not been through mjx.forward yet)
+    st = states[-1]
+    ex = build_extractor(env_id, m)
+    d = _data(st)
+    o0 = ex(d, d, st.info, dt)
+    tgt = np.asarray(st.info["target_pos"])
+    np.testing.assert_allclose(o0["target_pos"], tgt)
+    box0 = np.asarray(o0["box_pos"])
+    mid = jnp.asarray(box0 + 0.5 * (tgt - box0))                                          # halfway to the goal
+    d_mid = _forward(env, d.replace(qpos=d.qpos.at[9:12].set(mid)))
+    o1 = ex(d_mid, None, st.info, dt)
+    assert float(o1["box_to_target_dist"]) == pytest.approx(0.5 * float(o0["box_to_target_dist"]), rel=1e-3)
+    assert float(o1["box_to_target_dist"]) < float(o0["box_to_target_dist"])
+    np.testing.assert_allclose(o1["box_to_target"], tgt - np.asarray(mid), atol=1e-5)
+    # gripper moved onto the cube -> gripper_to_box_dist shrinks; box_height follows z
+    assert float(o1["box_height"]) == pytest.approx(float(mid[2]), abs=1e-5)
+    assert float(o0["gripper_to_box_dist"]) > 0.02 and 0.0 <= float(o0["finger_pos"].min())
+
+
+def test_cube_hand_goal_angle_and_cube_height(jnp_clip_compat):
+    import jax.numpy as jnp
+    env_id = "Playground-LeapCubeReorient"
+    env, m, dt, states, _ = _rollout(env_id, n_steps=1)
+    st = states[-1]
+    ex = build_extractor(env_id, m)
+    d = _data(st)
+    goal = np.asarray(ex(d, d, st.info, dt)["goal_quat"])
+    rot90 = np.array([np.cos(np.pi / 4), 0.0, 0.0, np.sin(np.pi / 4)])                      # +90 deg about z
+    def qmul(a, b):
+        w1, x1, y1, z1 = a; w2, x2, y2, z2 = b
+        return np.array([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                         w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2])
+    cubeq = lambda q: _forward(env, d.replace(qpos=d.qpos.at[19:23].set(jnp.asarray(q))))      # noqa: E731
+    on_goal = ex(cubeq(goal), None, st.info, dt)
+    off90 = ex(cubeq(qmul(rot90, goal)), None, st.info, dt)
+    assert float(on_goal["cube_goal_angle"]) < 1e-2
+    assert float(off90["cube_goal_angle"]) == pytest.approx(np.pi / 2, abs=1e-2)
+    lifted = ex(_forward(env, d.replace(qpos=d.qpos.at[18].add(0.05))), None, st.info, dt)
+    assert float(lifted["cube_pos"][2]) == pytest.approx(float(on_goal["cube_pos"][2]) + 0.05, abs=1e-3)
+    assert float(lifted["cube_to_palm_dist"]) > float(on_goal["cube_to_palm_dist"])
+
+
+def test_dm_control_angle_conventions():
+    import jax.numpy as jnp
+    acro, m, dt, _, _ = E.load_base_env("Playground-AcrobotSwingup")
+    st = acro.reset(jax.random.PRNGKey(0))
+    ex = build_extractor("Playground-AcrobotSwingup", m)
+    d = _data(st)
+    up = ex(_forward(acro, d.replace(qpos=jnp.zeros(2))), None, st.info, dt)
+    down = ex(_forward(acro, d.replace(qpos=jnp.array([np.pi, 0.0]))), None, st.info, dt)
+    assert float(up["tip_to_target_dist"]) < 1e-4 and float(up["tip_pos"][2]) == pytest.approx(4.0, abs=1e-4)
+    np.testing.assert_allclose(up["arm_up"], [1.0, 1.0], atol=1e-5)
+    np.testing.assert_allclose(down["arm_up"], [-1.0, -1.0], atol=1e-5)
+    assert float(down["tip_to_target_dist"]) == pytest.approx(4.0, abs=1e-3)
+    for name, sign in (("Playground-CartpoleBalance", 1.0), ("Playground-CartpoleSwingup", -1.0)):
+        e, m2, dt2, _, _ = E.load_base_env(name)
+        s2 = e.reset(jax.random.PRNGKey(0))
+        o = build_extractor(name, m2)(_data(s2), None, s2.info, dt2)
+        assert sign * float(o["pole_cos"]) > 0.99                   # balance starts upright, swing-up starts hanging down
+        lean = build_extractor(name, m2)(_forward(e, _data(s2).replace(qpos=jnp.array([0.0, 0.3]))), None, s2.info, dt2)
+        assert float(lean["pole_sin"]) > 0.29 and float(lean["pole_cos"]) == pytest.approx(np.cos(0.3), abs=1e-3)
 
 
 def test_hopper_extractor_values():

@@ -70,7 +70,82 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "torso_x",
+        "shape": [],
+        "units": "m",
+        "description": "Torso x position."
+      },
+      {
+        "name": "torso_z",
+        "shape": [],
+        "units": "m",
+        "description": "Torso height above the ground."
+      },
+      {
+        "name": "torso_pitch",
+        "shape": [],
+        "units": "rad",
+        "description": "Torso pitch angle (0 = upright)."
+      },
+      {
+        "name": "height",
+        "shape": [],
+        "units": "m",
+        "description": "Torso center of mass height above the foot center of mass; the default reward is 1 above 0.6 m."
+      },
+      {
+        "name": "joint_pos",
+        "shape": [
+          4
+        ],
+        "units": "rad",
+        "description": "Joint angles [waist, hip, knee, ankle]."
+      },
+      {
+        "name": "forward_vel",
+        "shape": [],
+        "units": "m/s",
+        "description": "Torso x velocity (root slide joint)."
+      },
+      {
+        "name": "vertical_vel",
+        "shape": [],
+        "units": "m/s",
+        "description": "Torso z velocity (root slide joint)."
+      },
+      {
+        "name": "pitch_rate",
+        "shape": [],
+        "units": "rad/s",
+        "description": "Torso pitch angular velocity."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          4
+        ],
+        "units": "rad/s",
+        "description": "Joint angular velocities, same order as joint_pos."
+      },
+      {
+        "name": "com_forward_vel",
+        "shape": [],
+        "units": "m/s",
+        "description": "x velocity of the whole-body center of mass (the hop reward wants >= 2 m/s)."
+      },
+      {
+        "name": "touch",
+        "shape": [
+          2
+        ],
+        "units": "N",
+        "description": "Foot touch sensors [toe, heel] (0 = no contact)."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

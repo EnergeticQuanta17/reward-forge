@@ -104,7 +104,88 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "torso_x",
+        "shape": [],
+        "units": "m",
+        "description": "Torso x position."
+      },
+      {
+        "name": "torso_y",
+        "shape": [],
+        "units": "m",
+        "description": "Torso y position."
+      },
+      {
+        "name": "torso_z",
+        "shape": [],
+        "units": "m",
+        "description": "Torso height above the ground."
+      },
+      {
+        "name": "head_z",
+        "shape": [],
+        "units": "m",
+        "description": "Head height above the ground."
+      },
+      {
+        "name": "torso_quat",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "Torso orientation quaternion [w, x, y, z]; the world-up component of the torso z axis is 1 - 2*(x^2 + y^2)."
+      },
+      {
+        "name": "up_z",
+        "shape": [],
+        "units": "",
+        "description": "World-up component of the torso z axis (1 = upright)."
+      },
+      {
+        "name": "joint_pos",
+        "shape": [
+          21
+        ],
+        "units": "rad",
+        "description": "21 joint angles (abdomen 3, right leg 6, left leg 6, right arm 3, left arm 3)."
+      },
+      {
+        "name": "base_lin_vel",
+        "shape": [
+          3
+        ],
+        "units": "m/s",
+        "description": "Torso linear velocity [x, y, z] in the world frame."
+      },
+      {
+        "name": "base_ang_vel",
+        "shape": [
+          3
+        ],
+        "units": "rad/s",
+        "description": "Torso angular velocity."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          21
+        ],
+        "units": "rad/s",
+        "description": "Joint angular velocities, same order as joint_pos."
+      },
+      {
+        "name": "com_vel",
+        "shape": [
+          3
+        ],
+        "units": "m/s",
+        "description": "Velocity [x, y, z] of the whole-body center of mass in the world frame (the move/stand reward uses its horizontal part)."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

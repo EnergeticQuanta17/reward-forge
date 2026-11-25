@@ -263,7 +263,8 @@ def test_gpu_env_catalog_configs():
     by_id = {c["id"]: c for c in gpu}
     for env_id in ("Brax-Hopper", "Brax-Ant", "Playground-Go1JoystickFlatTerrain", "Playground-CheetahRun"):
         assert by_id[env_id]["forge"]["supported"] is True
-    assert by_id["Playground-LeapCubeReorient"]["forge"]["supported"] is False
+    assert all(c["forge"]["supported"] is True and c["forge"]["stateVariables"] for c in gpu)   # all 60 are forge-ready
+    assert "cube_goal_angle" in [v["name"] for v in by_id["Playground-LeapCubeReorient"]["forge"]["stateVariables"]]
     assert by_id["Brax-Hopper"]["gpu_backend"]["gymnasium_twin"] == "Hopper-v5"
     # measured numbers only for benchmarked envs
     assert by_id["Playground-Go1JoystickFlatTerrain"]["gpu_backend"]["benchmark"]["env_steps_per_s"] == 222268
@@ -276,7 +277,7 @@ def test_mjx_schemas_registered_and_validate_expressions():
     from rewards.expression import parse_expression
     from rewards.state_schema import get_schema
     from rewards.state_schema_mjx import SCHEMA_ENV_IDS
-    assert len(SCHEMA_ENV_IDS) == 11
+    assert len(SCHEMA_ENV_IDS) == 60            # every GPU env (6 Brax + 54 Playground) has a state schema
     s = get_schema("Brax-Hopper")          # GPU ids resolve to the mjx schema from the default lookup
     assert s is not None and s.backend == "mjx"
     assert s.validate_tree(parse_expression('state["forward_vel"] - 0.1 * state["joint_vel"][1]')) == []

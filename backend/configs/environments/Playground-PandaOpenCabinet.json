@@ -78,7 +78,116 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "joint_pos",
+        "shape": [
+          7
+        ],
+        "units": "rad",
+        "description": "Arm joint angles [joint1..joint7], base to flange."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          7
+        ],
+        "units": "rad/s",
+        "description": "Arm joint angular velocities, same order as joint_pos."
+      },
+      {
+        "name": "finger_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Finger slide positions [left, right]; each 0 = closed, ~0.04 = fully open."
+      },
+      {
+        "name": "gripper_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position [x, y, z] of the gripper site between the finger tips."
+      },
+      {
+        "name": "gripper_down",
+        "shape": [],
+        "units": "",
+        "description": "World-z component of the gripper approach axis: -1 when the fingers point straight down."
+      },
+      {
+        "name": "handle_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position [x, y, z] of the drawer handle."
+      },
+      {
+        "name": "drawer_pos",
+        "shape": [],
+        "units": "m",
+        "description": "Drawer slide joint position: 0 = closed, NEGATIVE = opened (range -0.5..0); opening moves the handle toward -x (toward the robot)."
+      },
+      {
+        "name": "drawer_vel",
+        "shape": [],
+        "units": "m/s",
+        "description": "Drawer slide velocity (negative while opening)."
+      },
+      {
+        "name": "target_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position the handle must be pulled to (drawer open)."
+      },
+      {
+        "name": "gripper_to_handle",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "Vector from the gripper to the handle [dx, dy, dz]."
+      },
+      {
+        "name": "gripper_to_handle_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the gripper to the handle (reached below 0.012 m)."
+      },
+      {
+        "name": "handle_to_target",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "Vector from the handle to the target position."
+      },
+      {
+        "name": "handle_to_target_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the handle to the target; decreases as the drawer is pulled open."
+      },
+      {
+        "name": "reached_handle",
+        "shape": [],
+        "units": "",
+        "description": "1.0 once the gripper has been within 0.012 m of the handle (latched), else 0.0."
+      },
+      {
+        "name": "hand_barrier_contact",
+        "shape": [],
+        "units": "",
+        "description": "1.0 if a finger pad or the hand touches the barrier in front of the cabinet."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }

@@ -64,7 +64,64 @@
     "version": "0.2.0"
   },
   "forge": {
-    "supported": false,
-    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "joint_pos",
+        "shape": [
+          2
+        ],
+        "units": "rad",
+        "description": "Joint angles [shoulder, elbow]. 0 = both arms straight up (tip at the target); +-pi = hanging down. The joints are unlimited (angles may exceed +-pi)."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          2
+        ],
+        "units": "rad/s",
+        "description": "Joint angular velocities [shoulder, elbow]."
+      },
+      {
+        "name": "arm_up",
+        "shape": [
+          2
+        ],
+        "units": "",
+        "description": "World-up component of each arm's axis, [upper arm, lower arm]: +1 pointing straight up, -1 hanging down."
+      },
+      {
+        "name": "arm_side",
+        "shape": [
+          2
+        ],
+        "units": "",
+        "description": "World-x component of each arm's axis, [upper arm, lower arm]."
+      },
+      {
+        "name": "tip_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position [x, y, z] of the lower arm tip (z = 4 m when fully upright, 0 when hanging down)."
+      },
+      {
+        "name": "target_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position [x, y, z] of the target the tip must reach (at the top, z = 4 m)."
+      },
+      {
+        "name": "tip_to_target_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the tip to the target (the reward is 1 inside the target radius)."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
   }
 }
