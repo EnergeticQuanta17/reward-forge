@@ -8,6 +8,7 @@ Spec (JSON)::
    "output_dir": "...", "seed": 0, "total_timesteps": 5000000, "num_envs": 2048,
    "ppo": {...brax ppo.train overrides...},          # optional; defaults from gpu_worker.envs.default_ppo
    "num_evals": 10,                                  # progress/eval points during training
+   "env_config": {...},                              # optional Playground config overrides (e.g. naconmax)
    "reward": null | {"mode": "add"|"replace", "terms": [{"name","expression","weight"}]},
    "eval": {"seeds": [42, 43, 44], "horizon": 1000, "video": true, "video_seed_index": 0,
             "width": 480, "height": 360},
@@ -70,16 +71,19 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
     cfg = E.default_ppo(env_id)
     nk = cfg.get("network_kwargs", {}) or {}
     policy_obs_key = nk.get("policy_obs_key")
-    kw = E.ppo_train_kwargs(cfg, spec.get("ppo"), spec.get("total_timesteps"), spec.get("num_envs"), seed)
+    kw = E.ppo_train_kwargs(cfg, spec.get("ppo"), spec.get("total_timesteps"), spec.get("num_envs"), seed,
+                            num_evals=spec.get("num_evals"))
     meta = kw.pop("_meta")
-    num_evals = int(spec.get("num_evals", kw.get("num_evals", 10)))
-    kw["num_evals"] = num_evals
+    budget = meta["step_budget"]
+    requested_steps = int(kw["num_timesteps"])
+    planned_steps = int(budget["planned"])      # what Brax will really run (>= requested, see fit_step_budget)
     suite = E.parse_env_id(env_id)[0]
 
     reward_spec = spec.get("reward")
 
     def build_env():
-        env, mj_model, dt, _, _ = E.load_base_env(env_id)
+        env, mj_model, dt, _, _ = E.load_base_env(env_id, num_envs=int(kw["num_envs"]),
+                                                  config_overrides=spec.get("env_config"))
         if reward_spec and reward_spec.get("terms"):
             env = make_reward_injector(env, env_id=env_id, mj_model=mj_model, dt=dt, reward_spec=reward_spec,
                                        policy_obs_key=policy_obs_key)
@@ -87,7 +91,8 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
 
     env, mj_model, dt = build_env()
     reward_terms = list(getattr(env, "reward_terms", []))
-    emit("start", env_id=env_id, suite=suite, device=dev, num_envs=kw["num_envs"], num_timesteps=kw["num_timesteps"],
+    emit("start", env_id=env_id, suite=suite, device=dev, num_envs=kw["num_envs"], num_timesteps=requested_steps,
+         planned_timesteps=planned_steps, step_budget=budget,
          episode_length=kw.get("episode_length"), reward_terms=reward_terms)
 
     t_train0 = time.time()
@@ -101,7 +106,7 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
                 row[k] = fv
         curve.append(row)
         elapsed = time.time() - t_train0
-        total = kw["num_timesteps"]
+        total = planned_steps
         frac = min(1.0, step / total) if total else 0.0
         emit("progress", step=int(step), total_steps=int(total), progress=round(frac, 4), elapsed_s=round(elapsed, 2),
              eta_s=round(elapsed * (1 - frac) / frac, 1) if frac > 0 else None,
@@ -118,7 +123,7 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
     jax.block_until_ready(jax.tree_util.tree_leaves(params)[0])
     train_wall = time.time() - t_train0
     peak_train_mb = _peak_mem_mb(jax)
-    final_step = curve[-1]["step"] if curve else int(kw["num_timesteps"])
+    final_step = curve[-1]["step"] if curve else requested_steps
     emit("phase", name="trained", train_wall_s=round(train_wall, 2), peak_vram_mb=peak_train_mb)
 
     artifacts: Dict[str, str] = {}
@@ -178,7 +183,8 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
         "ok": True, "env_id": env_id, "suite": suite, "output_dir": out_dir,
         "reward": ({"mode": reward_spec.get("mode", "add"), "terms": reward_spec["terms"],
                     "term_names": reward_terms} if reward_terms else {"mode": "default_env_reward", "terms": []}),
-        "training": {"timesteps_requested": int(kw["num_timesteps"]), "timesteps_done": int(final_step),
+        "training": {"timesteps_requested": requested_steps, "timesteps_planned": planned_steps,
+                     "timesteps_done": int(final_step), "step_budget": budget,
                      "wall_clock_s": round(train_wall, 2),
                      "steps_per_s": round(final_step / train_wall) if train_wall > 0 else None,
                      "brax_last_sps": curve[-1].get("training/sps") if curve else None,

@@ -94,3 +94,31 @@ def test_generic_evaluator_cartpole():
             kf_path = video_dir / kf_name
             assert kf_path.exists()
             assert kf_path.stat().st_size > 0
+
+
+def test_generic_evaluator_fitness_uses_named_state(tmp_path):
+    """Final fitness scoring must expose the same named state as reward expressions (state["torso_z"] ...)."""
+    pytest.importorskip("mujoco")
+    from rewards.state_schema import get_schema
+    if get_schema("Hopper-v5") is None:
+        pytest.skip("no Hopper-v5 state schema")
+    checkpoint_path = tmp_path / "hopper_model.zip"
+    model = PPO("MlpPolicy", "Hopper-v5", n_steps=64, verbose=0)
+    model.learn(total_timesteps=64)
+    model.save(str(checkpoint_path))
+
+    def run(expr):
+        return evaluate_generic(
+            checkpoint_path=checkpoint_path, environment_id="Hopper-v5", algorithm_id="PPO", seeds=[1], max_steps=20,
+            fitness_spec={"per_step_expression": expr, "aggregate": "mean", "direction": "maximize"})
+
+    with_state = run('state["torso_z"]')
+    ep = with_state["episodes"][0]
+    # torso height of a standing hopper is ~1.2 m; a constant 0 / failure would not match this
+    assert 0.2 < ep["fitness"] < 2.0
+    # a vector element and arithmetic work too
+    assert run('state["torso_z"] - 1.0 + 0.0 * state["joint_pos"][0]')["episodes"][0]["fitness"] == pytest.approx(
+        ep["fitness"] - 1.0, abs=1e-3)
+    # unknown state names still fail loudly
+    with pytest.raises(ValueError, match="Missing state variable"):
+        run('state["nope"]')

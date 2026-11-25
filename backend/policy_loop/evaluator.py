@@ -237,6 +237,7 @@ def evaluate_generic(
     from forge.fitness import compute_fitness
     from rewards.derived_info import add_derived_info
     from rewards.env_wrapper import CustomRewardWrapper
+    from rewards.state_schema import get_schema
     from training.config_loader import get_config_manager
 
     algo_map = {
@@ -274,6 +275,9 @@ def evaluate_generic(
         obs_names = [o.get("name", f"obs_{i}") for i, o in enumerate(obs_list)]
     except Exception:
         pass
+
+    # Named state (state["torso_z"] ...) for fitness expressions, resolved exactly like the reward wrapper does
+    state_schema = get_schema(environment_id)
 
     episodes: List[Dict[str, Any]] = []
     video_url = None
@@ -350,6 +354,7 @@ def evaluate_generic(
                     "original_reward": orig_r,
                     "info": step_info,
                     "t": float(length),
+                    "state": (state_schema.extract(obs, step_info) if state_schema is not None else {}),
                 })
 
                 if record:

@@ -428,3 +428,49 @@ def test_clip_compat_shim_accepts_a_min_a_max():
     assert jnp.clip(x, a_min=-1.0, a_max=1.0).tolist() == [-1.0, 0.5, 1.0]
     assert jnp.clip(x, -1.0, 1.0).tolist() == [-1.0, 0.5, 1.0]
     assert jnp.clip(x, min=0.0).tolist() == [0.0, 0.5, 3.0]
+
+
+# ---- step budget: Brax PPO rounds num_timesteps up to whole epochs ---------------------------------------------------
+
+def test_trained_steps_matches_brax_rounding():
+    # logged sweep: Playground CartpoleBalance defaults (1024*30*32, 10 resets, 8 evals) turned a 2M request into 68.8M
+    assert E.trained_steps(2_000_000, 1024, 30, 32, 8, 10) == 68_812_800
+    assert E.trained_steps(2_000_000, 256, 20, 32, 8, 10) == 11_468_800   # Go1 / H1 defaults
+    assert E.trained_steps(2_000_000, 1024, 30, 32, 8, 0) == 6_881_280
+
+
+@pytest.mark.parametrize("name", ["Playground-CartpoleBalance", "Playground-Go1JoystickFlatTerrain",
+                                  "Playground-H1JoystickGaitTracking", "Playground-Go1Getup", "Brax-Walker2d",
+                                  "Brax-Hopper", "Playground-AlohaSinglePegInsertion"])
+@pytest.mark.parametrize("steps", [500_000, 2_000_000, 10_000_000])
+def test_step_budget_honours_request(name, steps):
+    cfg = E.default_ppo(name)
+    kw = E.ppo_train_kwargs(cfg, num_timesteps=steps, num_envs=2048 if "Aloha" not in name else 1024, num_evals=8)
+    b = kw["_meta"]["step_budget"]
+    assert b["requested"] == steps and steps <= b["planned"] <= steps * (1 + E.STEP_OVERSHOOT_TOL) + 1
+    assert b["planned"] == E.trained_steps(steps, kw["batch_size"], kw["unroll_length"], kw["num_minibatches"],
+                                           kw["num_evals"], kw.get("num_resets_per_eval") or 0)
+    # tuned learning hyperparameters are untouched
+    for k in ("unroll_length", "num_minibatches", "num_updates_per_batch", "learning_rate", "discounting"):
+        assert kw[k] == cfg[k]
+    assert (kw["batch_size"] * kw["num_minibatches"]) % kw["num_envs"] == 0
+
+
+def test_step_budget_untouched_without_explicit_budget():
+    cfg = E.default_ppo("Playground-Go1JoystickFlatTerrain")
+    kw = E.ppo_train_kwargs(cfg, num_envs=2048)
+    assert kw["_meta"]["step_budget"]["changes"] == {} and kw["num_resets_per_eval"] == cfg["num_resets_per_eval"]
+
+
+def test_contact_buffer_scaled_to_num_envs_and_warn_overflow_silenced():
+    """Go1Getup's naconmax (30*8192) made Warp fail allocating 104 MB at 2048 envs (card nowhere near full);
+    right-sizing it to the same contacts/env fixed it. The Warp 'solver iterations limit' printf is switched off."""
+    assert E.contact_capacity_overrides("Go1Getup", 2048) == {"naconmax": 30 * 2048}
+    assert E.contact_capacity_overrides("Go1Getup", 8192) == {} and E.contact_capacity_overrides("Go1Getup", 16384) == {}
+    assert E.contact_capacity_overrides("CartpoleBalance", 64) == {}      # naconmax == 0: nothing to scale
+    env, *_ = E.load_base_env("Playground-Go1Getup", num_envs=2048)
+    assert env._config.naconmax == 30 * 2048
+    env2, *_ = E.load_base_env("Playground-Go1Getup", num_envs=2048, config_overrides={"naconmax": 4096})
+    assert env2._config.naconmax == 4096
+    assert env.mjx_model.opt._impl.warn_overflow == 0
+    assert E.silence_warp_overflow(object()) is False

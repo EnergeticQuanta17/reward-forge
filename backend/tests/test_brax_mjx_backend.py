@@ -301,3 +301,62 @@ def test_real_worker_cpu_roundtrip_with_twin_eval(tmp_path, monkeypatch):
     tw = bm.twin_evaluation(res, "Hopper-v5", seeds=[1, 2], max_steps=60)
     assert tw["available"], tw
     assert tw["parity"]["max_abs_diff"] < 1e-2 and len(tw["evaluation"]["episodes"]) == 2
+
+
+# ---- worker.log hardening (GPU printf spam filled a 29 GB disk) ----------------------------------------------------
+
+def test_bounded_log_collapses_alternating_repeats(tmp_path):
+    log = bm.BoundedLog(tmp_path / "w.log")
+    a = "solver iterations limit reached - please increase iterations beyond 1"
+    b = "To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.ITERATIONS"
+    for _ in range(50_000):
+        log.write(a)
+        log.write(b)
+    log.write("real line")
+    log.close()
+    text = (tmp_path / "w.log").read_text()
+    assert text.count("solver iterations limit reached") == 2
+    assert "[repeated 49999 times]" in text and "real line" in text
+    assert len(text) < 1000
+
+
+def test_bounded_log_caps_size_and_survives_write_errors(tmp_path):
+    log = bm.BoundedLog(tmp_path / "w.log", max_bytes=2000)
+    for i in range(500):
+        log.write(f"unique line {i} " + "x" * 20)
+    log.close()
+    text = (tmp_path / "w.log").read_text()
+    assert len(text) < 2400 and "truncated" in text and log.truncated and log.dropped_lines > 0
+
+    class Full:
+        def write(self, *_):
+            raise OSError(28, "No space left on device")
+
+        def flush(self): ...
+
+        def close(self): ...
+
+    log2 = bm.BoundedLog(tmp_path / "w2.log")
+    log2._fh = Full()
+    log2.write("a")
+    log2.write("b")           # must not raise
+    log2.close()
+    assert log2.io_error and "No space" in log2.io_error and "b" in log2.tail()
+
+
+def test_run_worker_spam_stays_small_and_failure_tail_kept(fake_python, tmp_path, monkeypatch):
+    spam = tmp_path / "spam_worker.py"
+    spam.write_text(textwrap.dedent('''
+        import sys
+        for i in range(20000):
+            print("solver iterations limit reached - please increase iterations beyond 1", flush=True)
+            sys.stderr.write("To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.ITERATIONS\\n")
+        sys.stderr.write("final words before dying\\n"); sys.exit(139)
+    '''))
+    py = tmp_path / "spampy"
+    py.write_text(f'#!/bin/sh\nexec {sys.executable} {spam} "$@"\n')
+    py.chmod(py.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("RLSTUDIO_JAX_PYTHON", str(py))
+    with pytest.raises(bm.GPUBackendError, match="final words before dying"):
+        _train(tmp_path, compute={"gpu_lock": False})
+    assert (tmp_path / "run" / "worker.log").stat().st_size < 5000

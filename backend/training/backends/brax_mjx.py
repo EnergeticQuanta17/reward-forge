@@ -81,13 +81,16 @@ def resolve_gpu_env_id(environment_id: str) -> str:
 def build_job_spec(*, gpu_env_id: str, reward_spec: Optional[Dict[str, Any]], total_timesteps: int, seed: int,
                    output_dir: str, num_envs: Optional[int] = None, ppo: Optional[Dict[str, Any]] = None,
                    num_evals: Optional[int] = None, eval_seeds: Optional[List[int]] = None,
-                   eval_horizon: Optional[int] = None, video: bool = True, require_gpu: bool = True) -> Dict[str, Any]:
+                   eval_horizon: Optional[int] = None, video: bool = True, require_gpu: bool = True,
+                   env_config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     spec: Dict[str, Any] = {"env_id": gpu_env_id, "output_dir": output_dir, "seed": int(seed),
                             "total_timesteps": int(total_timesteps), "reward": reward_spec,
                             "require_gpu": bool(require_gpu),
                             "eval": {"seeds": list(eval_seeds or DEFAULT_EVAL_SEEDS), "video": bool(video)}}
     if num_envs:
         spec["num_envs"] = int(num_envs)
+    if env_config:
+        spec["env_config"] = dict(env_config)
     if ppo:
         spec["ppo"] = dict(ppo)
     if num_evals:
@@ -118,6 +121,100 @@ def progress_message(event: Dict[str, Any], session_id: Optional[str], best_rewa
     return create_websocket_message("training_update", data)
 
 
+WORKER_LOG_MAX_BYTES = int(float(os.getenv("RLSTUDIO_WORKER_LOG_MAX_MB", "20")) * 1024 * 1024)
+_NOISE_MARKERS = ("solver iterations limit reached", "To disable the print warning",
+                  "linesearch iterations limit reached")
+
+
+class BoundedLog:
+    """Thread-safe ``worker.log`` writer that cannot fill a disk or kill the reader threads.
+
+    * lines repeating one of the last few written lines are collapsed into ``[repeated N times]`` (a printf in a
+      GPU kernel alternates two lines, so plain "same as previous line" is not enough),
+    * total bytes are capped (``RLSTUDIO_WORKER_LOG_MAX_MB``, default 20); after that a single truncation note is
+      written and further lines are only counted,
+    * any OSError (ENOSPC, ...) disables file output for the rest of the run instead of raising; the run goes on,
+    * the last ~2 KB of lines is kept in memory for error messages even when the file is truncated or unwritable.
+    """
+
+    def __init__(self, path: Path, max_bytes: int = WORKER_LOG_MAX_BYTES, window: int = 4):
+        self.path, self.max_bytes, self.window = Path(path), int(max_bytes), window
+        self._lock = threading.Lock()
+        self._fh = None
+        self._recent: List[str] = []
+        self._repeats: Dict[str, int] = {}
+        self.bytes_written = 0
+        self.dropped_lines = 0
+        self.truncated = False
+        self.io_error: Optional[str] = None
+        self._tail = ""
+        try:
+            self._fh = open(self.path, "w")
+        except OSError as e:
+            self.io_error = f"{type(e).__name__}: {e}"
+
+    def _emit(self, text: str) -> None:
+        self._tail = (self._tail + text)[-2000:]
+        if self._fh is None:
+            self.dropped_lines += 1
+            return
+        if self.bytes_written + len(text) > self.max_bytes:
+            if not self.truncated:
+                self.truncated = True
+                note = f"[worker.log truncated at {self.max_bytes // (1024 * 1024)} MB; further output dropped]\n"
+                self._raw(note)
+            self.dropped_lines += 1
+            return
+        self._raw(text)
+
+    def _raw(self, text: str) -> None:
+        try:
+            self._fh.write(text)
+            self._fh.flush()
+            self.bytes_written += len(text)
+        except (OSError, ValueError) as e:
+            self.io_error = f"{type(e).__name__}: {e}"
+            logger.error("worker.log write failed (%s); log output disabled for this run", self.io_error)
+            try:
+                self._fh.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self._fh = None
+
+    def _flush_repeats(self) -> None:
+        for line, n in self._repeats.items():
+            if n:
+                self._emit(f"[repeated {n} times] {line.rstrip()[:120]}\n")
+        self._repeats = {}
+
+    def write(self, line: str) -> None:
+        if not line.endswith("\n"):
+            line += "\n"
+        with self._lock:
+            if line in self._recent:
+                self._repeats[line] = self._repeats.get(line, 0) + 1
+                return
+            self._flush_repeats()
+            self._recent = (self._recent + [line])[-self.window:]
+            self._emit(line)
+
+    def tail(self, n: int = 600) -> str:
+        with self._lock:
+            return self._tail[-n:]
+
+    def close(self) -> None:
+        with self._lock:
+            self._flush_repeats()
+            if self.dropped_lines and self.io_error:
+                self._tail += f"[log output disabled: {self.io_error}]\n"
+            if self._fh is not None:
+                try:
+                    self._fh.close()
+                except OSError:
+                    pass
+                self._fh = None
+
+
 def _clean_env(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV")}
     env["PYTHONPATH"] = str(BACKEND_DIR)          # ROS & co leak through PYTHONPATH; the worker only needs this tree
@@ -145,11 +242,13 @@ def run_worker(spec: Dict[str, Any], *, on_event: Optional[Callable[[Dict[str, A
     spec_path.write_text(json.dumps(spec, indent=2))
     log_path = out_dir / "worker.log"
     events: List[Dict[str, Any]] = []
-    with open(log_path, "w") as log:
-        proc = subprocess.Popen([py, "-u", "-m", "gpu_worker", str(spec_path)], cwd=str(BACKEND_DIR),
-                                env=_clean_env(extra_env), stdout=subprocess.PIPE, stderr=log, text=True, bufsize=1)
+    log = BoundedLog(log_path)
+    proc = subprocess.Popen([py, "-u", "-m", "gpu_worker", str(spec_path)], cwd=str(BACKEND_DIR),
+                            env=_clean_env(extra_env), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            errors="replace", bufsize=1)
 
-        def reader():
+    def read_stdout():
+        try:
             for line in proc.stdout:
                 if line.startswith(EVENT_PREFIX):
                     try:
@@ -164,27 +263,42 @@ def run_worker(spec: Dict[str, Any], *, on_event: Optional[Callable[[Dict[str, A
                             logger.exception("progress callback failed")
                 else:
                     log.write(line)
-                    log.flush()
+        except Exception:  # noqa: BLE001 - keep draining; a dead reader would block the worker on a full pipe
+            logger.exception("worker stdout reader failed")
+            for _ in proc.stdout:
+                pass
 
-        t = threading.Thread(target=reader, daemon=True)
+    def read_stderr():
+        try:
+            for line in proc.stderr:
+                log.write(line)
+        except Exception:  # noqa: BLE001
+            logger.exception("worker stderr reader failed")
+            for _ in proc.stderr:
+                pass
+
+    threads = [threading.Thread(target=read_stdout, daemon=True), threading.Thread(target=read_stderr, daemon=True)]
+    for t in threads:
         t.start()
-        started = time.time()
-        reason = None
-        while proc.poll() is None:
-            if cancel is not None and cancel.is_set():
-                reason = "cancelled"
-            elif timeout_s and time.time() - started > timeout_s:
-                reason = f"timed out after {timeout_s:.0f}s"
-            if reason:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=20)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                break
-            time.sleep(0.2)
-        proc.wait()
+    started = time.time()
+    reason = None
+    while proc.poll() is None:
+        if cancel is not None and cancel.is_set():
+            reason = "cancelled"
+        elif timeout_s and time.time() - started > timeout_s:
+            reason = f"timed out after {timeout_s:.0f}s"
+        if reason:
+            proc.terminate()
+            try:
+                proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            break
+        time.sleep(0.2)
+    proc.wait()
+    for t in threads:
         t.join(timeout=10)
+    log.close()
     if reason:
         raise GPUBackendError(f"GPU worker {reason}")
     errors = [e for e in events if e.get("type") == "error"]
@@ -193,10 +307,7 @@ def run_worker(spec: Dict[str, Any], *, on_event: Optional[Callable[[Dict[str, A
         code = errors[-1].get("code") if errors else None
         tail = ""
         if not errors:
-            try:
-                tail = " | log tail: " + log_path.read_text()[-600:]
-            except OSError:
-                pass
+            tail = " | log tail: " + log.tail()
         raise GPUBackendError(f"GPU worker failed ({code or 'exit ' + str(proc.returncode)}): {msg}{tail}")
     result_path = out_dir / "result.json"
     if not result_path.is_file():
@@ -232,7 +343,7 @@ class BraxMJXBackend:
         spec = build_job_spec(gpu_env_id=gpu_env, reward_spec=reward_spec_from_policy(reward_policy),
                               total_timesteps=total_timesteps, seed=seed, output_dir=str(out_dir),
                               num_envs=compute.get("num_envs"), ppo=compute.get("ppo"),
-                              require_gpu=compute.get("require_gpu", True), **spec_kwargs)
+                              env_config=compute.get("env_config"), require_gpu=compute.get("require_gpu", True), **spec_kwargs)
         best = [float("-inf")]
         n_envs = [spec.get("num_envs")]
 
