@@ -8,7 +8,8 @@ from typing import List, Tuple, Dict, Any, Optional
 import gymnasium as gym
 import numpy as np
 
-from rewards.expression import parse_expression, evaluate_expression
+from rewards.expression import parse_expression, evaluate_expression, iter_state_refs
+from rewards.state_schema import get_schema
 from rewards.derived_info import add_derived_info
 
 from rewards.policy_manager import (
@@ -52,9 +53,15 @@ def validate_candidate_static(candidate: RewardCandidateDraft, environment_id: s
     forge_block = env_info.get("forge", {})
     valid_info_keys = {iv["key"] for iv in forge_block.get("infoVariables", [])}
 
+    state_schema = get_schema(environment_id)
+
     for term in candidate.terms:
         try:
             tree = parse_expression(term.expression)
+            if state_schema is not None:
+                errors.extend(f"Term '{term.name}': {msg}" for msg in state_schema.validate_tree(tree))
+            elif any(True for _ in iter_state_refs(tree)):
+                errors.append(f"Term '{term.name}': {environment_id} has no named state variables; use obs[i], action[i] or info[\"key\"]")
             for node in ast.walk(tree):
                 if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
                     if node.value.id in ("obs", "prev_obs"):
@@ -100,6 +107,7 @@ def _run_dry_run_worker(
         env = gym.make(environment_id)
     except Exception as e:
         return [f"Failed to instantiate gym environment {environment_id}: {e}"], [], 0.0
+    state_schema = get_schema(environment_id)
 
     parsed_trees = {}
     for t in terms_dict_list:
@@ -143,6 +151,7 @@ def _run_dry_run_worker(
                             "info": step_info,
                             "t": float(step + 1),
                             "original_reward": float(reward),
+                            "state": state_schema.extract(next_obs, step_info) if state_schema else {},
                         }
                         val = evaluate_expression(parsed_trees[name], ctx)
                         if not math.isfinite(val):
@@ -164,6 +173,7 @@ def _run_dry_run_worker(
                     "original_reward": float(reward),
                     "info": step_info,
                     "t": float(step + 1),
+                    "state": state_schema.extract(next_obs, step_info) if state_schema else {},
                 })
 
                 prev_obs = next_obs

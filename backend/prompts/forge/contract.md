@@ -28,6 +28,7 @@ Draft a `GoalContractDraft` containing:
    - Vary structural strategies (e.g. potential-based shaping vs progress thresholds vs velocity matching), not trivial weight nudges.
    - Set `base_reward_mode` to "replace" (or "add" if augmenting default task reward).
    - Each term must specify `name`, `expression`, `weight`, and `intent`.
+   - When the environment context lists named state variables, write reward terms with `state["torso_z"]` / `state["joint_pos"][2]` instead of guessing `obs[i]` indices.
 5. `training_timesteps` (optional): PPO steps per search candidate, {{DEFAULT_TIMESTEPS}} by default for this env.
    - Lower it for behaviours default PPO picks up quickly (e.g. flips, spinning, standing still); raise it for hard locomotion.
    - Range 20000-2000000. Omit to use the default.

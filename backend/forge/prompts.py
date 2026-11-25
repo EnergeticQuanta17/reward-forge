@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Dict, Any, Optional
 
 from rewards.expression import GRAMMAR_DOC
+from rewards.state_schema import get_schema
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,10 @@ def format_env_context(environment_id: str) -> str:
         lines.append(f"\nAction Space: Discrete({n}) with integer values 0 to {n-1}")
     elif act_space.get("shape"):
         lines.append(f"\nAction Space: Continuous vector shape {act_space['shape']}")
+
+    state_schema = get_schema(environment_id)
+    if state_schema is not None:
+        lines.append("\n" + state_schema.describe())
 
     info_vars = forge_block.get("infoVariables", [])
     if info_vars:

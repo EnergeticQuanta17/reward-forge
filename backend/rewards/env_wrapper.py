@@ -12,7 +12,8 @@ from typing import Dict, Any, List, Optional, Tuple
 from rewards.policy_manager import RewardPolicy, RewardRule
 
 from .expression import evaluate_expression
-from .derived_info import add_derived_info
+from .derived_info import add_derived_info, _env_id
+from .state_schema import get_schema
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,9 @@ class CustomRewardWrapper(gym.Wrapper):
 
         # Track previous observations for delta calculations
         self.prev_observation = None
+
+        # Named state variables (state["torso_z"] ...) for envs that declare a schema
+        self.state_schema = get_schema(_env_id(env))
 
         # Statistics
         self.total_custom_reward = 0.0
@@ -117,6 +121,7 @@ class CustomRewardWrapper(gym.Wrapper):
                     "original_reward": float(original_reward),
                     "info": info,
                     "t": float(self.step_count),
+                    "state": self._state(observation, info),
                 }
                 step_fit = evaluate_expression(fitness_spec["per_step_expression"], context)
                 self.fitness_step_values.append(step_fit)
@@ -148,6 +153,12 @@ class CustomRewardWrapper(gym.Wrapper):
 
         self.prev_observation = observation
         return observation, total_reward, terminated, truncated, info
+
+    def _state(self, observation, info) -> Dict[str, Any]:
+        """Named state variables for this step ({} when the env has no schema)."""
+        if self.state_schema is None:
+            return {}
+        return self.state_schema.extract(observation, info if isinstance(info, dict) else {})
 
     def _calculate_custom_reward(
         self,
@@ -182,6 +193,7 @@ class CustomRewardWrapper(gym.Wrapper):
                         "original_reward": float(original_reward),
                         "info": info if isinstance(info, dict) else {},
                         "t": float(t),
+                        "state": self._state(observation, info),
                     })
                     contribution = rule.reward * val
                     if not np.isfinite(contribution):

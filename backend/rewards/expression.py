@@ -6,8 +6,19 @@ import re
 from functools import lru_cache
 import numpy as np
 
+def _checked_pow(base, exponent):
+    """``base ** exponent`` that never silently produces a complex number.
+
+    Python returns a complex for a negative base with a non-integer exponent, which the rest
+    of the interpreter (and the JAX compiler) cannot represent. Treat it as a domain error.
+    """
+    if base < 0 and math.isfinite(base) and exponent != math.floor(exponent):
+        raise ValueError("Negative base with a non-integer exponent.")
+    return operator.pow(base, exponent)
+
+
 _BINARY = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
-           ast.Div: operator.truediv, ast.Pow: operator.pow}
+           ast.Div: operator.truediv, ast.Pow: _checked_pow}
 _COMPARE = {ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt,
             ast.GtE: operator.ge, ast.Eq: operator.eq, ast.NotEq: operator.ne}
 _FUNCTIONS = {"abs": (abs, 1, 1), "min": (min, 2, 8), "max": (max, 2, 8),
@@ -15,12 +26,45 @@ _FUNCTIONS = {"abs": (abs, 1, 1), "min": (min, 2, 8), "max": (max, 2, 8),
               "cos": (math.cos, 1, 1), "clip": (lambda x, low, high: max(low, min(high, x)), 3, 3)}
 _ARRAYS = {"obs", "prev_obs", "action"}
 INFO_KEY_RE = re.compile(r"^[a-z_][a-z0-9_]{0,40}$")
+STATE_NAME_RE = INFO_KEY_RE
+MAX_INDEX = 65535
+
+
+def state_ref(node):
+    """Return ``(name, index_or_None)`` if ``node`` is ``state["name"]`` or ``state["name"][i]``, else None."""
+    index = None
+    inner = node
+    if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and type(node.slice.value) is int \
+            and isinstance(node.value, ast.Subscript):
+        index = node.slice.value
+        inner = node.value
+    if (isinstance(inner, ast.Subscript) and isinstance(inner.value, ast.Name) and inner.value.id == "state"
+            and isinstance(inner.slice, ast.Constant) and type(inner.slice.value) is str
+            and STATE_NAME_RE.match(inner.slice.value)):
+        if index is not None and not 0 <= index <= MAX_INDEX:
+            return None
+        return inner.slice.value, index
+    return None
+
+
+def iter_state_refs(tree):
+    """Yield ``(name, index_or_None)`` for every named-state reference in a parsed expression."""
+    skip = set()
+    for node in ast.walk(tree):
+        if id(node) in skip:
+            continue
+        ref = state_ref(node)
+        if ref is not None:
+            if isinstance(node.value, ast.Subscript):
+                skip.add(id(node.value))
+            yield ref
 
 GRAMMAR_DOC = """Allowed variables:
 - obs[i]: current observation vector elements (integer index i >= 0)
 - prev_obs[i]: previous observation vector elements (integer index i >= 0)
 - action[i]: current action vector elements (integer index i >= 0)
 - info["key"]: scalar numeric environment info metrics (string key matching ^[a-z_][a-z0-9_]{0,40}$)
+- state["name"] / state["name"][i]: named physical state variables (only for environments that list them; scalar variables take no index, vector variables need an index)
 - t: step index within the current episode (float)
 - original_reward: default environment reward for this step
 
@@ -59,6 +103,8 @@ def parse_expression(expression):
                 raise ValueError("Formula constants must be finite.")
         elif isinstance(node, ast.Name) and node.id in ("original_reward", "t"):
             pass
+        elif state_ref(node) is not None:
+            pass
         elif isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id in _ARRAYS:
             if not isinstance(node.slice, ast.Constant) or type(node.slice.value) is not int or not 0 <= node.slice.value <= 65535:
                 raise ValueError("Use a non-negative integer index, such as obs[0].")
@@ -93,7 +139,7 @@ def parse_expression(expression):
             check(node.body)
             check(node.orelse)
         else:
-            raise ValueError("Use obs[i], prev_obs[i], action[i], info[\"key\"], t, original_reward, arithmetic, comparisons, or abs/min/max/clip/sqrt/sin/cos.")
+            raise ValueError("Use obs[i], prev_obs[i], action[i], info[\"key\"], state[\"name\"], t, original_reward, arithmetic, comparisons, or abs/min/max/clip/sqrt/sin/cos.")
     try:
         check(tree.body)
     except (OverflowError, TypeError) as exc:
@@ -111,6 +157,20 @@ def evaluate_expression(expression, context):
                 raise ValueError(f"Missing context variable: {node.id}")
             return float(context[node.id])
         if isinstance(node, ast.Subscript):
+            ref = state_ref(node)
+            if ref is not None:
+                name, index = ref
+                state_dict = context.get("state")
+                if not isinstance(state_dict, dict) or name not in state_dict:
+                    raise ValueError(f"Missing state variable: {name}")
+                value = state_dict[name]
+                if index is None:
+                    if np.ndim(value) != 0:
+                        raise ValueError(f'state["{name}"] is a vector; index it, e.g. state["{name}"][0]')
+                    return float(value)
+                if np.ndim(value) != 1:
+                    raise ValueError(f'state["{name}"] is a scalar and cannot be indexed')
+                return float(value[index])
             if node.value.id == "info":
                 info_dict = context.get("info")
                 if not isinstance(info_dict, dict) or node.slice.value not in info_dict:
