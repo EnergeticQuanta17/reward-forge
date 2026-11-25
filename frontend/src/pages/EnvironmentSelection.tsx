@@ -25,6 +25,8 @@ import {
 
 // Import the compatibility configuration
 import compatibilityConfig from "@/config/environment-algorithm-compatibility.json";
+import { GpuEnvPicker } from "@/components/GpuEnvPicker";
+import { GPU_ALGORITHM, GPU_BADGE_LABEL, GPU_CATEGORY_ID, GpuEnvConfig, useGpuEnvCatalog } from "@/lib/gpuEnvs";
 
 // Types for the configuration
 interface AlgorithmCompatibility {
@@ -68,6 +70,7 @@ const EnvironmentSelection = () => {
   const { state: trainingState, selectEnvironment } = useTrainingState();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
+  const { data: gpuEnvs } = useGpuEnvCatalog();
   const [configData, setConfigData] = useState<typeof compatibilityConfig>(compatibilityConfig);
 
   if (!configData) {
@@ -98,13 +101,17 @@ const EnvironmentSelection = () => {
     ...Object.entries(configData.categories).map(([id, categoryConfig]) => ({
       id: categoryConfig.name,
       label: categoryConfig.name
-    }))
+    })),
+    ...(gpuEnvs?.length ? [{ id: GPU_CATEGORY_ID, label: `${GPU_BADGE_LABEL} (${gpuEnvs.length})` }] : [])
   ];
+  const showGpuPicker = selectedCategory === GPU_CATEGORY_ID || (selectedCategory === "all" && searchTerm.trim() !== "");
+  const gpuOnly = selectedCategory === GPU_CATEGORY_ID;
 
   const filteredEnvironments = environments.filter(env => {
     const matchesSearch = env.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
                          env.description.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCategory = selectedCategory === "all" || env.category === selectedCategory;
+    if (gpuOnly) return false;
     return matchesSearch && matchesCategory;
   });
 
@@ -139,6 +146,15 @@ const EnvironmentSelection = () => {
       description: `${environment.name} is ready. Choose an algorithm next.`,
     });
     console.log('[EnvironmentSelection] About to navigate to dashboard');
+    navigate("/dashboard");
+  };
+
+  const handleSelectGpuEnvironment = (env: GpuEnvConfig) => {
+    selectEnvironment(env.id);
+    toast({
+      title: "GPU environment selected",
+      description: `${env.name} trains with ${GPU_ALGORITHM} on the mjx backend (the only algorithm it supports).`,
+    });
     navigate("/dashboard");
   };
 
@@ -179,7 +195,7 @@ const EnvironmentSelection = () => {
           query={searchTerm}
           onQueryChange={setSearchTerm}
           placeholder="Search environments"
-          resultCount={filteredEnvironments.length}
+          resultCount={gpuOnly ? gpuEnvs?.length ?? 0 : filteredEnvironments.length}
           resultLabel={filteredEnvironments.length === 1 ? "environment" : "environments"}
           summary={<ExperimentSummary />}
           filters={
@@ -194,6 +210,16 @@ const EnvironmentSelection = () => {
             </Tabs>
           }
         >
+
+        {showGpuPicker && (
+          <section className="space-y-3" aria-label="GPU environments">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold">MuJoCo GPU (MJX)</h2>
+              <Badge variant="outline" className="text-xs">PPO only · runs through the gflow GPU scheduler</Badge>
+            </div>
+            <GpuEnvPicker query={searchTerm} selectedId={trainingState.selectedEnvironment} onSelect={handleSelectGpuEnvironment} />
+          </section>
+        )}
 
         {/* Environment Grid */}
         <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
@@ -467,7 +493,7 @@ const EnvironmentSelection = () => {
           ))}
         </div>
 
-        {filteredEnvironments.length === 0 && <EmptyState icon={Gamepad2} title="No environments found" description="Try another search term or broaden the category filter." />}
+        {filteredEnvironments.length === 0 && !showGpuPicker && <EmptyState icon={Gamepad2} title="No environments found" description="Try another search term or broaden the category filter." />}
         </ResourcePickerShell>
     </div>
   );

@@ -67,6 +67,8 @@ import { IS_PUBLIC_MODE } from "@/config/public-mode";
 import { PageHeader, StatusBadge, TrainingWorkspace, EnvironmentPluginModal } from "@/components/studio";
 import { Sparkles } from "lucide-react";
 import { API_BASE } from "@/lib/backend";
+import { GpuEnvBadge } from "@/components/GpuEnvBadge";
+import { formatInt, formatVram, formatWallClock, useGpuEnv } from "@/lib/gpuEnvs";
 import { RunSetup } from "@/pages/training-studio/RunSetup";
 import { RunProgress } from "@/pages/training-studio/RunProgress";
 import { RunResults } from "@/pages/training-studio/RunResults";
@@ -142,6 +144,10 @@ const Dashboard = () => {
   );
 
   const { toast } = useToast();
+  const gpuEnv = useGpuEnv(trainingState.selectedEnvironment);
+  const [mjxLive, setMjxLive] = useState<{ stepsPerS?: number; step?: number; total?: number } | null>(null);
+  // num_envs override for GPU (mjx) runs; null = the env's catalog default.
+  const [gpuNumEnvs, setGpuNumEnvs] = useState<number | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasInitializedRef = useRef(false);
@@ -337,6 +343,13 @@ const Dashboard = () => {
         setStudio((state) => state.phase === "starting"
           ? reduceStudioEvent(state, { type: "START_ACCEPTED", sessionId: state.sessionId })
           : state);
+        if (message.data.backend === "mjx") {
+          setMjxLive({
+            stepsPerS: message.data.steps_per_second ?? undefined,
+            step: message.data.current_timestep,
+            total: message.data.total_timesteps,
+          });
+        }
         updateMetrics({
           // A training update is also emitted while an episode is running.
           // Only completed episodes belong in the reward series.
@@ -1058,7 +1071,10 @@ const Dashboard = () => {
         environment: trainingState.selectedEnvironment,
         algorithm: trainingState.selectedAlgorithm,
         episodes: numEpisodes,
-        hyperparameters: hyperparameters[trainingState.selectedAlgorithm as AlgorithmId],
+        // GPU (mjx) runs use the env's tuned Brax PPO config; only num_envs is overridden here.
+        hyperparameters: gpuEnv
+          ? { num_envs: gpuNumEnvs ?? gpuEnv.gpu_backend.default_num_envs }
+          : hyperparameters[trainingState.selectedAlgorithm as AlgorithmId],
         reward_policy_id: selectedRewardPolicyId || undefined, // Include custom reward policy if selected
         success_threshold: successThreshold ?? undefined,
         auto_demo: false
@@ -1455,6 +1471,41 @@ const Dashboard = () => {
   const renderAlgorithmHyperparameters = () => {
     if (!trainingState.selectedAlgorithm) return null;
 
+    if (gpuEnv) {
+      const wall = formatWallClock(gpuEnv.gpu_backend);
+      return (
+        <div className="space-y-4" data-testid="gpu-run-settings">
+          <div className="flex items-center gap-2">
+            <h3 className="font-semibold">PPO on the GPU (mjx)</h3>
+            <GpuEnvBadge />
+          </div>
+          <div className="space-y-3 rounded-lg bg-primary/5 p-4">
+            <div>
+              <Label className="text-xs">Parallel environments (num_envs)</Label>
+              <Input
+                type="number"
+                min={1}
+                step={256}
+                value={gpuNumEnvs ?? gpuEnv.gpu_backend.default_num_envs}
+                onChange={(e) => {
+                  const v = parseInt(e.target.value, 10);
+                  if (!isNaN(v) && v > 0) setGpuNumEnvs(v);
+                }}
+                className="mt-1"
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Default for {gpuEnv.name}: {formatInt(gpuEnv.gpu_backend.default_num_envs)}. More envs use more VRAM ({formatVram(gpuEnv.gpu_backend.vram_estimate_mb)}).
+              </p>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Step budget default: {formatInt(gpuEnv.gpu_backend.default_num_timesteps)} env steps. Expected wall-clock: {wall.text}.
+              Other PPO hyperparameters come from the environment's tuned Brax configuration; the algorithm is fixed to PPO.
+            </p>
+          </div>
+        </div>
+      );
+    }
+
     const algorithmId = trainingState.selectedAlgorithm as AlgorithmId;
     const paramConfigs = getHyperparameters(algorithmId);
 
@@ -1566,6 +1617,13 @@ const Dashboard = () => {
               />
               <Badge variant="outline"><Gamepad2 className="mr-1 size-3" />{trainingState.selectedEnvironment}</Badge>
               <Badge variant="outline"><Brain className="mr-1 size-3" />{trainingState.selectedAlgorithm}</Badge>
+              {gpuEnv && <GpuEnvBadge />}
+              {gpuEnv && (
+                <span className="font-mono text-[0.6875rem] text-muted-foreground" data-testid="mjx-live-stats">
+                  mjx · {formatInt(gpuNumEnvs ?? gpuEnv.gpu_backend.default_num_envs)} envs
+                  {mjxLive?.stepsPerS != null && ` · ${formatInt(mjxLive.stepsPerS)} steps/s`}
+                </span>
+              )}
               {!IS_PUBLIC_MODE && <span className="font-mono text-[0.6875rem] text-muted-foreground" title="Session id">{trainingState.sessionId ?? "session pending"}</span>}
             </>
           }

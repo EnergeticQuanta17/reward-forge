@@ -34,6 +34,7 @@ import { ReflectionFeed } from "./ReflectionFeed";
 import { WaitingForAgentCard } from "./WaitingForAgentCard";
 import { getForgeVerdict, fmtSigned, fmtValue, VERDICT_COPY } from "./forge-verdict";
 import { toast } from "@/hooks/use-toast";
+import { MjxRunChips } from "./MjxRunInfo";
 
 function toStudioStatus(status: string): StudioStatus {
   switch (status) {
@@ -195,6 +196,7 @@ export default function ForgeRun({
             <Badge variant="outline" className="font-mono text-xs">
               {forge.environment_id}
             </Badge>
+            <MjxRunChips forge={forge} />
             <StatusBadge status={toStudioStatus(forge.status)} label={forge.status} />
             {showResultBadge ? (
               <Tooltip>

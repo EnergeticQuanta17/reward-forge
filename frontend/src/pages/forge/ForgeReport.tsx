@@ -1,4 +1,5 @@
 import { useState, useMemo, type ReactNode } from "react";
+import { MjxProvenanceLine } from "./MjxRunInfo";
 import { Link } from "react-router-dom";
 import {
   Crown,
@@ -527,6 +528,8 @@ export function ForgeReport({ forge }: ForgeReportProps) {
           </div>
         )}
       </section>
+
+      <MjxProvenanceLine forge={forge} />
 
       {/* 5. Details on demand */}
       <section aria-label="Report details" className="overflow-hidden rounded-xl border border-border bg-card">

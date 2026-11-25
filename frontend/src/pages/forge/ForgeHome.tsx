@@ -41,6 +41,9 @@ import {
   useDeleteForge,
   type ForgeSummary,
 } from "./forge-data";
+import { GpuEnvBadge } from "@/components/GpuEnvBadge";
+import { GpuEnvPicker } from "@/components/GpuEnvPicker";
+import { GPU_ALGORITHM, isGpuEnvId, useGpuEnv } from "@/lib/gpuEnvs";
 
 function toStudioStatus(status: string): StudioStatus {
   switch (status) {
@@ -199,7 +202,7 @@ export default function ForgeHome() {
   const [goal, setGoal] = useState(() => searchParams.get("goal") ?? "");
   const [selectedEnv, setSelectedEnv] = useState(() => {
     const env = searchParams.get("env");
-    return env && ENVIRONMENTS.some((e) => e.id === env) ? env : "Hopper-v5";
+    return env && (ENVIRONMENTS.some((e) => e.id === env) || isGpuEnvId(env)) ? env : "Hopper-v5";
   });
   const [selectedPreset, setSelectedPreset] = useState(() => {
     const preset = searchParams.get("preset");
@@ -245,10 +248,24 @@ export default function ForgeHome() {
     setTimeout(() => setCopiedCmd(null), 2000);
   };
 
-  const currentEnv = useMemo(
-    () => ENVIRONMENTS.find((e) => e.id === selectedEnv) || ENVIRONMENTS[0],
-    [selectedEnv]
-  );
+  const gpuEnv = useGpuEnv(selectedEnv);
+  const currentEnv = useMemo(() => {
+    const builtin = ENVIRONMENTS.find((e) => e.id === selectedEnv);
+    if (builtin) return builtin;
+    if (gpuEnv) {
+      const shape = (v?: number[]) => (v?.length ? `(${v.join(", ")})` : "");
+      return {
+        id: gpuEnv.id,
+        name: gpuEnv.name,
+        domain: "GPU · MJX",
+        description: gpuEnv.description,
+        obs: `${gpuEnv.observation_space?.shape?.[0] ?? gpuEnv.observation_space?.dict_shapes?.state?.[0] ?? "?"} obs`,
+        action: `Box${shape(gpuEnv.action_space?.shape)}`,
+        defaultAlgo: GPU_ALGORITHM,
+      };
+    }
+    return ENVIRONMENTS[0];
+  }, [selectedEnv, gpuEnv]);
 
   const handleSelectExample = (eg: (typeof EXAMPLE_GOALS)[0]) => {
     setGoal(eg.goal);
@@ -257,6 +274,10 @@ export default function ForgeHome() {
 
   const handleDraft = async (opts?: { force?: boolean }) => {
     if (!goalValid || draftMutation.isPending || isSubmittingRef.current) return;
+    if (gpuEnv && !gpuEnv.forge?.supported) {
+      toast({ title: "Not available for Reward Forge", description: gpuEnv.forge?.reason ?? "This GPU environment has no forge support.", variant: "destructive" });
+      return;
+    }
     if (selectedEngine === "agent" && !agentConnected && !opts?.force) {
       // No agent connected yet: show setup instructions first instead of a draft that waits 30 min.
       setConfirmAgentDraft(true);
@@ -459,6 +480,17 @@ export default function ForgeHome() {
             })}
           </div>
         </div>
+
+        {/* GPU (MJX) environments: only those with forge support are selectable */}
+        <details className="rounded-xl border border-border/70 bg-card/40 px-4 py-3" open={isGpuEnvId(selectedEnv) || undefined}>
+          <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium">
+            <span className="flex items-center gap-2">GPU environments <GpuEnvBadge /></span>
+            <span className="text-xs text-muted-foreground">PPO only · Reward Forge needs a registered state schema</span>
+          </summary>
+          <div className="pt-4">
+            <GpuEnvPicker compact forgeMode selectedId={selectedEnv} onSelect={(env) => setSelectedEnv(env.id)} />
+          </div>
+        </details>
 
         {/* Advanced options: collapsed so the default flow is just goal -> go */}
         {!IS_PUBLIC_MODE && (

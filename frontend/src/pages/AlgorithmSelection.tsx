@@ -24,6 +24,8 @@ import {
 
 // Import the compatibility configuration
 import compatibilityConfig from "@/config/environment-algorithm-compatibility.json";
+import { GPU_ALGORITHM, isGpuEnvId } from "@/lib/gpuEnvs";
+import { GpuEnvBadge } from "@/components/GpuEnvBadge";
 
 interface BaseAlgorithm {
   id: string;
@@ -184,6 +186,15 @@ const AlgorithmSelection = () => {
 
   // Filter algorithms based on environment compatibility
   const getCompatibleAlgorithms = (): ExtendedAlgorithm[] => {
+    if (isGpuEnvId(trainingState.selectedEnvironment)) {
+      // mjx (GPU) backend: Brax PPO is the only implemented algorithm.
+      return algorithms.map(algo => ({
+        ...algo,
+        isCompatible: algo.id === GPU_ALGORITHM,
+        isRecommended: algo.id === GPU_ALGORITHM,
+        incompatibilityReason: algo.id === GPU_ALGORITHM ? "" : "GPU (MJX) environments train with PPO only"
+      }));
+    }
     if (!selectedEnvironmentConfig) {
       return algorithms.map(algo => ({
         ...algo,
@@ -263,7 +274,7 @@ const AlgorithmSelection = () => {
           eyebrow="Build / Algorithm"
           title="Choose a learning algorithm"
           description={`Compare compatible learners for ${trainingState.selectedEnvironment} before committing compute.`}
-          meta={<StatusBadge status="draft" label={`Selected · ${trainingState.selectedAlgorithm}`} />}
+          meta={<><StatusBadge status="draft" label={`Selected · ${trainingState.selectedAlgorithm}`} />{isGpuEnvId(trainingState.selectedEnvironment) && <GpuEnvBadge />}</>}
           actions={
           <Button 
             onClick={() => navigate("/custom-algorithm-upload")}

@@ -3,6 +3,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect, Rea
 
 // Import the compatibility configuration to handle auto-selection
 import compatibilityConfig from "@/config/environment-algorithm-compatibility.json";
+import { GPU_ALGORITHM, isGpuEnvId } from "@/lib/gpuEnvs";
 import { useWebSocket } from "@/context/WebSocketContext";
 
 // Type for algorithm compatibility info
@@ -508,7 +509,10 @@ export const TrainingProvider: React.FC<{ children: ReactNode }> = ({ children }
       const environmentConfig = compatibilityConfig.environments[environment];
       let newAlgorithm = prev.selectedAlgorithm;
 
-      if (environmentConfig) {
+      if (isGpuEnvId(environment)) {
+        // The mjx GPU backend implements PPO only.
+        newAlgorithm = GPU_ALGORITHM;
+      } else if (environmentConfig) {
         const currentAlgoCompatibility = environmentConfig.compatibleAlgorithms[prev.selectedAlgorithm] as AlgorithmCompatibility;
         if (!currentAlgoCompatibility?.compatible) {
           const recommendedAlgo = Object.entries(environmentConfig.compatibleAlgorithms)
