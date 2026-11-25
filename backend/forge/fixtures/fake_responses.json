@@ -454,5 +454,229 @@
         }
       ]
     }
+  },
+  "Brax-Hopper": {
+    "contract": {
+      "interpretation": "Offline fixture contract: hop forward while staying upright on the GPU Hopper (no model call).",
+      "fitness": {
+        "description": "Mean forward velocity (offline fixture)",
+        "per_step_expression": "info[\"x_velocity\"]",
+        "aggregate": "mean",
+        "direction": "maximize"
+      },
+      "ambiguities": [],
+      "training_timesteps": 1000000,
+      "candidates": [
+        {
+          "label": "Forward hop",
+          "strategy": "Forward velocity with a healthy bonus and control cost.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "forward",
+              "expression": "state[\"forward_vel\"]",
+              "weight": 1.0,
+              "intent": "move forward"
+            },
+            {
+              "name": "healthy",
+              "expression": "1.0",
+              "weight": 1.0,
+              "intent": "stay alive"
+            },
+            {
+              "name": "ctrl",
+              "expression": "-(action[0]*action[0] + action[1]*action[1] + action[2]*action[2])",
+              "weight": 0.001,
+              "intent": "small torques"
+            }
+          ]
+        },
+        {
+          "label": "Upright forward",
+          "strategy": "Forward velocity gated by an upright torso.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "forward",
+              "expression": "state[\"forward_vel\"]",
+              "weight": 1.0,
+              "intent": "move forward"
+            },
+            {
+              "name": "upright",
+              "expression": "-abs(state[\"torso_pitch\"])",
+              "weight": 0.5,
+              "intent": "keep the torso upright"
+            }
+          ]
+        },
+        {
+          "label": "Tall hopper",
+          "strategy": "Reward torso height above 1.0 plus survival.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "height",
+              "expression": "state[\"torso_z\"] - 1.0",
+              "weight": 2.0,
+              "intent": "stay tall"
+            },
+            {
+              "name": "healthy",
+              "expression": "1.0",
+              "weight": 1.0,
+              "intent": "stay alive"
+            }
+          ]
+        }
+      ]
+    },
+    "reflection": {
+      "analysis": "Offline fixture reflection for Brax-Hopper (no model call).",
+      "per_candidate": [
+        {
+          "candidate_id": "cand_0",
+          "verdict": "promising",
+          "reason": "Fixture: highest fitness in the generation."
+        },
+        {
+          "candidate_id": "cand_1",
+          "verdict": "weak",
+          "reason": "Fixture: lower fitness than cand_0."
+        }
+      ],
+      "next_candidates": [
+        {
+          "label": "Forward hop v2",
+          "strategy": "Higher forward weight.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "forward",
+              "expression": "state[\"forward_vel\"]",
+              "weight": 2.0,
+              "intent": "move forward"
+            },
+            {
+              "name": "healthy",
+              "expression": "1.0",
+              "weight": 1.0,
+              "intent": "stay alive"
+            }
+          ],
+          "parent_candidate_id": "cand_0"
+        }
+      ]
+    }
+  },
+  "Playground-Go1JoystickFlatTerrain": {
+    "contract": {
+      "interpretation": "Offline fixture contract: walk forward in the commanded direction without falling (no model call).",
+      "fitness": {
+        "description": "Mean forward body velocity (offline fixture; the MJX evaluator reports the env's native return)",
+        "per_step_expression": "state[\"base_lin_vel\"][0]",
+        "aggregate": "mean",
+        "direction": "maximize"
+      },
+      "ambiguities": [],
+      "training_timesteps": 1000000,
+      "candidates": [
+        {
+          "label": "Track forward",
+          "strategy": "Reward forward body velocity and staying upright.",
+          "base_reward_mode": "add",
+          "terms": [
+            {
+              "name": "forward",
+              "expression": "state[\"base_lin_vel\"][0]",
+              "weight": 1.0,
+              "intent": "move forward"
+            },
+            {
+              "name": "upright",
+              "expression": "state[\"up_z\"] - 1.0",
+              "weight": 1.0,
+              "intent": "stay upright"
+            }
+          ]
+        },
+        {
+          "label": "Stable height",
+          "strategy": "Reward trunk height near standing and low yaw drift.",
+          "base_reward_mode": "add",
+          "terms": [
+            {
+              "name": "height",
+              "expression": "-abs(state[\"torso_z\"] - 0.27)",
+              "weight": 2.0,
+              "intent": "hold standing height"
+            },
+            {
+              "name": "yaw",
+              "expression": "-abs(state[\"base_ang_vel\"][2])",
+              "weight": 0.2,
+              "intent": "avoid spinning"
+            }
+          ]
+        },
+        {
+          "label": "Calm legs",
+          "strategy": "Forward velocity with a joint-velocity penalty.",
+          "base_reward_mode": "add",
+          "terms": [
+            {
+              "name": "forward",
+              "expression": "state[\"base_lin_vel\"][0]",
+              "weight": 1.0,
+              "intent": "move forward"
+            },
+            {
+              "name": "calm",
+              "expression": "-abs(state[\"joint_vel\"][0])",
+              "weight": 0.01,
+              "intent": "calm hips"
+            }
+          ]
+        }
+      ]
+    },
+    "reflection": {
+      "analysis": "Offline fixture reflection for Playground-Go1JoystickFlatTerrain (no model call).",
+      "per_candidate": [
+        {
+          "candidate_id": "cand_0",
+          "verdict": "promising",
+          "reason": "Fixture: highest fitness in the generation."
+        },
+        {
+          "candidate_id": "cand_1",
+          "verdict": "weak",
+          "reason": "Fixture: lower fitness than cand_0."
+        }
+      ],
+      "next_candidates": [
+        {
+          "label": "Track forward v2",
+          "strategy": "Higher forward weight.",
+          "base_reward_mode": "add",
+          "terms": [
+            {
+              "name": "forward",
+              "expression": "state[\"base_lin_vel\"][0]",
+              "weight": 2.0,
+              "intent": "move forward"
+            },
+            {
+              "name": "upright",
+              "expression": "state[\"up_z\"] - 1.0",
+              "weight": 1.0,
+              "intent": "stay upright"
+            }
+          ],
+          "parent_candidate_id": "cand_0"
+        }
+      ]
+    }
   }
 }

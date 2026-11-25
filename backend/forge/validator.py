@@ -40,6 +40,16 @@ def validate_candidate_static(candidate: RewardCandidateDraft, environment_id: s
 
     ref = _load_env_reference()
     env_info = ref.get("environments", {}).get(environment_id, {})
+    from training.trainer_backends import is_gpu_env
+    if not env_info and is_gpu_env(environment_id):
+        # GPU catalog envs are not in the frontend reference: take the dimensions from the env config.
+        try:
+            from training.config_loader import get_config_manager
+            cfg = get_config_manager().get_environment(environment_id) or {}
+            env_info = {"observation": {"shape": cfg.get("observation_space", {}).get("shape", [])},
+                        "action": {"shape": cfg.get("action_space", {}).get("shape", [])}}
+        except Exception:  # noqa: BLE001
+            env_info = {}
     obs_block = env_info.get("observation", env_info.get("observation_space", {}))
     obs_space = obs_block.get("space", obs_block)
     obs_shape = obs_space.get("shape", [])
@@ -214,6 +224,10 @@ def validate_candidate_dry_run(
     terms_dict = [t.model_dump() for t in candidate.terms]
     fitness_dict = fitness_spec.model_dump() if fitness_spec else None
 
+    from training.trainer_backends import is_gpu_env
+    if is_gpu_env(environment_id):
+        return _gpu_dry_run(candidate, environment_id)
+
     # MuJoCo environments are isolated in a separate process
     is_mujoco = "Hopper" in environment_id or "HalfCheetah" in environment_id or "Humanoid" in environment_id
     if is_mujoco:
@@ -235,6 +249,16 @@ def validate_candidate_dry_run(
             num_episodes=3,
             max_steps=200,
         )
+
+
+def _gpu_dry_run(candidate: RewardCandidateDraft, environment_id: str) -> Tuple[List[str], List[str], float]:
+    """GPU catalog env: compile + run the terms on the MJX env on the CPU (JAX_PLATFORMS=cpu, no GPU use)."""
+    from training.backends.brax_mjx import dry_run_candidate
+    spec = {"mode": candidate.base_reward_mode,
+            "terms": [{"name": t.name, "expression": t.expression, "weight": float(t.weight)} for t in candidate.terms]}
+    res = dry_run_candidate(environment_id, spec)
+    rr = res.get("random_native_return")
+    return list(res.get("errors", [])), list(res.get("warnings", [])), float(rr) if rr is not None else 0.0
 
 
 def persist_candidate_policy(
@@ -282,6 +306,21 @@ def persist_candidate_policy(
 
 def estimate_random_fitness(environment_id: str, fitness_spec: FitnessSpec) -> Optional[float]:
     """Mean fitness of a uniform-random policy over the dry-run episodes (None if it can't be computed)."""
+    from training.trainer_backends import is_gpu_env
+    if is_gpu_env(environment_id):
+        # Evaluator of record: the Gymnasium twin when there is one (its fitness_spec applies), else the MJX env's
+        # native return (what the mjx evaluator reports as fitness).
+        from rewards.state_schema_mjx import GYM_TWINS
+        twin = GYM_TWINS.get(environment_id)
+        if twin:
+            return estimate_random_fitness(twin, fitness_spec)
+        try:
+            from training.backends.brax_mjx import dry_run_candidate
+            res = dry_run_candidate(environment_id, None, episodes=5, steps=FORGE_EVAL_MAX_STEPS)
+        except Exception:
+            return None
+        rr = res.get("random_native_return")
+        return None if res.get("errors") or rr is None else float(rr)
     probe = [{"name": "zero_probe", "expression": "0.0", "weight": 0.0}]
     fitness_dict = fitness_spec.model_dump()
     is_mujoco = "Hopper" in environment_id or "HalfCheetah" in environment_id or "Humanoid" in environment_id

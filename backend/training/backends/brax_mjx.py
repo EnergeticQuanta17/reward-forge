@@ -97,12 +97,13 @@ def build_job_spec(*, gpu_env_id: str, reward_spec: Optional[Dict[str, Any]], to
     return spec
 
 
-def progress_message(event: Dict[str, Any], session_id: Optional[str], best_reward: float) -> str:
+def progress_message(event: Dict[str, Any], session_id: Optional[str], best_reward: float,
+                     num_envs: Optional[int] = None) -> str:
     """Worker ``progress`` event -> the ``training_update`` JSON message the SB3 path publishes."""
     from utils.serialization import create_websocket_message
     reward = event.get("eval_reward")
     data = {
-        "session_id": session_id, "backend": "mjx",
+        "session_id": session_id, "backend": "mjx", "num_envs": num_envs,
         "episode": int(event.get("step", 0)), "current_timestep": int(event.get("step", 0)),
         "total_timesteps": int(event.get("total_steps", 0)),
         "average_reward": reward if reward is not None else 0.0,
@@ -233,13 +234,16 @@ class BraxMJXBackend:
                               num_envs=compute.get("num_envs"), ppo=compute.get("ppo"),
                               require_gpu=compute.get("require_gpu", True), **spec_kwargs)
         best = [float("-inf")]
+        n_envs = [spec.get("num_envs")]
 
         def on_event(ev):
+            if ev.get("type") == "start" and ev.get("num_envs"):
+                n_envs[0] = ev["num_envs"]
             if ev.get("type") == "progress" and progress_callback is not None:
                 r = ev.get("eval_reward")
                 if r is not None:
                     best[0] = max(best[0], r)
-                progress_callback(progress_message(ev, session_id, best[0] if best[0] > float("-inf") else 0.0))
+                progress_callback(progress_message(ev, session_id, best[0] if best[0] > float("-inf") else 0.0, n_envs[0]))
 
         lock = None
         if compute.get("gpu_lock", True):
@@ -281,3 +285,32 @@ def twin_evaluation(train_result: Dict[str, Any], gym_env_id: str, *, seeds: Lis
                           reward_policy=reward_policy, video_dir=video_dir, video_stem=video_stem,
                           environment_kwargs=TWIN_ENV_KWARGS.get(gym_env_id))
     return {"available": True, "parity": parity, "evaluation": ev}
+
+
+def dry_run_candidate(gpu_env_id: str, reward_spec: Optional[Dict[str, Any]], *, episodes: int = 2, steps: int = 60,
+                      timeout_s: float = 600.0) -> Dict[str, Any]:
+    """CPU-only dry run of reward terms on a GPU catalog env (forge validation; never touches the GPU/lock).
+
+    Returns {"errors", "warnings", "random_native_return", ...}. Raises GPUBackendUnavailable without venv-jax.
+    """
+    py = jax_python()
+    if not (os.path.isfile(py) and os.access(py, os.X_OK)):
+        raise GPUBackendUnavailable(f"JAX environment not found at {py}; GPU envs need venv-jax (see SETUP.md)")
+    with tempfile.TemporaryDirectory(prefix="mjx-dryrun-") as td:
+        spec_path = Path(td) / "spec.json"
+        spec_path.write_text(json.dumps({"env_id": gpu_env_id, "reward": reward_spec, "episodes": episodes,
+                                         "steps": steps}))
+        env = _clean_env({"JAX_PLATFORMS": "cpu", "CUDA_VISIBLE_DEVICES": ""})
+        try:
+            proc = subprocess.run([py, "-u", "-m", "gpu_worker.dryrun", str(spec_path)], cwd=str(BACKEND_DIR),
+                                  env=env, capture_output=True, text=True, timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            return {"errors": [f"dry run timed out after {timeout_s:.0f}s"], "warnings": [],
+                    "random_native_return": None}
+    for line in proc.stdout.splitlines():
+        if line.startswith(EVENT_PREFIX):
+            ev = json.loads(line[len(EVENT_PREFIX):])
+            if ev.get("type") == "dryrun":
+                return ev
+    return {"errors": [f"dry run produced no result (exit {proc.returncode}): {proc.stderr[-400:]}"], "warnings": [],
+            "random_native_return": None}

@@ -62,6 +62,25 @@ def install_brax_jax_shims() -> None:
             lambda v: jax.device_put(jnp.stack([jnp.asarray(v)] * len(devices)), devices[0]
                                      if len(devices) == 1 else None), tree)
     jax.device_put_replicated = _dpr
+    _install_clip_shim()
+
+
+def _install_clip_shim() -> None:
+    """jax 0.12 removed the numpy-style ``a_min``/``a_max`` keywords of ``jnp.clip`` that some Playground envs
+    (LeapCubeReorient, PandaRobotiqPushCube) still use; map them to ``min``/``max``."""
+    import jax.numpy as jnp
+    orig = jnp.clip
+    if getattr(orig, "_rls_compat", False):
+        return
+
+    def clip(arr=None, /, *args, a_min=None, a_max=None, **kw):
+        if a_min is not None:
+            kw.setdefault("min", a_min)
+        if a_max is not None:
+            kw.setdefault("max", a_max)
+        return orig(arr, *args, **kw)
+    clip._rls_compat = True
+    jnp.clip = clip
 
 
 def versions() -> dict:

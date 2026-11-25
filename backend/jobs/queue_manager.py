@@ -961,6 +961,9 @@ class JobQueueManager:
             'cumulativeRewards': update_data.get('cumulative_rewards', []),
             'movingAverages': update_data.get('moving_averages', []),
             'episodeLengths': update_data.get('episode_lengths', []),
+            # GPU (mjx) backend extras
+            **{k: update_data[k] for k in ('backend', 'num_envs', 'steps_per_second', 'current_timestep',
+                                          'total_timesteps', 'episode_length_mean') if k in update_data},
         })
 
         await self.broadcast_callback(message)

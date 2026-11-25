@@ -417,3 +417,14 @@ def test_gpu_hopper_short_run(tmp_path):
     assert proc.returncode == 0, proc.stderr[-2000:]
     r = json.loads((tmp_path / "out" / "result.json").read_text())
     assert "cuda" in r["provenance"]["gpu"]["device"].lower() or r["provenance"]["gpu"]["platform"] in ("gpu", "cuda")
+
+
+def test_clip_compat_shim_accepts_a_min_a_max():
+    import jax.numpy as jnp
+    from gpu_worker.common import install_brax_jax_shims
+    install_brax_jax_shims()
+    install_brax_jax_shims()   # idempotent
+    x = jnp.array([-2.0, 0.5, 3.0])
+    assert jnp.clip(x, a_min=-1.0, a_max=1.0).tolist() == [-1.0, 0.5, 1.0]
+    assert jnp.clip(x, -1.0, 1.0).tolist() == [-1.0, 0.5, 1.0]
+    assert jnp.clip(x, min=0.0).tolist() == [0.0, 0.5, 3.0]

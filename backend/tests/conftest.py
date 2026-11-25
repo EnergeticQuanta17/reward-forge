@@ -24,6 +24,10 @@ for _var, _name in (
 
 os.environ.setdefault("REDIS_DB", os.environ.get("TEST_REDIS_DB", "15"))
 os.environ["REWARD_POLICY_DIR"] = os.path.join(_TEST_DB_DIR, "reward_policies")
+# Private GPU lock so tests never queue behind (or block) real training/VLM jobs on this machine.
+# With RLSTUDIO_GPU_TESTS=1 (gflow runs) the real machine-wide lock is used.
+if os.environ.get("RLSTUDIO_GPU_TESTS") != "1":
+    os.environ["FORGE_GPU_LOCK_PATH"] = os.path.join(_TEST_DB_DIR, "gpu.lock")
 
 
 def pytest_configure(config):

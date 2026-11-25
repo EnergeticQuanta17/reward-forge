@@ -115,6 +115,34 @@ async def handle_create_session(connection_id: str, data: Dict[str, Any]):
         await state.manager.send_message(connection_id, error_response)
 
 
+def _gpu_default_timesteps(environment_id: str) -> int:
+    from training.config_loader import get_config_manager
+    cfg = get_config_manager().get_environment(environment_id) or {}
+    if not isinstance(cfg, dict):
+        cfg = getattr(cfg, "__dict__", {}) or {}
+    return int((cfg.get("gpu_backend") or {}).get("default_num_timesteps") or 5_000_000)
+
+
+async def _start_gpu_training(connection_id, data, session_id, environment_id, algorithm_name, hyperparameters):
+    """GPU (Brax-*/Playground-*) envs never run in-process: queue an RQ job for the mjx backend and stream it."""
+    import uuid
+    from jobs.models import CreateJobRequest
+    total = data.get("total_timesteps")
+    total = int(total) if total else _gpu_default_timesteps(environment_id)
+    session_id = session_id or f"gpu-{uuid.uuid4().hex[:12]}"
+    hp = dict(hyperparameters or {})
+    req = CreateJobRequest(name=f"{environment_id} (dashboard)", environment=environment_id,
+                           algorithm=algorithm_name or "PPO", episodes=int(data.get("episodes") or data.get("max_episodes") or 1),
+                           hyperparameters=hp, totalTimesteps=total, seed=data.get("seed"),
+                           rewardPolicyId=data.get("reward_policy_id"), tags={"session_id": session_id})
+    job = state.job_queue_manager.create_job(req)
+    state.job_queue_manager.start_watching_job(job.id, connection_id)
+    state.manager.associate_session(session_id, connection_id)
+    await state.manager.send_message(connection_id, create_websocket_message("training_start_success", {
+        "session_id": session_id, "environment": environment_id, "algorithm": algorithm_name or "PPO",
+        "hyperparameters": hp, "job_id": job.id, "backend": "mjx", "total_timesteps": total}))
+
+
 async def handle_start_training(connection_id: str, data: Dict[str, Any]):
     """Handle start training request."""
     logger.info(f"Received start_training request from connection_id={connection_id} with data={data}")
@@ -155,6 +183,11 @@ async def handle_start_training(connection_id: str, data: Dict[str, Any]):
     try:
         if session_id:
             handle_received_session_id(session_id)
+
+        from training.trainer_backends import is_gpu_env
+        if is_gpu_env(environment_id):
+            await _start_gpu_training(connection_id, data, session_id, environment_id, algorithm_name, hyperparameters)
+            return
 
         session_exists_in_rl_manager = session_id and state.rl_manager.session_exists(session_id)
 

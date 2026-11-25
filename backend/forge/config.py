@@ -54,3 +54,31 @@ LLM_PRICING: Dict[str, Dict[str, float]] = {
     "claude-3-haiku": {"input": 0.25, "output": 1.25, "cache_read": 0.025},
     "default": {"input": 4.0, "output": 20.0, "cache_read": 0.40},
 }
+
+
+# ---- GPU (mjx) catalog envs: forge-supported when the catalog marks them ("forge.supported": a state schema exists)
+GPU_SEARCH_TIMESTEPS_DEFAULT = 5_000_000   # per-candidate Brax PPO budget when the contract sets none
+                                           # (the contract field is capped at 2M; this default applies only to it)
+
+
+def _gpu_forge_envs() -> list:
+    import json
+    from pathlib import Path
+    out = []
+    cfg_dir = Path(__file__).resolve().parents[1] / "configs" / "environments"
+    for p in sorted(cfg_dir.glob("*.json")):
+        if not p.name.startswith(("Brax-", "Playground-")):
+            continue
+        try:
+            d = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        if (d.get("forge") or {}).get("supported"):
+            out.append(d.get("id") or p.stem)
+    return out
+
+
+for _env in _gpu_forge_envs():
+    FORGE_SUPPORTED_ENVS[_env] = "PPO"
+    SEARCH_TIMESTEPS[_env] = GPU_SEARCH_TIMESTEPS_DEFAULT
+    VALIDATION_TIMESTEPS[_env] = GPU_SEARCH_TIMESTEPS_DEFAULT * 2
