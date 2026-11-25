@@ -148,7 +148,14 @@ def register_schema(schema: StateSchema) -> StateSchema:
 
 
 def get_schema(env_id: Optional[str], backend: str = GYMNASIUM) -> Optional[StateSchema]:
-    return _REGISTRY.get((backend, env_id)) if env_id else None
+    """Schema for ``env_id``. GPU catalog ids (``Brax-*``/``Playground-*``) resolve to their ``mjx`` schema."""
+    if not env_id:
+        return None
+    schema = _REGISTRY.get((backend, env_id))
+    if schema is None and env_id.startswith(("Brax-", "Playground-")):
+        from . import state_schema_mjx  # noqa: F401  (registers the mjx schemas on import)
+        schema = _REGISTRY.get(("mjx", env_id)) if backend in (GYMNASIUM, "mjx") else None
+    return schema
 
 
 def registered_envs(backend: str = GYMNASIUM) -> List[str]:

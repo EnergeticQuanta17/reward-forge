@@ -1,0 +1,1235 @@
+{
+ "versions": {
+  "jax": "0.12.1",
+  "jaxlib": "0.12.1",
+  "jax-cuda13-plugin": "0.12.1",
+  "mujoco": "4.0.1",
+  "mujoco-mjx": "4.0.1",
+  "brax": "0.14.2",
+  "playground": "0.2.0",
+  "flax": "0.12.12",
+  "numpy": "2.5.5"
+ },
+ "envs": [
+  {
+   "env_id": "Brax-Hopper",
+   "suite": "brax",
+   "name": "hopper",
+   "dt": 0.00800000037997961,
+   "nq": 6,
+   "nv": 6,
+   "nu": 3,
+   "obs_shape": [
+    11
+   ],
+   "action_size": 3,
+   "group": "brax",
+   "episode_length": 1000,
+   "default_num_envs": 4096,
+   "default_num_timesteps": 6553600,
+   "policy_obs_key": null,
+   "load_s": 6.7
+  },
+  {
+   "env_id": "Brax-HalfCheetah",
+   "suite": "brax",
+   "name": "halfcheetah",
+   "dt": 0.04999999701976776,
+   "nq": 9,
+   "nv": 9,
+   "nu": 6,
+   "obs_shape": [
+    17
+   ],
+   "action_size": 6,
+   "group": "brax",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 50000000,
+   "policy_obs_key": null,
+   "load_s": 6.3
+  },
+  {
+   "env_id": "Brax-Walker2d",
+   "suite": "brax",
+   "name": "walker2d",
+   "dt": 0.00800000037997961,
+   "nq": 9,
+   "nv": 9,
+   "nu": 6,
+   "obs_shape": [
+    17
+   ],
+   "action_size": 6,
+   "group": "brax",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 50000000,
+   "policy_obs_key": null,
+   "load_s": 2.2
+  },
+  {
+   "env_id": "Brax-Ant",
+   "suite": "brax",
+   "name": "ant",
+   "dt": 0.04999999701976776,
+   "nq": 15,
+   "nv": 14,
+   "nu": 8,
+   "obs_shape": [
+    27
+   ],
+   "action_size": 8,
+   "group": "brax",
+   "episode_length": 1000,
+   "default_num_envs": 4096,
+   "default_num_timesteps": 50000000,
+   "policy_obs_key": null,
+   "load_s": 7.1
+  },
+  {
+   "env_id": "Brax-Humanoid",
+   "suite": "brax",
+   "name": "humanoid",
+   "dt": 0.015000000596046448,
+   "nq": 24,
+   "nv": 23,
+   "nu": 17,
+   "obs_shape": [
+    244
+   ],
+   "action_size": 17,
+   "group": "brax",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 50000000,
+   "policy_obs_key": null,
+   "load_s": 7.4
+  },
+  {
+   "env_id": "Brax-HumanoidStandup",
+   "suite": "brax",
+   "name": "humanoidstandup",
+   "dt": 0.015000000596046448,
+   "nq": 24,
+   "nv": 23,
+   "nu": 17,
+   "obs_shape": [
+    244
+   ],
+   "action_size": 17,
+   "group": "brax",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": null,
+   "load_s": 2.7
+  },
+  {
+   "env_id": "Playground-AcrobotSwingup",
+   "suite": "playground",
+   "name": "AcrobotSwingup",
+   "dt": 0.01,
+   "nq": 2,
+   "nv": 2,
+   "nu": 1,
+   "obs_shape": [
+    6
+   ],
+   "action_size": 1,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": null,
+   "load_s": 1.8
+  },
+  {
+   "env_id": "Playground-AcrobotSwingupSparse",
+   "suite": "playground",
+   "name": "AcrobotSwingupSparse",
+   "dt": 0.01,
+   "nq": 2,
+   "nv": 2,
+   "nu": 1,
+   "obs_shape": [
+    6
+   ],
+   "action_size": 1,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": null,
+   "load_s": 0.1
+  },
+  {
+   "env_id": "Playground-BallInCup",
+   "suite": "playground",
+   "name": "BallInCup",
+   "dt": 0.02,
+   "nq": 4,
+   "nv": 4,
+   "nu": 2,
+   "obs_shape": [
+    8
+   ],
+   "action_size": 2,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 3.5
+  },
+  {
+   "env_id": "Playground-CartpoleBalance",
+   "suite": "playground",
+   "name": "CartpoleBalance",
+   "dt": 0.01,
+   "nq": 2,
+   "nv": 2,
+   "nu": 1,
+   "obs_shape": [
+    5
+   ],
+   "action_size": 1,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.9
+  },
+  {
+   "env_id": "Playground-CartpoleBalanceSparse",
+   "suite": "playground",
+   "name": "CartpoleBalanceSparse",
+   "dt": 0.01,
+   "nq": 2,
+   "nv": 2,
+   "nu": 1,
+   "obs_shape": [
+    5
+   ],
+   "action_size": 1,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.1
+  },
+  {
+   "env_id": "Playground-CartpoleSwingup",
+   "suite": "playground",
+   "name": "CartpoleSwingup",
+   "dt": 0.01,
+   "nq": 2,
+   "nv": 2,
+   "nu": 1,
+   "obs_shape": [
+    5
+   ],
+   "action_size": 1,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.2
+  },
+  {
+   "env_id": "Playground-CartpoleSwingupSparse",
+   "suite": "playground",
+   "name": "CartpoleSwingupSparse",
+   "dt": 0.01,
+   "nq": 2,
+   "nv": 2,
+   "nu": 1,
+   "obs_shape": [
+    5
+   ],
+   "action_size": 1,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.1
+  },
+  {
+   "env_id": "Playground-CheetahRun",
+   "suite": "playground",
+   "name": "CheetahRun",
+   "dt": 0.01,
+   "nq": 9,
+   "nv": 9,
+   "nu": 6,
+   "obs_shape": [
+    17
+   ],
+   "action_size": 6,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 2.6
+  },
+  {
+   "env_id": "Playground-FingerSpin",
+   "suite": "playground",
+   "name": "FingerSpin",
+   "dt": 0.02,
+   "nq": 3,
+   "nv": 3,
+   "nu": 2,
+   "obs_shape": [
+    9
+   ],
+   "action_size": 2,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 2.1
+  },
+  {
+   "env_id": "Playground-FingerTurnEasy",
+   "suite": "playground",
+   "name": "FingerTurnEasy",
+   "dt": 0.02,
+   "nq": 3,
+   "nv": 3,
+   "nu": 2,
+   "obs_shape": [
+    12
+   ],
+   "action_size": 2,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.3
+  },
+  {
+   "env_id": "Playground-FingerTurnHard",
+   "suite": "playground",
+   "name": "FingerTurnHard",
+   "dt": 0.02,
+   "nq": 3,
+   "nv": 3,
+   "nu": 2,
+   "obs_shape": [
+    12
+   ],
+   "action_size": 2,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.1
+  },
+  {
+   "env_id": "Playground-FishSwim",
+   "suite": "playground",
+   "name": "FishSwim",
+   "dt": 0.04,
+   "nq": 14,
+   "nv": 13,
+   "nu": 5,
+   "obs_shape": [
+    24
+   ],
+   "action_size": 5,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 2.6
+  },
+  {
+   "env_id": "Playground-HopperHop",
+   "suite": "playground",
+   "name": "HopperHop",
+   "dt": 0.02,
+   "nq": 7,
+   "nv": 7,
+   "nu": 4,
+   "obs_shape": [
+    15
+   ],
+   "action_size": 4,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 1.8
+  },
+  {
+   "env_id": "Playground-HopperStand",
+   "suite": "playground",
+   "name": "HopperStand",
+   "dt": 0.02,
+   "nq": 7,
+   "nv": 7,
+   "nu": 4,
+   "obs_shape": [
+    15
+   ],
+   "action_size": 4,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.1
+  },
+  {
+   "env_id": "Playground-HumanoidStand",
+   "suite": "playground",
+   "name": "HumanoidStand",
+   "dt": 0.025,
+   "nq": 28,
+   "nv": 27,
+   "nu": 21,
+   "obs_shape": [
+    67
+   ],
+   "action_size": 21,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.6
+  },
+  {
+   "env_id": "Playground-HumanoidWalk",
+   "suite": "playground",
+   "name": "HumanoidWalk",
+   "dt": 0.025,
+   "nq": 28,
+   "nv": 27,
+   "nu": 21,
+   "obs_shape": [
+    67
+   ],
+   "action_size": 21,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.1
+  },
+  {
+   "env_id": "Playground-HumanoidRun",
+   "suite": "playground",
+   "name": "HumanoidRun",
+   "dt": 0.025,
+   "nq": 28,
+   "nv": 27,
+   "nu": 21,
+   "obs_shape": [
+    67
+   ],
+   "action_size": 21,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.1
+  },
+  {
+   "env_id": "Playground-PendulumSwingup",
+   "suite": "playground",
+   "name": "PendulumSwingup",
+   "dt": 0.02,
+   "nq": 1,
+   "nv": 1,
+   "nu": 1,
+   "obs_shape": [
+    3
+   ],
+   "action_size": 1,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.2
+  },
+  {
+   "env_id": "Playground-PointMass",
+   "suite": "playground",
+   "name": "PointMass",
+   "dt": 0.02,
+   "nq": 2,
+   "nv": 2,
+   "nu": 2,
+   "obs_shape": [
+    4
+   ],
+   "action_size": 2,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.4
+  },
+  {
+   "env_id": "Playground-ReacherEasy",
+   "suite": "playground",
+   "name": "ReacherEasy",
+   "dt": 0.02,
+   "nq": 2,
+   "nv": 2,
+   "nu": 2,
+   "obs_shape": [
+    6
+   ],
+   "action_size": 2,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.4
+  },
+  {
+   "env_id": "Playground-ReacherHard",
+   "suite": "playground",
+   "name": "ReacherHard",
+   "dt": 0.02,
+   "nq": 2,
+   "nv": 2,
+   "nu": 2,
+   "obs_shape": [
+    6
+   ],
+   "action_size": 2,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.1
+  },
+  {
+   "env_id": "Playground-SwimmerSwimmer6",
+   "suite": "playground",
+   "name": "SwimmerSwimmer6",
+   "dt": 0.03,
+   "nq": 8,
+   "nv": 8,
+   "nu": 5,
+   "obs_shape": [
+    25
+   ],
+   "action_size": 5,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": null,
+   "load_s": 2.0
+  },
+  {
+   "env_id": "Playground-WalkerRun",
+   "suite": "playground",
+   "name": "WalkerRun",
+   "dt": 0.025,
+   "nq": 9,
+   "nv": 9,
+   "nu": 6,
+   "obs_shape": [
+    24
+   ],
+   "action_size": 6,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": null,
+   "load_s": 0.3
+  },
+  {
+   "env_id": "Playground-WalkerStand",
+   "suite": "playground",
+   "name": "WalkerStand",
+   "dt": 0.025,
+   "nq": 9,
+   "nv": 9,
+   "nu": 6,
+   "obs_shape": [
+    24
+   ],
+   "action_size": 6,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.1
+  },
+  {
+   "env_id": "Playground-WalkerWalk",
+   "suite": "playground",
+   "name": "WalkerWalk",
+   "dt": 0.025,
+   "nq": 9,
+   "nv": 9,
+   "nu": 6,
+   "obs_shape": [
+    24
+   ],
+   "action_size": 6,
+   "group": "dm_control_suite",
+   "episode_length": 1000,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 60000000,
+   "policy_obs_key": null,
+   "load_s": 0.1
+  },
+  {
+   "env_id": "Playground-ApolloJoystickFlatTerrain",
+   "suite": "playground",
+   "name": "ApolloJoystickFlatTerrain",
+   "dt": 0.02,
+   "nq": 39,
+   "nv": 38,
+   "nu": 32,
+   "obs_shape": {
+    "state": [
+     112
+    ],
+    "privileged_state": [
+     224
+    ]
+   },
+   "action_size": 32,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 200000000,
+   "policy_obs_key": "state",
+   "load_s": 3.6
+  },
+  {
+   "env_id": "Playground-BarkourJoystick",
+   "suite": "playground",
+   "name": "BarkourJoystick",
+   "dt": 0.02,
+   "nq": 19,
+   "nv": 18,
+   "nu": 12,
+   "obs_shape": [
+    465
+   ],
+   "action_size": 12,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": "state",
+   "load_s": 1.5
+  },
+  {
+   "env_id": "Playground-BerkeleyHumanoidJoystickFlatTerrain",
+   "suite": "playground",
+   "name": "BerkeleyHumanoidJoystickFlatTerrain",
+   "dt": 0.02,
+   "nq": 19,
+   "nv": 18,
+   "nu": 12,
+   "obs_shape": {
+    "state": [
+     52
+    ],
+    "privileged_state": [
+     114
+    ]
+   },
+   "action_size": 12,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 150000000,
+   "policy_obs_key": "state",
+   "load_s": 1.5
+  },
+  {
+   "env_id": "Playground-BerkeleyHumanoidJoystickRoughTerrain",
+   "suite": "playground",
+   "name": "BerkeleyHumanoidJoystickRoughTerrain",
+   "dt": 0.02,
+   "nq": 19,
+   "nv": 18,
+   "nu": 12,
+   "obs_shape": {
+    "state": [
+     52
+    ],
+    "privileged_state": [
+     114
+    ]
+   },
+   "action_size": 12,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 150000000,
+   "policy_obs_key": "state",
+   "load_s": 4.4
+  },
+  {
+   "env_id": "Playground-G1JoystickFlatTerrain",
+   "suite": "playground",
+   "name": "G1JoystickFlatTerrain",
+   "dt": 0.02,
+   "nq": 36,
+   "nv": 35,
+   "nu": 29,
+   "obs_shape": {
+    "state": [
+     103
+    ],
+    "privileged_state": [
+     216
+    ]
+   },
+   "action_size": 29,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 200000000,
+   "policy_obs_key": "state",
+   "load_s": 0.9
+  },
+  {
+   "env_id": "Playground-G1JoystickRoughTerrain",
+   "suite": "playground",
+   "name": "G1JoystickRoughTerrain",
+   "dt": 0.02,
+   "nq": 36,
+   "nv": 35,
+   "nu": 29,
+   "obs_shape": {
+    "state": [
+     103
+    ],
+    "privileged_state": [
+     216
+    ]
+   },
+   "action_size": 29,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 200000000,
+   "policy_obs_key": "state",
+   "load_s": 0.6
+  },
+  {
+   "env_id": "Playground-Go1JoystickFlatTerrain",
+   "suite": "playground",
+   "name": "Go1JoystickFlatTerrain",
+   "dt": 0.02,
+   "nq": 19,
+   "nv": 18,
+   "nu": 12,
+   "obs_shape": {
+    "state": [
+     48
+    ],
+    "privileged_state": [
+     123
+    ]
+   },
+   "action_size": 12,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 200000000,
+   "policy_obs_key": "state",
+   "load_s": 0.4
+  },
+  {
+   "env_id": "Playground-Go1JoystickRoughTerrain",
+   "suite": "playground",
+   "name": "Go1JoystickRoughTerrain",
+   "dt": 0.02,
+   "nq": 19,
+   "nv": 18,
+   "nu": 12,
+   "obs_shape": {
+    "state": [
+     48
+    ],
+    "privileged_state": [
+     123
+    ]
+   },
+   "action_size": 12,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 200000000,
+   "policy_obs_key": "state",
+   "load_s": 1.9
+  },
+  {
+   "env_id": "Playground-Go1Getup",
+   "suite": "playground",
+   "name": "Go1Getup",
+   "dt": 0.02,
+   "nq": 19,
+   "nv": 18,
+   "nu": 12,
+   "obs_shape": {
+    "state": [
+     42
+    ],
+    "privileged_state": [
+     91
+    ]
+   },
+   "action_size": 12,
+   "group": "locomotion",
+   "episode_length": 300,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 50000000,
+   "policy_obs_key": "state",
+   "load_s": 15.6
+  },
+  {
+   "env_id": "Playground-Go1Handstand",
+   "suite": "playground",
+   "name": "Go1Handstand",
+   "dt": 0.02,
+   "nq": 19,
+   "nv": 18,
+   "nu": 12,
+   "obs_shape": {
+    "state": [
+     45
+    ],
+    "privileged_state": [
+     94
+    ]
+   },
+   "action_size": 12,
+   "group": "locomotion",
+   "episode_length": 500,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": "state",
+   "load_s": 1.6
+  },
+  {
+   "env_id": "Playground-Go1Footstand",
+   "suite": "playground",
+   "name": "Go1Footstand",
+   "dt": 0.02,
+   "nq": 19,
+   "nv": 18,
+   "nu": 12,
+   "obs_shape": {
+    "state": [
+     45
+    ],
+    "privileged_state": [
+     94
+    ]
+   },
+   "action_size": 12,
+   "group": "locomotion",
+   "episode_length": 500,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": "state",
+   "load_s": 0.2
+  },
+  {
+   "env_id": "Playground-H1InplaceGaitTracking",
+   "suite": "playground",
+   "name": "H1InplaceGaitTracking",
+   "dt": 0.02,
+   "nq": 26,
+   "nv": 25,
+   "nu": 19,
+   "obs_shape": [
+    186
+   ],
+   "action_size": 19,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": "state",
+   "load_s": 1.6
+  },
+  {
+   "env_id": "Playground-H1JoystickGaitTracking",
+   "suite": "playground",
+   "name": "H1JoystickGaitTracking",
+   "dt": 0.02,
+   "nq": 26,
+   "nv": 25,
+   "nu": 19,
+   "obs_shape": [
+    113
+   ],
+   "action_size": 19,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": "state",
+   "load_s": 0.5
+  },
+  {
+   "env_id": "Playground-Op3Joystick",
+   "suite": "playground",
+   "name": "Op3Joystick",
+   "dt": 0.02,
+   "nq": 27,
+   "nv": 26,
+   "nu": 20,
+   "obs_shape": [
+    147
+   ],
+   "action_size": 20,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": "state",
+   "load_s": 3.7
+  },
+  {
+   "env_id": "Playground-SpotFlatTerrainJoystick",
+   "suite": "playground",
+   "name": "SpotFlatTerrainJoystick",
+   "dt": 0.02,
+   "nq": 19,
+   "nv": 18,
+   "nu": 12,
+   "obs_shape": {
+    "state": [
+     81
+    ],
+    "privileged_state": [
+     167
+    ]
+   },
+   "action_size": 12,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": "state",
+   "load_s": 0.5
+  },
+  {
+   "env_id": "Playground-SpotGetup",
+   "suite": "playground",
+   "name": "SpotGetup",
+   "dt": 0.02,
+   "nq": 19,
+   "nv": 18,
+   "nu": 12,
+   "obs_shape": [
+    30
+   ],
+   "action_size": 12,
+   "group": "locomotion",
+   "episode_length": 300,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": "state",
+   "load_s": 5.2
+  },
+  {
+   "env_id": "Playground-SpotJoystickGaitTracking",
+   "suite": "playground",
+   "name": "SpotJoystickGaitTracking",
+   "dt": 0.02,
+   "nq": 19,
+   "nv": 18,
+   "nu": 12,
+   "obs_shape": [
+    69
+   ],
+   "action_size": 12,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": "state",
+   "load_s": 0.3
+  },
+  {
+   "env_id": "Playground-T1JoystickFlatTerrain",
+   "suite": "playground",
+   "name": "T1JoystickFlatTerrain",
+   "dt": 0.02,
+   "nq": 30,
+   "nv": 29,
+   "nu": 23,
+   "obs_shape": {
+    "state": [
+     85
+    ],
+    "privileged_state": [
+     180
+    ]
+   },
+   "action_size": 23,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 200000000,
+   "policy_obs_key": "state",
+   "load_s": 2.2
+  },
+  {
+   "env_id": "Playground-T1JoystickRoughTerrain",
+   "suite": "playground",
+   "name": "T1JoystickRoughTerrain",
+   "dt": 0.02,
+   "nq": 30,
+   "nv": 29,
+   "nu": 23,
+   "obs_shape": {
+    "state": [
+     85
+    ],
+    "privileged_state": [
+     180
+    ]
+   },
+   "action_size": 23,
+   "group": "locomotion",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 200000000,
+   "policy_obs_key": "state",
+   "load_s": 3.2
+  },
+  {
+   "env_id": "Playground-AlohaHandOver",
+   "suite": "playground",
+   "name": "AlohaHandOver",
+   "dt": 0.02,
+   "nq": 23,
+   "nv": 22,
+   "nu": 14,
+   "obs_shape": [
+    83
+   ],
+   "action_size": 14,
+   "group": "manipulation",
+   "episode_length": 250,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": "state",
+   "load_s": 0.3
+  },
+  {
+   "env_id": "Playground-AlohaSinglePegInsertion",
+   "suite": "playground",
+   "name": "AlohaSinglePegInsertion",
+   "dt": 0.0025,
+   "nq": 30,
+   "nv": 28,
+   "nu": 14,
+   "obs_shape": [
+    82
+   ],
+   "action_size": 14,
+   "group": "manipulation",
+   "episode_length": 1000,
+   "default_num_envs": 1024,
+   "default_num_timesteps": 150000000,
+   "policy_obs_key": "state",
+   "load_s": 0.1
+  },
+  {
+   "env_id": "Playground-PandaPickCube",
+   "suite": "playground",
+   "name": "PandaPickCube",
+   "dt": 0.02,
+   "nq": 16,
+   "nv": 15,
+   "nu": 8,
+   "obs_shape": [
+    66
+   ],
+   "action_size": 8,
+   "group": "manipulation",
+   "episode_length": 150,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 20000000,
+   "policy_obs_key": "state",
+   "load_s": 0.2
+  },
+  {
+   "env_id": "Playground-PandaPickCubeOrientation",
+   "suite": "playground",
+   "name": "PandaPickCubeOrientation",
+   "dt": 0.02,
+   "nq": 16,
+   "nv": 15,
+   "nu": 8,
+   "obs_shape": [
+    66
+   ],
+   "action_size": 8,
+   "group": "manipulation",
+   "episode_length": 150,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 20000000,
+   "policy_obs_key": "state",
+   "load_s": 0.3
+  },
+  {
+   "env_id": "Playground-PandaPickCubeCartesian",
+   "suite": "playground",
+   "name": "PandaPickCubeCartesian",
+   "dt": 0.05,
+   "nq": 16,
+   "nv": 15,
+   "nu": 8,
+   "obs_shape": [
+    70
+   ],
+   "action_size": 3,
+   "group": "manipulation",
+   "episode_length": 200,
+   "default_num_envs": 1024,
+   "default_num_timesteps": 5000000,
+   "policy_obs_key": "state",
+   "load_s": 0.3
+  },
+  {
+   "env_id": "Playground-PandaOpenCabinet",
+   "suite": "playground",
+   "name": "PandaOpenCabinet",
+   "dt": 0.02,
+   "nq": 10,
+   "nv": 10,
+   "nu": 8,
+   "obs_shape": [
+    55
+   ],
+   "action_size": 8,
+   "group": "manipulation",
+   "episode_length": 150,
+   "default_num_envs": 2048,
+   "default_num_timesteps": 40000000,
+   "policy_obs_key": "state",
+   "load_s": 0.3
+  },
+  {
+   "env_id": "Playground-PandaRobotiqPushCube",
+   "suite": "playground",
+   "name": "PandaRobotiqPushCube",
+   "dt": 0.005,
+   "nq": 20,
+   "nv": 19,
+   "nu": 8,
+   "obs_shape": [
+    48
+   ],
+   "action_size": 7,
+   "group": "manipulation",
+   "episode_length": 3000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 1800000000,
+   "policy_obs_key": "state",
+   "load_s": 0.5
+  },
+  {
+   "env_id": "Playground-LeapCubeReorient",
+   "suite": "playground",
+   "name": "LeapCubeReorient",
+   "dt": 0.05,
+   "nq": 23,
+   "nv": 22,
+   "nu": 16,
+   "obs_shape": {
+    "state": [
+     57
+    ],
+    "privileged_state": [
+     128
+    ]
+   },
+   "action_size": 16,
+   "group": "manipulation",
+   "episode_length": 1000,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 200000000,
+   "policy_obs_key": "state",
+   "load_s": 0.7
+  },
+  {
+   "env_id": "Playground-LeapCubeRotateZAxis",
+   "suite": "playground",
+   "name": "LeapCubeRotateZAxis",
+   "dt": 0.05,
+   "nq": 23,
+   "nv": 22,
+   "nu": 16,
+   "obs_shape": {
+    "state": [
+     32
+    ],
+    "privileged_state": [
+     105
+    ]
+   },
+   "action_size": 16,
+   "group": "manipulation",
+   "episode_length": 500,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 100000000,
+   "policy_obs_key": "state",
+   "load_s": 0.2
+  },
+  {
+   "env_id": "Playground-AeroCubeRotateZAxis",
+   "suite": "playground",
+   "name": "AeroCubeRotateZAxis",
+   "dt": 0.05,
+   "nq": 23,
+   "nv": 22,
+   "nu": 7,
+   "obs_shape": {
+    "state": [
+     14
+    ],
+    "privileged_state": [
+     81
+    ]
+   },
+   "action_size": 7,
+   "group": "manipulation",
+   "episode_length": 500,
+   "default_num_envs": 8192,
+   "default_num_timesteps": 300000000,
+   "policy_obs_key": "state",
+   "load_s": 0.2
+  }
+ ]
+}

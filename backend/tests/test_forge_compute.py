@@ -80,10 +80,16 @@ def test_rollout_scaling_keeps_update_size():
     assert scaled_rollout_params("DQN", 8, {}) == {}
 
 
-def test_mjx_backend_is_reserved_not_silently_faked():
+def test_mjx_backend_selection_is_explicit_never_silent():
     assert resolve_trainer_backend("sb3") == "sb3"
-    with pytest.raises(NotImplementedError):
-        resolve_trainer_backend("mjx")
+    assert resolve_trainer_backend("mjx") == "mjx" and resolve_trainer_backend("brax_mjx") == "mjx"
+    assert resolve_trainer_backend("sb3", environment_id="Hopper-v5") == "sb3"
+    assert resolve_trainer_backend("mjx", environment_id="Hopper-v5") == "mjx"
+    assert resolve_trainer_backend(None, environment_id="Playground-Go1JoystickFlatTerrain") == "mjx"
+    with pytest.raises(ValueError):           # GPU-only env cannot be forced onto sb3
+        resolve_trainer_backend("sb3", environment_id="Brax-Hopper")
+    with pytest.raises(ValueError):           # no twin: refuse instead of silently running sb3
+        resolve_trainer_backend("mjx", environment_id="CartPole-v1")
     with pytest.raises(ValueError):
         resolve_trainer_backend("whatever")
 

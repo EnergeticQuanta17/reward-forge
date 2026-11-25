@@ -160,7 +160,9 @@ class ConfigManager:
             
             # Check if environment is actually available in gymnasium
             env_id = config.get('id')
-            if env_id and GYMNASIUM_AVAILABLE:
+            if config.get('gpu'):
+                pass  # GPU (mjx) catalog env: lives in Brax/Playground, not in the Gymnasium registry
+            elif env_id and GYMNASIUM_AVAILABLE:
                 try:
                     # Try to create the environment to verify it exists
                     test_env = gym.make(env_id)

@@ -216,9 +216,13 @@ def evaluate_generic(
     video_dir: Path | None = None,
     video_stem: str = "forge-eval",
     keyframes: int = 6,
+    environment_kwargs: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     """
     Generic evaluator for Forge candidates and baselines across Gymnasium environments.
+
+    ``checkpoint_path`` is an SB3 zip, or a ``policy_numpy.npz`` exported by the GPU (mjx) backend
+    (numpy MLP policy; see training/backends/numpy_policy.py).
     """
     checkpoint_path = Path(checkpoint_path)
     if not checkpoint_path.is_file():
@@ -246,15 +250,19 @@ def evaluate_generic(
     if algo_class is None:
         raise ValueError(f"Unsupported algorithm for generic evaluation: {algorithm_id}")
 
-    try:
-        with zipfile.ZipFile(checkpoint_path) as archive:
-            names = set(archive.namelist())
-            if "model_weights.zip" in names and "data" not in names:
-                model = algo_class.load(io.BytesIO(archive.read("model_weights.zip")), device="cpu")
-            else:
-                model = algo_class.load(str(checkpoint_path), device="cpu")
-    except Exception:
-        model = algo_class.load(str(checkpoint_path), device="cpu")
+    if checkpoint_path.suffix == ".npz":
+        from training.backends.numpy_policy import NumpyMLPPolicy
+        model = NumpyMLPPolicy.load(checkpoint_path)
+    else:
+        try:
+            with zipfile.ZipFile(checkpoint_path) as archive:
+                names = set(archive.namelist())
+                if "model_weights.zip" in names and "data" not in names:
+                    model = algo_class.load(io.BytesIO(archive.read("model_weights.zip")), device="cpu")
+                else:
+                    model = algo_class.load(str(checkpoint_path), device="cpu")
+        except Exception:
+            model = algo_class.load(str(checkpoint_path), device="cpu")
 
     checkpoint_digest = hashlib.sha256(checkpoint_path.read_bytes()).hexdigest()
 
@@ -276,7 +284,8 @@ def evaluate_generic(
 
     for index, seed in enumerate(seeds):
         record = (index == 0 and video_dir is not None)
-        base_env = gym.make(environment_id, render_mode="rgb_array" if record else None)
+        base_env = gym.make(environment_id, render_mode="rgb_array" if record else None,
+                            **(environment_kwargs or {}))
         if reward_policy:
             env = CustomRewardWrapper(base_env, reward_policy, obs_names)
         else:

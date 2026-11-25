@@ -1,0 +1,182 @@
+"""RQ job path for GPU (mjx) training: runs the JAX worker instead of RLManager/SB3.
+
+Selected by ``is_gpu_job(job)``: the env is a GPU catalog env (``Brax-*``/``Playground-*``), or the trainer
+backend resolves to ``mjx`` for a Tier A Gymnasium env (``FORGE_TRAINER_BACKEND=mjx``). Never a silent
+fallback: if the GPU backend cannot run, the job fails with the worker's message.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import shutil
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from forge.config import FORGE_EVAL_MAX_STEPS
+from jobs.models import JobStatus
+from training.run_artifacts import RunArtifacts
+
+logger = logging.getLogger(__name__)
+
+
+def is_gpu_job(job) -> bool:
+    from training.trainer_backends import is_gpu_env, resolve_trainer_backend
+    if is_gpu_env(job.environment):
+        return True
+    try:
+        return resolve_trainer_backend(environment_id=job.environment) == "mjx"
+    except ValueError:
+        return False
+
+
+def _forge_eval_seeds(job) -> list:
+    role = (job.tags or {}).get("role", "search")
+    if role in ("validation", "baseline"):
+        return [11, 23, 37, 41, 59]
+    try:
+        n = max(1, int((job.tags or {}).get("eval_episodes", 5)))
+    except (TypeError, ValueError):
+        n = 5
+    return [42 + i for i in range(n)]
+
+
+def execute_gpu_job(executor, job_id: str) -> Dict[str, Any]:
+    """Run one GPU job end to end (train -> artifacts -> forge evaluation). Mirrors execute_training_job."""
+    from training.backends.brax_mjx import BraxMJXBackend, resolve_gpu_env_id, twin_evaluation
+    from rewards.policy_manager import get_reward_policy_manager
+
+    job = executor.load_job_from_redis(job_id)
+    session_id = job.sessionId or f"gpu-{uuid.uuid4().hex[:12]}"
+    run_id = f"run-{uuid.uuid4().hex[:12]}"
+    job.sessionId = session_id
+    job.status = JobStatus.RUNNING
+    job.startedAt = datetime.utcnow().isoformat()
+    executor.save_job_to_redis(job)
+    executor.publish_job_event("job_started", job.id, {"session_id": session_id, "job": job.to_dict()})
+    try:
+        reward_policy = None
+        if job.rewardPolicyId:
+            reward_policy = get_reward_policy_manager().load_policy(job.environment, job.rewardPolicyId)
+        total = job.totalTimesteps if job.totalTimesteps and job.totalTimesteps > 0 else 2_000_000
+        hp = dict(job.hyperparameters or {})
+        compute = {"num_envs": hp.pop("num_envs", None), "ppo": hp.pop("ppo", None) or hp or None}
+        artifacts = RunArtifacts()
+        out_dir = artifacts._directory(session_id, run_id)
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        def progress(message: str):
+            try:
+                data = json.loads(message)["data"]
+                job.update_progress(current_episode=data.get("episode", 0), average_reward=data.get("average_reward", 0.0),
+                                    best_reward=data.get("best_reward", 0.0),
+                                    time_elapsed=int(data.get("elapsed_time_seconds", 0)),
+                                    estimated_time_remaining=int(data.get("estimated_time_remaining_seconds", 0)))
+                executor.save_job_to_redis(job)
+                executor.publish_job_event("job_updated", job.id, {"job": job.to_dict(), "metrics": data})
+            except Exception as e:  # never break training over a UI update
+                logger.warning("progress publish failed: %s", e)
+
+        res = BraxMJXBackend().train(environment_id=job.environment, algorithm=job.algorithm or "PPO",
+                                     reward_policy=reward_policy, total_timesteps=total, seed=job.seed or 0,
+                                     compute=compute, output_dir=str(out_dir / "mjx"), progress_callback=progress,
+                                     session_id=session_id,
+                                     eval_seeds=_forge_eval_seeds(job) if (job.tags or {}).get("evaluate") == "forge" else None)
+        result = res["result"]
+        shutil.copyfile(res["checkpoint_path"], out_dir / "policy_numpy.npz")
+        artifacts.save_json(session_id, run_id, "mjx_result.json", result)
+        artifacts.save_json(session_id, run_id, "metrics.json", {"training": result["training"], "eval": result["eval"]})
+        artifacts.save_json(session_id, run_id, "config.json", {"environment": job.environment, "algorithm": "PPO",
+                                                                "backend": "mjx", "provenance": result["provenance"]})
+        manifest = {"session_id": session_id, "run_id": run_id, "model_available": False, "backend": "mjx",
+                    "policy_numpy": "policy_numpy.npz"}
+        artifacts.save_json(session_id, run_id, "manifest.json", manifest)
+        artifacts._json(artifacts._session(session_id) / "latest.json", {"run_id": run_id})
+        if res.get("video_path"):
+            artifacts.record_video(session_id, run_id, res["video_path"])
+        lines = [json.dumps(t) for t in res["episode_terms"]]
+        artifacts.save_text(session_id, run_id, "episode_terms.jsonl", "\n".join(lines))
+
+        final_metrics: Dict[str, Any] = {
+            "backend": "mjx", "episodes_completed": len(res["episode_terms"]),
+            "average_reward": result["eval"]["mean_return_shaped"], "best_reward": result["eval"]["mean_return_native"],
+            "total_time": result["training"]["wall_clock_s"], "episode_terms": res["episode_terms"],
+            "mjx_result_path": res["result_path"]}
+
+        if (job.tags or {}).get("evaluate") == "forge":
+            final_metrics["forge_evaluation"] = _forge_evaluation(job, res, reward_policy, resolve_gpu_env_id,
+                                                                  twin_evaluation, artifacts, session_id, run_id)
+        job.status = JobStatus.COMPLETED
+        job.completedAt = datetime.utcnow().isoformat()
+        job.modelPath = str(out_dir / "policy_numpy.npz")
+        art = artifacts.latest(session_id)
+        job.videoPath = (art or {}).get("video_url") or job.videoPath
+        executor.save_job_to_redis(job)
+        executor.publish_job_event("job_completed", job.id, {"job": job.to_dict(), "final_metrics": final_metrics,
+                                                             "model_path": job.modelPath, "video_path": job.videoPath})
+        return final_metrics
+    except Exception as e:
+        logger.exception("GPU job %s failed", job_id)
+        job = executor.load_job_from_redis(job_id)
+        job.status = JobStatus.FAILED
+        job.errorMessage = str(e)
+        job.completedAt = datetime.utcnow().isoformat()
+        executor.save_job_to_redis(job)
+        executor.publish_job_event("job_failed", job.id, {"job": job.to_dict(), "error": str(e)})
+        raise
+
+
+def _forge_evaluation(job, res, reward_policy, resolve_gpu_env_id, twin_evaluation, artifacts, session_id, run_id):
+    """forge_evaluation.json for a GPU run.
+
+    Evaluator of record (plan 3.3): the Gymnasium v5 twin when it exists AND its observation layout is verified
+    identical to what the policy saw on the GPU; otherwise the MJX env itself in deterministic eval mode (fixed
+    seeds, fixed horizon). Both numbers are kept; ``evaluator_of_record`` says which one is the headline.
+    """
+    from rewards.state_schema_mjx import GYM_TWINS
+    from training.trainer_backends import gpu_twin_of, is_gpu_env
+    result = res["result"]
+    gpu_env = res["gpu_env_id"]
+    twin_id = job.environment if not is_gpu_env(job.environment) else GYM_TWINS.get(gpu_env)
+    mjx_eval = result["eval"]
+    out: Dict[str, Any] = {"environment_id": job.environment, "gpu_environment_id": gpu_env, "algorithm_id": "PPO",
+                           "trainer_backend": "mjx", "mjx_evaluation": mjx_eval,
+                           "training_compute": res["training_compute"], "provenance": result["provenance"]}
+    twin = None
+    if twin_id:
+        fitness_spec = (job.hyperparameters or {}).get("fitness_spec")
+        if not fitness_spec and (job.tags or {}).get("fitness_spec"):
+            fitness_spec = json.loads(job.tags["fitness_spec"])
+        if not fitness_spec and reward_policy is not None and reward_policy.metadata:
+            fitness_spec = reward_policy.metadata.get("fitness_spec")
+        try:
+            twin = twin_evaluation(res, twin_id, seeds=mjx_eval["seeds"], max_steps=FORGE_EVAL_MAX_STEPS,
+                                   fitness_spec=fitness_spec, reward_policy=reward_policy,
+                                   video_dir=Path(__import__("core.config", fromlist=["VIDEO_SAVE_PATH"]).VIDEO_SAVE_PATH),
+                                   video_stem=f"forge-eval-{job.id}")
+        except Exception as e:  # noqa: BLE001
+            twin = {"available": False, "reason": f"twin evaluation failed: {type(e).__name__}: {e}"}
+    out["twin_evaluation"] = twin
+    if twin and twin.get("available"):
+        ev = twin["evaluation"]
+        out.update({k: v for k, v in ev.items() if k not in ("environment_id", "algorithm_id")})
+        out["evaluator_of_record"] = f"gymnasium:{twin_id}"
+    else:
+        eps = [{"seed": e["seed"], "return_env": e["return_native"], "return_shaped": e["return_shaped"],
+                "fitness": e["return_native"], "length": e["length"], "terminated": e["terminated"],
+                "term_sums": e.get("term_sums", {})} for e in mjx_eval["episodes"]]
+        out.update({"seeds": mjx_eval["seeds"], "episodes": eps, "env_return_mean": mjx_eval["mean_return_native"],
+                    "mean_return": mjx_eval["mean_return_native"], "mean_fitness": mjx_eval["mean_return_native"],
+                    "fitness_mean": mjx_eval["mean_return_native"],
+                    "shaped_return_mean": mjx_eval["mean_return_shaped"],
+                    "episode_length_mean": mjx_eval["mean_length"], "termination_rate": mjx_eval["termination_rate"],
+                    "video_url": (artifacts.latest(session_id) or {}).get("video_url"),
+                    "evaluator_of_record": f"mjx:{gpu_env}",
+                    "fitness_note": "fitness = native env return on the MJX env (per-step fitness_spec expressions "
+                                    "are evaluated on Gymnasium envs only)"})
+        if twin:
+            out["twin_unavailable_reason"] = twin.get("reason")
+    artifacts.save_json(session_id, run_id, "forge_evaluation.json", out)
+    return out

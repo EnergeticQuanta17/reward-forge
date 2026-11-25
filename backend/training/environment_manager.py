@@ -404,7 +404,13 @@ class EnvironmentManager:
                 available = True
                 error_msg = None
 
-                if not is_multi_agent:
+                if env_config.get('gpu'):
+                    # GPU (mjx) env: not a Gymnasium env; available iff the JAX venv exists.
+                    from training.backends.brax_mjx import jax_venv_available
+                    if not jax_venv_available():
+                        available = False
+                        error_msg = "JAX GPU venv (backend/venv-jax) not found; see SETUP.md"
+                elif not is_multi_agent:
                     try:
                         test_env = gym.make(env_id)
                         test_env.close()
@@ -425,7 +431,9 @@ class EnvironmentManager:
                     "max_episode_steps": env_config.get('max_episode_steps', 1000),
                     "available": available,
                     "config": env_config,  # Include full config for detailed access
-                    "multi_agent": env_config.get('multi_agent', {})  # Include multi-agent metadata
+                    "multi_agent": env_config.get('multi_agent', {}),  # Include multi-agent metadata
+                    "backend": env_config.get('backend', 'sb3'),
+                    "gpu": bool(env_config.get('gpu', False)),
                 }
 
                 if error_msg:

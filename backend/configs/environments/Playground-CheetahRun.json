@@ -1,0 +1,142 @@
+{
+  "id": "Playground-CheetahRun",
+  "name": "Playground Cheetah Run",
+  "category": "mujoco_gpu",
+  "description": "MuJoCo Playground dm control suite task 'CheetahRun' (MJX), trained with Brax PPO on the GPU using Playground's tuned PPO config by default.",
+  "difficulty": "Medium",
+  "tags": [
+    "dm_control_suite",
+    "gpu",
+    "mjx",
+    "mujoco_gpu",
+    "playground",
+    "ppo"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": null,
+  "backend": "mjx",
+  "gpu": true,
+  "gpu_backend": {
+    "suite": "playground",
+    "name": "CheetahRun",
+    "group": "dm_control_suite",
+    "default_num_envs": 2048,
+    "default_num_timesteps": 60000000,
+    "policy_obs_key": null,
+    "control_dt": 0.01,
+    "benchmarked": true,
+    "benchmark": {
+      "num_envs": 8192,
+      "env_steps_per_s": 1783047,
+      "peak_vram_mb": 793.4,
+      "source": "Phase 0 benchmark (random actions)",
+      "min_wall_clock_s_per_10M_steps": 6
+    },
+    "vram_estimate_mb": 793.4,
+    "vram_basis": "measured peak at 8192 envs (random-action stepping)",
+    "expected_wall_clock": ">= 6 s per 10M env steps (measured 1,783,047 steps/s, random actions; PPO updates add overhead)"
+  },
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      17
+    ],
+    "dtype": "float32",
+    "observations": []
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      6
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "actions": []
+  },
+  "compatible_algorithms": {
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "Brax PPO on the GPU; the only algorithm of the mjx backend"
+    }
+  },
+  "source": {
+    "package": "playground",
+    "entryPoint": "mujoco_playground.registry.load('CheetahRun')",
+    "version": "0.2.0"
+  },
+  "forge": {
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "torso_x",
+        "shape": [],
+        "units": "m",
+        "description": "Torso x position."
+      },
+      {
+        "name": "torso_z",
+        "shape": [],
+        "units": "m",
+        "description": "Torso height offset (rootz joint, relative to the start pose)."
+      },
+      {
+        "name": "torso_pitch",
+        "shape": [],
+        "units": "rad",
+        "description": "Torso pitch angle."
+      },
+      {
+        "name": "joint_pos",
+        "shape": [
+          6
+        ],
+        "units": "rad",
+        "description": "Joint angles [bthigh, bshin, bfoot, fthigh, fshin, ffoot]."
+      },
+      {
+        "name": "forward_vel",
+        "shape": [],
+        "units": "m/s",
+        "description": "x velocity of the torso (dm_control's run reward tracks this, target 10 m/s)."
+      },
+      {
+        "name": "vertical_vel",
+        "shape": [],
+        "units": "m/s",
+        "description": "z velocity of the torso."
+      },
+      {
+        "name": "pitch_rate",
+        "shape": [],
+        "units": "rad/s",
+        "description": "Torso pitch angular velocity."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          6
+        ],
+        "units": "rad/s",
+        "description": "Joint angular velocities, same order as joint_pos."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
+  }
+}

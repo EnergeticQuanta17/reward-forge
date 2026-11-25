@@ -24,3 +24,16 @@ for _var, _name in (
 
 os.environ.setdefault("REDIS_DB", os.environ.get("TEST_REDIS_DB", "15"))
 os.environ["REWARD_POLICY_DIR"] = os.path.join(_TEST_DB_DIR, "reward_policies")
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "gpu: needs the real GPU (set RLSTUDIO_GPU_TESTS=1; run through gflow)")
+
+
+def pytest_collection_modifyitems(config, items):
+    import pytest
+    if os.environ.get("RLSTUDIO_GPU_TESTS") != "1":
+        skip = pytest.mark.skip(reason="gpu test: set RLSTUDIO_GPU_TESTS=1 and run through gflow")
+        for item in items:
+            if "gpu" in item.keywords:
+                item.add_marker(skip)

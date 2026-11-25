@@ -100,6 +100,10 @@ def training_uses_gpu() -> bool:
     """Whether forge training (FORGE_DEVICE) resolves to CUDA in this environment."""
     try:
         from training.compute import resolve_device
+        from training.trainer_backends import ALIASES
+        if ALIASES.get(os.getenv("FORGE_TRAINER_BACKEND", "").strip().lower(),
+                       os.getenv("FORGE_TRAINER_BACKEND", "").strip().lower()) == "mjx":
+            return True     # the JAX worker uses the GPU regardless of FORGE_DEVICE
         return resolve_device().startswith("cuda")
     except Exception:
         return False

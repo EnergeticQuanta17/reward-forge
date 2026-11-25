@@ -1,0 +1,183 @@
+{
+  "id": "Playground-HumanoidWalk",
+  "name": "Playground Humanoid Walk",
+  "category": "mujoco_gpu",
+  "description": "MuJoCo Playground dm control suite task 'HumanoidWalk' (MJX), trained with Brax PPO on the GPU using Playground's tuned PPO config by default.",
+  "difficulty": "Medium",
+  "tags": [
+    "dm_control_suite",
+    "gpu",
+    "mjx",
+    "mujoco_gpu",
+    "playground",
+    "ppo"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": null,
+  "backend": "mjx",
+  "gpu": true,
+  "gpu_backend": {
+    "suite": "playground",
+    "name": "HumanoidWalk",
+    "group": "dm_control_suite",
+    "default_num_envs": 2048,
+    "default_num_timesteps": 60000000,
+    "policy_obs_key": null,
+    "control_dt": 0.025,
+    "benchmarked": false,
+    "vram_estimate_mb": 2500,
+    "vram_basis": "upper bound: largest peak measured across the benchmarked envs (not measured for this env)",
+    "expected_wall_clock": "not benchmarked for this env"
+  },
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      67
+    ],
+    "dtype": "float32",
+    "observations": []
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      21
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "actions": []
+  },
+  "compatible_algorithms": {
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "Brax PPO on the GPU; the only algorithm of the mjx backend"
+    }
+  },
+  "source": {
+    "package": "playground",
+    "entryPoint": "mujoco_playground.registry.load('HumanoidWalk')",
+    "version": "0.2.0"
+  },
+  "forge": {
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "torso_x",
+        "shape": [],
+        "units": "m",
+        "description": "Torso x position."
+      },
+      {
+        "name": "torso_y",
+        "shape": [],
+        "units": "m",
+        "description": "Torso y position."
+      },
+      {
+        "name": "torso_z",
+        "shape": [],
+        "units": "m",
+        "description": "Torso height above the ground."
+      },
+      {
+        "name": "head_z",
+        "shape": [],
+        "units": "m",
+        "description": "Head height above the ground."
+      },
+      {
+        "name": "torso_quat",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "Torso orientation quaternion [w, x, y, z]; the world-up component of the torso z axis is 1 - 2*(x^2 + y^2)."
+      },
+      {
+        "name": "up_z",
+        "shape": [],
+        "units": "",
+        "description": "World-up component of the torso z axis (1 = upright)."
+      },
+      {
+        "name": "joint_pos",
+        "shape": [
+          21
+        ],
+        "units": "rad",
+        "description": "21 joint angles (abdomen 3, right leg 6, left leg 6, right arm 3, left arm 3)."
+      },
+      {
+        "name": "base_lin_vel",
+        "shape": [
+          3
+        ],
+        "units": "m/s",
+        "description": "Torso linear velocity [x, y, z] in the world frame."
+      },
+      {
+        "name": "base_ang_vel",
+        "shape": [
+          3
+        ],
+        "units": "rad/s",
+        "description": "Torso angular velocity."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          21
+        ],
+        "units": "rad/s",
+        "description": "Joint angular velocities, same order as joint_pos."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
+  }
+}

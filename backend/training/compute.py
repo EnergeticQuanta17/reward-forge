@@ -144,7 +144,7 @@ def compute_settings_for_job(env_id: str) -> ComputeSettings:
         n_envs=n_envs,
         vec_env=resolve_vec_env_type(env_id, n_envs),
         torch_threads=resolve_torch_threads(),
-        trainer_backend=resolve_trainer_backend(),
+        trainer_backend=resolve_trainer_backend(environment_id=env_id),
     )
 
 

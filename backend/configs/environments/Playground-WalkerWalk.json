@@ -1,0 +1,142 @@
+{
+  "id": "Playground-WalkerWalk",
+  "name": "Playground Walker Walk",
+  "category": "mujoco_gpu",
+  "description": "MuJoCo Playground dm control suite task 'WalkerWalk' (MJX), trained with Brax PPO on the GPU using Playground's tuned PPO config by default.",
+  "difficulty": "Medium",
+  "tags": [
+    "dm_control_suite",
+    "gpu",
+    "mjx",
+    "mujoco_gpu",
+    "playground",
+    "ppo"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": null,
+  "backend": "mjx",
+  "gpu": true,
+  "gpu_backend": {
+    "suite": "playground",
+    "name": "WalkerWalk",
+    "group": "dm_control_suite",
+    "default_num_envs": 2048,
+    "default_num_timesteps": 60000000,
+    "policy_obs_key": null,
+    "control_dt": 0.025,
+    "benchmarked": true,
+    "benchmark": {
+      "num_envs": 8192,
+      "env_steps_per_s": 263256,
+      "peak_vram_mb": 664.9,
+      "source": "Phase 0 benchmark (random actions)",
+      "min_wall_clock_s_per_10M_steps": 38
+    },
+    "vram_estimate_mb": 664.9,
+    "vram_basis": "measured peak at 8192 envs (random-action stepping)",
+    "expected_wall_clock": ">= 38 s per 10M env steps (measured 263,256 steps/s, random actions; PPO updates add overhead)"
+  },
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      24
+    ],
+    "dtype": "float32",
+    "observations": []
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      6
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "actions": []
+  },
+  "compatible_algorithms": {
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "Brax PPO on the GPU; the only algorithm of the mjx backend"
+    }
+  },
+  "source": {
+    "package": "playground",
+    "entryPoint": "mujoco_playground.registry.load('WalkerWalk')",
+    "version": "0.2.0"
+  },
+  "forge": {
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "torso_x",
+        "shape": [],
+        "units": "m",
+        "description": "Torso x position."
+      },
+      {
+        "name": "torso_z",
+        "shape": [],
+        "units": "m",
+        "description": "Torso height above the ground."
+      },
+      {
+        "name": "torso_pitch",
+        "shape": [],
+        "units": "rad",
+        "description": "Torso pitch angle."
+      },
+      {
+        "name": "joint_pos",
+        "shape": [
+          6
+        ],
+        "units": "rad",
+        "description": "Joint angles [right hip, right knee, right ankle, left hip, left knee, left ankle]."
+      },
+      {
+        "name": "forward_vel",
+        "shape": [],
+        "units": "m/s",
+        "description": "x velocity of the torso."
+      },
+      {
+        "name": "vertical_vel",
+        "shape": [],
+        "units": "m/s",
+        "description": "z velocity of the torso."
+      },
+      {
+        "name": "pitch_rate",
+        "shape": [],
+        "units": "rad/s",
+        "description": "Torso pitch angular velocity."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          6
+        ],
+        "units": "rad/s",
+        "description": "Joint angular velocities, same order as joint_pos."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
+  }
+}

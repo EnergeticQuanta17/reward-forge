@@ -1,0 +1,190 @@
+{
+  "id": "Playground-Go1JoystickFlatTerrain",
+  "name": "Playground Go1 Joystick Flat Terrain",
+  "category": "mujoco_gpu",
+  "description": "MuJoCo Playground locomotion task 'Go1JoystickFlatTerrain' (MJX), trained with Brax PPO on the GPU using Playground's tuned PPO config by default.",
+  "difficulty": "Hard",
+  "tags": [
+    "gpu",
+    "locomotion",
+    "mjx",
+    "mujoco_gpu",
+    "playground",
+    "ppo"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": null,
+  "backend": "mjx",
+  "gpu": true,
+  "gpu_backend": {
+    "suite": "playground",
+    "name": "Go1JoystickFlatTerrain",
+    "group": "locomotion",
+    "default_num_envs": 8192,
+    "default_num_timesteps": 200000000,
+    "policy_obs_key": "state",
+    "control_dt": 0.02,
+    "benchmarked": true,
+    "benchmark": {
+      "num_envs": 8192,
+      "env_steps_per_s": 222268,
+      "peak_vram_mb": 890.3,
+      "source": "Phase 0 benchmark (random actions)",
+      "min_wall_clock_s_per_10M_steps": 45
+    },
+    "vram_estimate_mb": 890.3,
+    "vram_basis": "measured peak at 8192 envs (random-action stepping)",
+    "expected_wall_clock": ">= 45 s per 10M env steps (measured 222,268 steps/s, random actions; PPO updates add overhead)"
+  },
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      48
+    ],
+    "dtype": "float32",
+    "observations": [],
+    "dict_shapes": {
+      "state": [
+        48
+      ],
+      "privileged_state": [
+        123
+      ]
+    }
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      12
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "actions": []
+  },
+  "compatible_algorithms": {
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "Brax PPO on the GPU; the only algorithm of the mjx backend"
+    }
+  },
+  "source": {
+    "package": "playground",
+    "entryPoint": "mujoco_playground.registry.load('Go1JoystickFlatTerrain')",
+    "version": "0.2.0"
+  },
+  "forge": {
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "torso_x",
+        "shape": [],
+        "units": "m",
+        "description": "Trunk x position in the world."
+      },
+      {
+        "name": "torso_y",
+        "shape": [],
+        "units": "m",
+        "description": "Trunk y position in the world."
+      },
+      {
+        "name": "torso_z",
+        "shape": [],
+        "units": "m",
+        "description": "Trunk height above the ground."
+      },
+      {
+        "name": "base_quat",
+        "shape": [
+          4
+        ],
+        "units": "",
+        "description": "Trunk orientation quaternion [w, x, y, z]."
+      },
+      {
+        "name": "up_z",
+        "shape": [],
+        "units": "",
+        "description": "World-up component of the trunk z axis (1 = upright, 0 = on its side, <0 = upside down)."
+      },
+      {
+        "name": "world_lin_vel",
+        "shape": [
+          3
+        ],
+        "units": "m/s",
+        "description": "Trunk linear velocity [x, y, z] in the WORLD frame."
+      },
+      {
+        "name": "base_lin_vel",
+        "shape": [
+          3
+        ],
+        "units": "m/s",
+        "description": "Trunk linear velocity [forward, left, up] in the trunk (heading) frame."
+      },
+      {
+        "name": "base_ang_vel",
+        "shape": [
+          3
+        ],
+        "units": "rad/s",
+        "description": "Trunk angular velocity [roll, pitch, yaw rate] in the trunk frame."
+      },
+      {
+        "name": "command",
+        "shape": [
+          3
+        ],
+        "units": "",
+        "description": "Joystick command [forward vel m/s, lateral vel m/s, yaw rate rad/s] the policy is asked to track."
+      },
+      {
+        "name": "joint_pos",
+        "shape": [
+          12
+        ],
+        "units": "rad",
+        "description": "Quadruped joint angles, order [FR_hip, FR_thigh, FR_calf, FL_hip, FL_thigh, FL_calf, RR_hip, RR_thigh, RR_calf, RL_hip, RL_thigh, RL_calf]."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          12
+        ],
+        "units": "rad/s",
+        "description": "Joint angular velocities, same order as joint_pos."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
+  }
+}

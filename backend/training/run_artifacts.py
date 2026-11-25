@@ -123,7 +123,9 @@ class RunArtifacts:
     ALLOWED_ARTIFACTS = {
         'model.zip', 'demo.mp4', 'config.json', 'metrics.json',
         'manifest.json', 'trace.json', 'provenance.json',
-        'episode_terms.jsonl', 'forge_evaluation.json', 'evaluation.json'
+        'episode_terms.jsonl', 'forge_evaluation.json', 'evaluation.json',
+        # GPU (mjx) backend: worker result + numpy policy export
+        'mjx_result.json', 'policy_numpy.npz'
     }
 
     def save_json(self, session_id, run_id, name, data):

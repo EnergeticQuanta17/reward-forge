@@ -1,0 +1,92 @@
+{
+  "id": "Playground-BarkourJoystick",
+  "name": "Playground Barkour Joystick",
+  "category": "mujoco_gpu",
+  "description": "MuJoCo Playground locomotion task 'BarkourJoystick' (MJX), trained with Brax PPO on the GPU using Playground's tuned PPO config by default.",
+  "difficulty": "Hard",
+  "tags": [
+    "gpu",
+    "locomotion",
+    "mjx",
+    "mujoco_gpu",
+    "playground",
+    "ppo"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": null,
+  "backend": "mjx",
+  "gpu": true,
+  "gpu_backend": {
+    "suite": "playground",
+    "name": "BarkourJoystick",
+    "group": "locomotion",
+    "default_num_envs": 8192,
+    "default_num_timesteps": 100000000,
+    "policy_obs_key": "state",
+    "control_dt": 0.02,
+    "benchmarked": false,
+    "vram_estimate_mb": 2500,
+    "vram_basis": "upper bound: largest peak measured across the benchmarked envs (not measured for this env)",
+    "expected_wall_clock": "not benchmarked for this env"
+  },
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      465
+    ],
+    "dtype": "float32",
+    "observations": []
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      12
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "actions": []
+  },
+  "compatible_algorithms": {
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "Brax PPO on the GPU; the only algorithm of the mjx backend"
+    }
+  },
+  "source": {
+    "package": "playground",
+    "entryPoint": "mujoco_playground.registry.load('BarkourJoystick')",
+    "version": "0.2.0"
+  },
+  "forge": {
+    "supported": false,
+    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+  }
+}

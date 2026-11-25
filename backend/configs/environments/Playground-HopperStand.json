@@ -1,0 +1,76 @@
+{
+  "id": "Playground-HopperStand",
+  "name": "Playground Hopper Stand",
+  "category": "mujoco_gpu",
+  "description": "MuJoCo Playground dm control suite task 'HopperStand' (MJX), trained with Brax PPO on the GPU using Playground's tuned PPO config by default.",
+  "difficulty": "Medium",
+  "tags": [
+    "dm_control_suite",
+    "gpu",
+    "mjx",
+    "mujoco_gpu",
+    "playground",
+    "ppo"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": null,
+  "backend": "mjx",
+  "gpu": true,
+  "gpu_backend": {
+    "suite": "playground",
+    "name": "HopperStand",
+    "group": "dm_control_suite",
+    "default_num_envs": 2048,
+    "default_num_timesteps": 60000000,
+    "policy_obs_key": null,
+    "control_dt": 0.02,
+    "benchmarked": false,
+    "vram_estimate_mb": 2500,
+    "vram_basis": "upper bound: largest peak measured across the benchmarked envs (not measured for this env)",
+    "expected_wall_clock": "not benchmarked for this env"
+  },
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      15
+    ],
+    "dtype": "float32",
+    "observations": []
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      4
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "actions": []
+  },
+  "compatible_algorithms": {
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "Brax PPO on the GPU; the only algorithm of the mjx backend"
+    }
+  },
+  "source": {
+    "package": "playground",
+    "entryPoint": "mujoco_playground.registry.load('HopperStand')",
+    "version": "0.2.0"
+  },
+  "forge": {
+    "supported": false,
+    "reason": "no mjx state schema registered yet (rewards/state_schema_mjx.py)"
+  }
+}

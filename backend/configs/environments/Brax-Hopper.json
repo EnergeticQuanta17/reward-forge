@@ -1,0 +1,142 @@
+{
+  "id": "Brax-Hopper",
+  "name": "Brax Hopper",
+  "category": "mujoco_gpu",
+  "description": "GPU-native MJX version of the MuJoCo Hopper task (Brax, backend='mjx'), trained with Brax PPO on thousands of parallel environments. Has a Gymnasium v5 twin for dual evaluation.",
+  "difficulty": "Hard",
+  "tags": [
+    "brax",
+    "gpu",
+    "mjx",
+    "mujoco_gpu",
+    "ppo"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": null,
+  "backend": "mjx",
+  "gpu": true,
+  "gpu_backend": {
+    "suite": "brax",
+    "name": "hopper",
+    "group": "brax",
+    "default_num_envs": 4096,
+    "default_num_timesteps": 6553600,
+    "policy_obs_key": null,
+    "control_dt": 0.00800000037997961,
+    "benchmarked": true,
+    "benchmark": {
+      "num_envs": 8192,
+      "env_steps_per_s": 338772,
+      "peak_vram_mb": 306.4,
+      "source": "Phase 0 benchmark (random actions)",
+      "min_wall_clock_s_per_10M_steps": 30
+    },
+    "vram_estimate_mb": 306.4,
+    "vram_basis": "measured peak at 8192 envs (random-action stepping)",
+    "expected_wall_clock": ">= 30 s per 10M env steps (measured 338,772 steps/s, random actions; PPO updates add overhead)",
+    "gymnasium_twin": "Hopper-v5"
+  },
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      11
+    ],
+    "dtype": "float32",
+    "observations": []
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      3
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "actions": []
+  },
+  "compatible_algorithms": {
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "Brax PPO on the GPU; the only algorithm of the mjx backend"
+    }
+  },
+  "source": {
+    "package": "brax",
+    "entryPoint": "brax.envs.get_environment('hopper', backend='mjx')",
+    "version": "0.14.2"
+  },
+  "forge": {
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "torso_z",
+        "shape": [],
+        "units": "m",
+        "description": "Height of the torso above the ground (HalfCheetah: rootz offset from the start pose)."
+      },
+      {
+        "name": "torso_pitch",
+        "shape": [],
+        "units": "rad",
+        "description": "Torso pitch angle (0 = upright, positive = leaning forward toward +x)."
+      },
+      {
+        "name": "joint_pos",
+        "shape": [
+          3
+        ],
+        "units": "rad",
+        "description": "Joint angles [thigh, leg, foot]."
+      },
+      {
+        "name": "forward_vel",
+        "shape": [],
+        "units": "m/s",
+        "description": "Instantaneous x velocity of the torso (clipped to +-10)."
+      },
+      {
+        "name": "vertical_vel",
+        "shape": [],
+        "units": "m/s",
+        "description": "Instantaneous z velocity of the torso (clipped to +-10)."
+      },
+      {
+        "name": "pitch_rate",
+        "shape": [],
+        "units": "rad/s",
+        "description": "Torso pitch angular velocity (clipped to +-10)."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          3
+        ],
+        "units": "rad/s",
+        "description": "Joint angular velocities, same order as joint_pos (clipped to +-10)."
+      },
+      {
+        "name": "torso_x",
+        "shape": [],
+        "units": "m",
+        "description": "Torso x position in the world."
+      },
+      {
+        "name": "step_x_velocity",
+        "shape": [],
+        "units": "m/s",
+        "description": "x velocity of the torso averaged over the last control step (finite difference of x position)."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
+  }
+}

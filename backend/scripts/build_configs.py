@@ -137,6 +137,9 @@ def main() -> None:
         for item_id, cfg in items.items():
             (d / f"{item_id}.json").write_text(json.dumps(cfg, indent=2) + "\n")
         print(f"{kind}: {len(items)}")
+    # GPU (mjx) catalog: Brax Tier A + MuJoCo Playground envs (additive; never touches the Gymnasium configs above)
+    from scripts.build_gpu_configs import main as build_gpu
+    build_gpu()
 
 
 if __name__ == "__main__":

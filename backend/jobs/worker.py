@@ -359,6 +359,12 @@ def execute_training_job(job_id: str, **kwargs):
         # Load job from Redis
         job = executor.load_job_from_redis(job_id)
 
+        # GPU (mjx) backend: Brax PPO in the JAX worker process instead of RLManager/SB3.
+        from jobs.gpu_training import is_gpu_job, execute_gpu_job
+        if is_gpu_job(job):
+            logger.info(f"Job {job_id} runs on the GPU (mjx) backend")
+            return execute_gpu_job(executor, job_id)
+
         logger.info(f"Job {job_id} loaded. About to start execution.")
 
         # Execute training

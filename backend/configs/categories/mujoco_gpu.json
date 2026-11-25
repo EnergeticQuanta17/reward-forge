@@ -1,0 +1,5 @@
+{
+  "id": "mujoco_gpu",
+  "name": "MuJoCo GPU (MJX)",
+  "description": "GPU-native MuJoCo environments (Brax/MJX and MuJoCo Playground) trained with Brax PPO in a separate JAX process on the local GPU."
+}

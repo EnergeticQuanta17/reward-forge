@@ -1,0 +1,158 @@
+{
+ "source": "bench_phase0.json (gflow jobs 78-81, 2026-11-25, RTX 5070 Ti); random-action stepping, episode_length 1000; see .claude/plans/workstation/bench-results.md",
+ "gpu": "NVIDIA GeForce RTX 5070 Ti",
+ "versions": {
+  "jax": "0.12.1",
+  "jaxlib": "0.12.1",
+  "jax-cuda13-plugin": "0.12.1",
+  "mujoco": "4.0.1",
+  "mujoco-mjx": "4.0.1",
+  "brax": "0.14.2",
+  "playground": "0.2.0",
+  "orbax-checkpoint": "0.12.12",
+  "numpy": "2.5.5"
+ },
+ "throughput": {
+  "brax:hopper": [
+   {
+    "num_envs": 512,
+    "steps_per_s": 23491,
+    "peak_vram_mb": 290.3
+   },
+   {
+    "num_envs": 2048,
+    "steps_per_s": 91228,
+    "peak_vram_mb": 306.4
+   },
+   {
+    "num_envs": 4096,
+    "steps_per_s": 171813,
+    "peak_vram_mb": 306.4
+   },
+   {
+    "num_envs": 8192,
+    "steps_per_s": 338772,
+    "peak_vram_mb": 306.4
+   }
+  ],
+  "brax:humanoid": [
+   {
+    "num_envs": 512,
+    "steps_per_s": 21114,
+    "peak_vram_mb": 256.1
+   },
+   {
+    "num_envs": 2048,
+    "steps_per_s": 80333,
+    "peak_vram_mb": 256.1
+   },
+   {
+    "num_envs": 4096,
+    "steps_per_s": 138238,
+    "peak_vram_mb": 342.3
+   },
+   {
+    "num_envs": 8192,
+    "steps_per_s": 260319,
+    "peak_vram_mb": 673.4
+   }
+  ],
+  "playground:Go1JoystickFlatTerrain": [
+   {
+    "num_envs": 512,
+    "steps_per_s": 39683,
+    "peak_vram_mb": 205.9
+   },
+   {
+    "num_envs": 2048,
+    "steps_per_s": 113212,
+    "peak_vram_mb": 284.0
+   },
+   {
+    "num_envs": 4096,
+    "steps_per_s": 169520,
+    "peak_vram_mb": 442.9
+   },
+   {
+    "num_envs": 8192,
+    "steps_per_s": 222268,
+    "peak_vram_mb": 890.3
+   }
+  ],
+  "playground:G1JoystickFlatTerrain": [
+   {
+    "num_envs": 512,
+    "steps_per_s": 28179,
+    "peak_vram_mb": 249.4
+   },
+   {
+    "num_envs": 2048,
+    "steps_per_s": 71640,
+    "peak_vram_mb": 600.8
+   },
+   {
+    "num_envs": 4096,
+    "steps_per_s": 94496,
+    "peak_vram_mb": 1171.3
+   },
+   {
+    "num_envs": 8192,
+    "steps_per_s": 116278,
+    "peak_vram_mb": 2211.7
+   }
+  ],
+  "playground:CheetahRun": [
+   {
+    "num_envs": 512,
+    "steps_per_s": 103331,
+    "peak_vram_mb": 258.0
+   },
+   {
+    "num_envs": 2048,
+    "steps_per_s": 547334,
+    "peak_vram_mb": 298.7
+   },
+   {
+    "num_envs": 4096,
+    "steps_per_s": 785330,
+    "peak_vram_mb": 445.2
+   },
+   {
+    "num_envs": 8192,
+    "steps_per_s": 1783047,
+    "peak_vram_mb": 793.4
+   }
+  ],
+  "playground:WalkerWalk": [
+   {
+    "num_envs": 512,
+    "steps_per_s": 102796,
+    "peak_vram_mb": 81.1
+   },
+   {
+    "num_envs": 2048,
+    "steps_per_s": 203213,
+    "peak_vram_mb": 219.6
+   },
+   {
+    "num_envs": 4096,
+    "steps_per_s": 238628,
+    "peak_vram_mb": 387.3
+   },
+   {
+    "num_envs": 8192,
+    "steps_per_s": 263256,
+    "peak_vram_mb": 664.9
+   }
+  ]
+ },
+ "ppo": {
+  "Playground-Go1JoystickFlatTerrain": {
+   "timesteps": 30000000,
+   "num_envs": 4096,
+   "wall_clock_s": 157.9,
+   "peak_vram_mb": 1361.7,
+   "final_eval_reward": 15.82715129852295
+  }
+ }
+}
