@@ -57,8 +57,19 @@ LLM_PRICING: Dict[str, Dict[str, float]] = {
 
 
 # ---- GPU (mjx) catalog envs: forge-supported when the catalog marks them ("forge.supported": a state schema exists)
-GPU_SEARCH_TIMESTEPS_DEFAULT = 5_000_000   # per-candidate Brax PPO budget when the contract sets none
-                                           # (the contract field is capped at 2M; this default applies only to it)
+# Per-candidate Brax PPO budget when the contract sets none (the contract field is capped at 2M; this default
+# applies only to it). Validation runs use 2x. Override per run with FORGE_GPU_SEARCH_TIMESTEPS (recorded in the
+# forge settings via the job's totalTimesteps, so the report shows what was actually used).
+def _gpu_search_default() -> int:
+    import os
+    try:
+        v = int(float(os.getenv("FORGE_GPU_SEARCH_TIMESTEPS", "") or 0))
+    except ValueError:
+        v = 0
+    return v if v >= 100_000 else 5_000_000
+
+
+GPU_SEARCH_TIMESTEPS_DEFAULT = _gpu_search_default()
 
 
 def _gpu_forge_envs() -> list:

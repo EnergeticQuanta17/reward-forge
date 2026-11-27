@@ -38,9 +38,9 @@ def startup_timeout_s() -> float:
         return 600.0
 
 
-def keep_alive_enabled() -> bool:
+def keep_alive_enabled(environment_id: Optional[str] = None) -> bool:
     value = os.getenv("FORGE_LOCAL_KEEP_ALIVE", "auto").strip().lower()
-    gpu_training = training_uses_gpu()
+    gpu_training = training_uses_gpu(environment_id)
     if value in ("1", "true", "yes", "on"):
         if gpu_training:
             logger.warning("FORGE_LOCAL_KEEP_ALIVE=true ignored: forge training uses CUDA, so the model "
@@ -119,11 +119,14 @@ class LocalModelManager:
         self._gpu_lock = GPULock()
         self._log_file = None
         self.starts = 0  # for tests / diagnostics
+        self.environment_id: Optional[str] = None  # forge env of the latest call: GPU envs always train on CUDA
 
     # -- public ---------------------------------------------------------------------------
-    def ensure(self, profile: ModelProfile) -> str:
+    def ensure(self, profile: ModelProfile, environment_id: Optional[str] = None) -> str:
         """Make ``profile`` the resident, healthy model and return its base URL."""
         with self._lock:
+            if environment_id:
+                self.environment_id = environment_id
             if self.profile is not None and self.profile.id == profile.id and self.base_url:
                 if self.process is None or self.process.poll() is None:
                     if check_health(self.base_url, check_health_endpoint=profile.is_managed):
@@ -138,7 +141,7 @@ class LocalModelManager:
             if self.profile is None:
                 self._gpu_lock.release()
                 return
-            if keep_alive_enabled():
+            if keep_alive_enabled(self.environment_id):
                 logger.info("Keeping local model %s alive (training does not use the GPU)", self.profile.id)
                 self._gpu_lock.release()
                 return
@@ -157,7 +160,7 @@ class LocalModelManager:
         return profile.server in ("llama.cpp", "vllm", "ollama")
 
     def _start_locked(self, profile: ModelProfile) -> str:
-        if self._uses_gpu(profile) and training_uses_gpu():
+        if self._uses_gpu(profile) and training_uses_gpu(self.environment_id):
             # Wait for every CUDA training job to finish; block new ones while resident.
             self._gpu_lock.acquire(shared=False, what=f"local model {profile.id}")
         base_url = base_url_for(profile)

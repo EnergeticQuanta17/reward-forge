@@ -3,6 +3,7 @@ set -euo pipefail
 
 # scripts/export_showcase.sh <forge_id> [slug]
 # Exports a completed Forge run into frontend/public/showcase/<slug>/
+# API_BASE=http://127.0.0.1:8000 (default) selects the backend that serves /api/forge/<id>/showcase (media included).
 
 if [ "$#" -lt 1 ]; then
   echo "Usage: $0 <forge_id> [slug]"
@@ -21,12 +22,13 @@ mkdir -p "${TARGET_DIR}"
 echo "==> Exporting Forge ${FORGE_ID} to showcase slug: ${SLUG}"
 
 # Check if backend API is reachable
-if curl -s -f -o "${TEMP_ZIP}" "http://127.0.0.1:8000/api/forge/${FORGE_ID}/showcase"; then
+API_BASE="${API_BASE:-http://127.0.0.1:8000}"
+if curl -s -f -o "${TEMP_ZIP}" "${API_BASE}/api/forge/${FORGE_ID}/showcase"; then
   echo "==> Downloaded showcase bundle from backend API"
   unzip -q -o "${TEMP_ZIP}" -d "${TARGET_DIR}"
   rm -f "${TEMP_ZIP}"
 else
-  echo "==> Backend API not responding at 127.0.0.1:8000. Exporting via Python directly..."
+  echo "==> Backend API not responding at ${API_BASE}. Exporting via Python directly..."
   PYTHONPATH="${PROJECT_ROOT}/backend" "${PROJECT_ROOT}/backend/venv/bin/python" - <<EOF
 import os
 import sys

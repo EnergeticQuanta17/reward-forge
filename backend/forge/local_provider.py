@@ -108,7 +108,7 @@ class LocalOpenAIProvider:
     def structured(self, *, system: str, messages: List[Dict[str, Any]], schema: Type[T],
                    effort: str = "high", environment_id: str = "CartPole-v1") -> Tuple[T, Usage]:
         return self._run(self.designer, system, messages, schema, thinking=True,
-                         max_tokens=self.designer.max_tokens_designer)
+                         max_tokens=self.designer.max_tokens_designer, environment_id=environment_id)
 
     def structured_with_images(self, *, system: str, messages: List[Dict[str, Any]], schema: Type[T],
                                images: List[bytes], effort: str = "medium",
@@ -130,12 +130,12 @@ class LocalOpenAIProvider:
                 elif isinstance(msg.get("content"), list):
                     content.extend(msg["content"])
         return self._run(prof, system, [{"role": "user", "content": content}], schema, thinking=False,
-                         max_tokens=prof.max_tokens_judge)
+                         max_tokens=prof.max_tokens_judge, environment_id=environment_id)
 
     # -- core -------------------------------------------------------------------------------
     def _run(self, prof: ModelProfile, system: str, messages: List[Dict[str, Any]], schema: Type[T],
-             thinking: bool, max_tokens: int) -> Tuple[T, Usage]:
-        base_url = self.manager.ensure(prof)
+             thinking: bool, max_tokens: int, environment_id: Optional[str] = None) -> Tuple[T, Usage]:
+        base_url = self.manager.ensure(prof, environment_id=environment_id)
         use_grammar = (not thinking) or prof.grammar_with_thinking
         json_schema = schema.model_json_schema()
         sys_text = system

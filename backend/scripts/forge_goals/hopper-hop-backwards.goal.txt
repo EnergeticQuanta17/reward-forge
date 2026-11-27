@@ -1,0 +1,1 @@
+Teach the hopper to hop backwards: travel as far as possible in the -x direction in one episode, staying upright and actually hopping rather than falling or sliding backwards.

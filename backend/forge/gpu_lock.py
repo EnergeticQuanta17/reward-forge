@@ -96,9 +96,13 @@ def gpu_lock(shared: bool, timeout: Optional[float] = None, what: str = "") -> I
         lock.release()
 
 
-def training_uses_gpu() -> bool:
-    """Whether forge training (FORGE_DEVICE) resolves to CUDA in this environment."""
+def training_uses_gpu(environment_id: Optional[str] = None) -> bool:
+    """Whether forge training resolves to CUDA: always for GPU catalog envs (Brax-*/Playground-*, trained by
+    the JAX worker whatever FORGE_DEVICE says), otherwise FORGE_DEVICE / FORGE_TRAINER_BACKEND."""
     try:
+        from training.trainer_backends import is_gpu_env
+        if is_gpu_env(environment_id):
+            return True
         from training.compute import resolve_device
         from training.trainer_backends import ALIASES
         if ALIASES.get(os.getenv("FORGE_TRAINER_BACKEND", "").strip().lower(),

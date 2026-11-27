@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# gflow job wrapper: ONE full Reward Forge on a GPU (mjx) env with the LOCAL designer/judge (llama-server),
+# through the real app stack (uvicorn + one RQ worker + Redis), then export it as a website showcase.
+#   gbatch --gpus 1 --time 03:00:00 -P rl-studio --name rl-studio-train-forge-go1 \
+#     scripts/run_gpu_forge_local.sh --env Playground-Go1JoystickFlatTerrain --slug go1-trot-backwards \
+#       --goal "Trot backwards steadily while keeping the body level"
+# Args go to scripts/forge_local_gpu.py (--env --goal --slug [--preset quick] [--fitness-json f] [--tag t]).
+# Env knobs: FORGE_GPU_SEARCH_TIMESTEPS (per-candidate PPO steps, validation uses 2x), FORGE_MJX_NUM_ENVS,
+#            E2E_PORT, FORGE_LOCAL_JUDGE_MODEL.
+# The GPU is handed over inside the forge: llama-server (exclusive GPU lock) <-> mjx training (exclusive lock);
+# the driver logs every owner change to <logdir>/gpu_timeline.jsonl (GET /api/gpu/telemetry + nvidia-smi).
+set -u
+cd "$(dirname "$0")/.."
+TAG=""; ARGS=("$@")
+for ((i=0;i<${#ARGS[@]};i++)); do [ "${ARGS[$i]}" = "--tag" ] && TAG="${ARGS[$((i+1))]}"; done
+TAG="${TAG:-$(date +%Y%m%d-%H%M%S)}"
+LOGDIR="logs/gpu-forge-local/$TAG"; mkdir -p "$LOGDIR"
+PORT="${E2E_PORT:-8124}"
+export FORGE_LLM_PROVIDER=local
+export FORGE_LOCAL_LLAMA_SERVER="${FORGE_LOCAL_LLAMA_SERVER:-/home/preetham/Desktop/Experiments/LLM_Workspace/1_inference_and_serving/qwen_3.8_27b_inference_optimization/llama.cpp/build/bin/llama-server}"
+export FORGE_LOCAL_MODELS_DIR="${FORGE_LOCAL_MODELS_DIR:-/home/preetham/models/gguf/qwen3.8-27b}"
+export FORGE_LOCAL_MODELS_FILE="${FORGE_LOCAL_MODELS_FILE:-$PWD/scripts/forge_goals/local-models-forge.json}"
+export FORGE_LOCAL_JUDGE_MODEL="${FORGE_LOCAL_JUDGE_MODEL:-qwen3.8-27b-iq4xs-offload}"
+export FORGE_LOCAL_STARTUP_TIMEOUT_S="${FORGE_LOCAL_STARTUP_TIMEOUT_S:-900}"
+export WEBSOCKET_PORT="$PORT" MUJOCO_GL=egl FORGE_MJX_NUM_ENVS="${FORGE_MJX_NUM_ENVS:-2048}"
+export FORGE_GPU_SEARCH_TIMESTEPS="${FORGE_GPU_SEARCH_TIMESTEPS:-5000000}"
+unset PYTHONPATH
+{
+  echo "=== $(date -Is) forge-local job ${GFLOW_JOB_ID:-?} tag=$TAG args=$*"
+  nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv
+  df -h / | tail -1
+  env | grep -E '^(FORGE_|WEBSOCKET_PORT|MUJOCO_GL)' | sort
+} | tee "$LOGDIR/job_start.txt"
+python3 - <<'PY' || { echo "redis not reachable on :6379"; exit 1; }
+import socket; socket.create_connection(("localhost", 6379), 2).close()
+PY
+# nothing else may hold the model port or the GPU lock
+pgrep -af llama-server && { echo "a llama-server is already running; refusing to start"; exit 1; }
+PIDS=()
+cleanup() { for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; sleep 3; for p in "${PIDS[@]}"; do kill -9 "$p" 2>/dev/null; done
+  pkill -f "llama-server.*--port ${FORGE_LOCAL_PORT:-8081}" 2>/dev/null; rm -f MUJOCO_LOG.TXT; }
+trap cleanup EXIT
+venv/bin/python -m uvicorn main:app --port "$PORT" > "$LOGDIR/backend.log" 2>&1 & PIDS+=($!)
+PYTHONPATH="$(pwd)" venv/bin/rq worker high normal low --name "forge-$TAG-$$-w1" --log-format "[w1] %(asctime)s %(message)s" > "$LOGDIR/rq_worker.log" 2>&1 & PIDS+=($!)
+for _ in $(seq 1 90); do curl -sf "localhost:$PORT/health" >/dev/null 2>&1 && break; sleep 1; done
+venv/bin/python -u scripts/forge_local_gpu.py --base "http://localhost:$PORT" --out "$LOGDIR" "$@"
+RC=$?
+echo "driver exit code $RC"
+cp -f logs/local-model-*.log "$LOGDIR/" 2>/dev/null
+nvidia-smi --query-gpu=memory.used --format=csv | tee "$LOGDIR/nvidia-smi-end.txt"
+exit $RC

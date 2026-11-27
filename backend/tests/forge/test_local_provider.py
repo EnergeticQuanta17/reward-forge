@@ -211,7 +211,7 @@ def test_keep_alive_auto_only_when_training_on_cpu(monkeypatch):
     try:
         mgr.end_generation()                                     # auto + cpu training -> keep alive
         assert proc.poll() is None and mgr.resident_profile_id == prof.id
-        monkeypatch.setattr(local_server, "training_uses_gpu", lambda: True)
+        monkeypatch.setattr(local_server, "training_uses_gpu", lambda *a, **k: True)
         assert local_server.keep_alive_enabled() is False
         monkeypatch.setenv("FORGE_LOCAL_KEEP_ALIVE", "true")
         assert local_server.keep_alive_enabled() is False        # refused with CUDA training
@@ -263,7 +263,7 @@ def test_gpu_lock_is_cross_process(tmp_path):
 def test_manager_waits_for_cuda_training(monkeypatch, tmp_path):
     monkeypatch.setenv("FORGE_LOCAL_PORT", str(_free_port()))
     monkeypatch.setenv("FORGE_GPU_LOCK_TIMEOUT_S", "0.8")
-    monkeypatch.setattr(local_server, "training_uses_gpu", lambda: True)
+    monkeypatch.setattr(local_server, "training_uses_gpu", lambda *a, **k: True)
     training = GPULock().acquire(shared=True)
     try:
         with pytest.raises(GPULockTimeout):
@@ -277,3 +277,27 @@ def test_manager_waits_for_cuda_training(monkeypatch, tmp_path):
         GPULock().acquire(shared=True, timeout=0.5, poll_s=0.1)  # new CUDA training blocked
     mgr.end_generation()                                          # gpu training -> stop + release
     GPULock().acquire(shared=True, timeout=1).release()
+
+
+def test_gpu_catalog_env_always_counts_as_cuda_training(monkeypatch, tmp_path):
+    """Brax-*/Playground-* train in the JAX worker on the GPU whatever FORGE_DEVICE says: the model server
+    must take the exclusive lock and must NOT be kept alive between generations."""
+    from forge.gpu_lock import training_uses_gpu
+    monkeypatch.setenv("FORGE_DEVICE", "cpu")
+    monkeypatch.delenv("FORGE_TRAINER_BACKEND", raising=False)
+    assert training_uses_gpu("Brax-Hopper") and training_uses_gpu("Playground-Go1JoystickFlatTerrain")
+    assert not training_uses_gpu("Hopper-v5") and not training_uses_gpu()
+    assert local_server.keep_alive_enabled("Brax-Hopper") is False
+    monkeypatch.setenv("FORGE_LOCAL_KEEP_ALIVE", "true")
+    assert local_server.keep_alive_enabled("Brax-Hopper") is False
+    monkeypatch.setenv("FORGE_GPU_LOCK_PATH", str(tmp_path / "g.lock"))
+    monkeypatch.setenv("FORGE_LOCAL_PORT", str(_free_port()))
+    mgr = LocalModelManager()
+    mgr.ensure(_managed_fake_profile(), environment_id="Brax-Hopper")
+    proc = mgr.process
+    assert mgr._gpu_lock.mode == "exclusive"
+    with pytest.raises(GPULockTimeout):
+        GPULock().acquire(shared=False, timeout=0.5, poll_s=0.1)      # mjx training waits for the server
+    mgr.end_generation()
+    assert proc.poll() is not None                                    # stopped, not kept alive
+    GPULock().acquire(shared=False, timeout=1).release()              # GPU handed back to training
