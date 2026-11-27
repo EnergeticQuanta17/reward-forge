@@ -1,0 +1,7 @@
+{
+  "description": "Mean over the episode of how far the trunk's nose points downward (1 = vertical handstand, 0 = level or nose up)",
+  "per_step_expression": "max(0.0, -state[\"forward_vec\"][2])",
+  "aggregate": "mean",
+  "direction": "maximize",
+  "success_threshold": 0.7
+}

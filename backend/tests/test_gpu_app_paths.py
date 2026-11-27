@@ -81,7 +81,7 @@ def test_forge_evaluation_scores_contract_fitness_when_no_twin(tmp_path):
                                        {"seed": 43, "fitness": 8.0, "length": 120, "terminated": True}]},
               "provenance": {}, "artifacts": {}}
     res = {"result": result, "gpu_env_id": "Brax-Humanoid", "training_compute": {}, "video_path": None}
-    job = SimpleNamespace(environment="Brax-Humanoid", hyperparameters={}, tags={})
+    job = SimpleNamespace(id="j0", environment="Brax-Humanoid", hyperparameters={}, tags={})
     arts = MagicMock()
     arts.latest.return_value = {}
     twin = MagicMock(return_value={"available": False, "reason": "obs mismatch"})
@@ -90,6 +90,11 @@ def test_forge_evaluation_scores_contract_fitness_when_no_twin(tmp_path):
     assert out["env_return_mean"] == 505.0
     assert [e["fitness"] for e in out["episodes"]] == [6.0, 8.0]
     assert "contract fitness" in out["fitness_note"]
+    vid = tmp_path / "eval.mp4"
+    vid.write_bytes(b"x")
+    with patch("core.config.VIDEO_SAVE_PATH", str(tmp_path / "videos")):
+        assert gpu_training._publish_eval_video(str(vid), "j1") == "/videos/forge-eval-j1.mp4"
+        assert (tmp_path / "videos" / "forge-eval-j1.mp4").is_file()
     # without a contract fitness the old (native return) behaviour is kept and labelled as such
     result["fitness"] = None
     out2 = gpu_training._forge_evaluation(job, res, None, lambda e: e, twin, arts, "s", "r")

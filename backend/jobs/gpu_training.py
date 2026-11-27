@@ -190,6 +190,23 @@ def _keyframes_from_video(video_path, out_dir: Path, stem: str, n: int = 6) -> D
     return {"paths": paths, "urls": urls}
 
 
+def _publish_eval_video(video_path, job_id) -> Optional[str]:
+    """Copy the mjx eval mp4 into the served videos dir so showcase export bundles it (the per-run artifact
+    URL is not under VIDEO_SAVE_PATH, which left GPU showcases without demo videos)."""
+    if not video_path or not Path(video_path).is_file():
+        return None
+    try:
+        from core.config import VIDEO_SAVE_PATH
+        dest_dir = Path(VIDEO_SAVE_PATH)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / f"forge-eval-{job_id}.mp4"
+        shutil.copyfile(video_path, dest)
+        return f"/videos/{dest.name}"
+    except Exception as e:  # noqa: BLE001
+        logger.warning("could not publish eval video: %s", e)
+        return None
+
+
 def _forge_evaluation(job, res, reward_policy, resolve_gpu_env_id, twin_evaluation, artifacts, session_id, run_id):
     """forge_evaluation.json for a GPU run.
 
@@ -252,7 +269,8 @@ def _forge_evaluation(job, res, reward_policy, resolve_gpu_env_id, twin_evaluati
                     "fitness_mean": fit_mean,
                     "shaped_return_mean": mjx_eval["mean_return_shaped"],
                     "episode_length_mean": mjx_eval["mean_length"], "termination_rate": mjx_eval["termination_rate"],
-                    "video_url": (artifacts.latest(session_id) or {}).get("video_url"),
+                    "video_url": _publish_eval_video(res.get("video_path"), job.id)
+                                 or (artifacts.latest(session_id) or {}).get("video_url"),
                     "evaluator_of_record": f"mjx:{gpu_env}",
                     "fitness_note": note})
         if twin:

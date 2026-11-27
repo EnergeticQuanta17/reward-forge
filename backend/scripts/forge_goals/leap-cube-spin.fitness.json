@@ -1,0 +1,6 @@
+{
+  "description": "Total counter-clockwise rotation rate of the cube about the vertical axis (rad/s summed over steps); dropping the cube ends the episode and stops the accumulation",
+  "per_step_expression": "state[\"cube_ang_vel\"][2]",
+  "aggregate": "sum",
+  "direction": "maximize"
+}
