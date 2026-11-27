@@ -81,3 +81,38 @@ def summarize_eval(ev: Dict[str, Any]) -> Dict[str, Any]:
             "std_return_native": round(float(np.std(ev["return_native"])), 4),
             "mean_length": round(float(np.mean(ev["length"])), 2),
             "termination_rate": round(float(np.mean(ev["terminated"])), 4)}
+
+
+def aggregate_fitness(values, aggregate: str) -> float:
+    """Aggregate one episode's per-step fitness values; mirrors ``forge.fitness.compute_fitness``."""
+    import numpy as np
+    v = np.asarray(values, np.float64)
+    if v.size == 0:
+        return 0.0
+    if aggregate == "sum":
+        return float(v.sum())
+    if aggregate == "max":
+        return float(v.max())
+    if aggregate == "min":
+        return float(v.min())
+    if aggregate == "final":
+        return float(v[-1])
+    return float(v.mean())
+
+
+def run_fitness_eval(fitness_env, make_policy, params, seeds: List[int], horizon: int, policy_obs_key: Optional[str],
+                     fit_spec: Dict[str, Any]) -> Dict[str, Any]:
+    """Contract fitness on the GPU env. ``fitness_env`` is the env with a reward injector in ``replace`` mode whose
+    single term is the fitness expression, so ``reward`` is the per-step fitness value. Same seeds / horizon /
+    deterministic policy as ``run_eval``; episodes end at the terminating step like every other number."""
+    import numpy as np
+    ev = run_eval(fitness_env, make_policy, params, seeds, horizon, policy_obs_key, ["fitness"])
+    agg = fit_spec.get("aggregate", "mean")
+    per_seed = []
+    for i, seed in enumerate(seeds):
+        n = max(1, int(ev["length"][i]))
+        per_seed.append({"seed": int(seed), "fitness": round(aggregate_fitness(ev["reward"][:n, i], agg), 4),
+                         "length": int(ev["length"][i]), "terminated": bool(ev["terminated"][i])})
+    vals = [e["fitness"] for e in per_seed]
+    return {"per_step_expression": fit_spec["per_step_expression"], "aggregate": agg, "episodes": per_seed,
+            "mean": round(float(np.mean(vals)), 4), "std": round(float(np.std(vals)), 4)}

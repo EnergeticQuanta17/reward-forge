@@ -145,3 +145,37 @@ def test_report_and_showcase_endpoints(client):
     p_data = promote_res.json()
     assert p_data["status"] == "promoted"
     assert "policy_id" in p_data
+
+
+def test_fitness_only_patch_not_blocked_by_unrepaired_draft_candidates(client):
+    """Regression (gflow job 99): PATCH {fitness} on Brax-Hopper failed because the drafted candidates used
+    Gymnasium obs indices (prev_obs[13], size 11). Fitness-only edits must validate just the fitness; the
+    orchestrator repairs candidates at search start."""
+    import time
+    from forge.validator import validate_fitness_static, validate_candidate_static
+    from forge.models import FitnessSpec, RewardCandidateDraft, RewardTerm
+
+    bad = RewardCandidateDraft(label="bad", strategy="gym indices",
+                               terms=[RewardTerm(name="x_progress", expression="obs[13] - prev_obs[13]", weight=1.0)])
+    assert validate_candidate_static(bad, "Brax-Hopper")  # out of bounds: the pre-fix blocker
+
+    ok = FitnessSpec(description="back", per_step_expression="-info['x_position']", aggregate="final")
+    assert validate_fitness_static(ok, "Brax-Hopper") == []
+    broken = FitnessSpec(description="bad", per_step_expression="obs[13]", aggregate="final")
+    assert any(e.startswith("Fitness:") for e in validate_fitness_static(broken, "Brax-Hopper"))
+
+    res = client.post("/api/forge/draft", json={"goal": "Keep the pole vertical.", "environment_id": "CartPole-v1", "preset": "quick"})
+    forge_id = res.json()["id"]
+    for _ in range(50):
+        f = client.get(f"/api/forge/{forge_id}").json()
+        if f["status"] == "awaiting_approval":
+            break
+        time.sleep(0.1)
+    store = state.forge_store
+    rec = store.get_forge(forge_id)
+    rec.contract.candidates[0].terms[0].expression = "obs[99]"
+    store.update_forge(rec)
+    fit = {"description": "ok", "per_step_expression": "1.0", "aggregate": "sum", "direction": "maximize"}
+    assert client.patch(f"/api/forge/{forge_id}/contract", json={"fitness": fit}).status_code == 200
+    bad_fit = {**fit, "per_step_expression": "obs[99]"}
+    assert client.patch(f"/api/forge/{forge_id}/contract", json={"fitness": bad_fit}).status_code == 422

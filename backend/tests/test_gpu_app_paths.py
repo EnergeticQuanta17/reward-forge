@@ -67,3 +67,30 @@ def test_static_validation_uses_gpu_env_config_dimensions():
                                terms=[RewardTerm(name="bad", expression="action[3]", weight=1.0, intent="i")])
     assert validate_candidate_static(ok, "Brax-Hopper") == []        # Hopper has 3 actuators
     assert any("action[3] out of bounds" in e for e in validate_candidate_static(bad, "Brax-Hopper"))
+
+
+def test_forge_evaluation_scores_contract_fitness_when_no_twin(tmp_path):
+    """Regression: Go1/Humanoid forges were scored by the env's native return, so the default reward won by construction."""
+    from jobs import gpu_training
+    eps = [{"seed": 42, "return_native": 500.0, "return_shaped": 90.0, "length": 100, "terminated": True, "term_sums": {}},
+           {"seed": 43, "return_native": 510.0, "return_shaped": 95.0, "length": 120, "terminated": True, "term_sums": {}}]
+    result = {"eval": {"seeds": [42, 43], "episodes": eps, "mean_return_native": 505.0, "mean_return_shaped": 92.5,
+                       "mean_length": 110.0, "termination_rate": 1.0},
+              "fitness": {"per_step_expression": "x", "aggregate": "sum", "mean": 7.0, "std": 1.0,
+                          "episodes": [{"seed": 42, "fitness": 6.0, "length": 100, "terminated": True},
+                                       {"seed": 43, "fitness": 8.0, "length": 120, "terminated": True}]},
+              "provenance": {}, "artifacts": {}}
+    res = {"result": result, "gpu_env_id": "Brax-Humanoid", "training_compute": {}, "video_path": None}
+    job = SimpleNamespace(environment="Brax-Humanoid", hyperparameters={}, tags={})
+    arts = MagicMock()
+    arts.latest.return_value = {}
+    twin = MagicMock(return_value={"available": False, "reason": "obs mismatch"})
+    out = gpu_training._forge_evaluation(job, res, None, lambda e: e, twin, arts, "s", "r")
+    assert out["fitness_mean"] == 7.0 and out["mean_fitness"] == 7.0 and out["fitness_std"] == 1.0
+    assert out["env_return_mean"] == 505.0
+    assert [e["fitness"] for e in out["episodes"]] == [6.0, 8.0]
+    assert "contract fitness" in out["fitness_note"]
+    # without a contract fitness the old (native return) behaviour is kept and labelled as such
+    result["fitness"] = None
+    out2 = gpu_training._forge_evaluation(job, res, None, lambda e: e, twin, arts, "s", "r")
+    assert out2["fitness_mean"] == 505.0 and "native env return" in out2["fitness_note"]

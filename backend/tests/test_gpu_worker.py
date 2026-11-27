@@ -71,10 +71,10 @@ NEEDS_CLIP_COMPAT = ("Playground-LeapCubeReorient", "Playground-PandaRobotiqPush
 
 
 def test_every_gpu_env_has_a_schema():
-    """All 60 catalog envs (6 Brax + 54 MuJoCo Playground 0.2.0) are forge-supported out of the box."""
+    """All 64 catalog envs (10 Brax + 54 MuJoCo Playground 0.2.0) are forge-supported out of the box."""
     from mujoco_playground import registry
     expected = {"Playground-" + n for n in registry.ALL_ENVS} | set(E.BRAX_NAMES)
-    assert len(expected) == 60 and set(SCHEMA_ENV_IDS) == expected
+    assert len(expected) == 64 and set(SCHEMA_ENV_IDS) == expected
     for env_id in SCHEMA_ENV_IDS:
         schema = get_schema(env_id, "mjx")
         assert schema is not None and schema.variables and schema.describe()
@@ -391,6 +391,23 @@ def test_worker_default_reward_baseline_arm(tmp_path):
     assert r["reward"]["mode"] == "default_env_reward"
     ep = r["eval"]["episodes"][0]
     assert ep["return_shaped"] == ep["return_native"]
+
+
+def test_worker_evaluates_contract_fitness_on_the_gpu_env(tmp_path):
+    """Envs without a Gymnasium twin used to be scored by the native return, ignoring the contract fitness."""
+    from gpu_worker.evaluate import aggregate_fitness
+    assert aggregate_fitness([1.0, 2.0, 6.0], "mean") == 3.0 and aggregate_fitness([1.0, 2.0, 6.0], "final") == 6.0
+    assert aggregate_fitness([1.0, 2.0, 6.0], "sum") == 9.0 and aggregate_fitness([], "sum") == 0.0
+    spec = _spec(tmp_path, reward=None, eval={"seeds": [1, 2], "horizon": 30, "video": False},
+                 fitness={"per_step_expression": '1.0 + 0.0 * state["torso_z"]', "aggregate": "sum"})
+    proc = _run_worker(tmp_path, spec)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    r = json.loads((tmp_path / "out" / "result.json").read_text())
+    fit = r["fitness"]
+    assert fit["aggregate"] == "sum" and len(fit["episodes"]) == 2
+    for e, ep in zip(fit["episodes"], r["eval"]["episodes"]):
+        assert e["length"] == ep["length"] and e["fitness"] == pytest.approx(ep["length"], abs=1e-3)  # sum of 1.0/step
+    assert fit["mean"] == pytest.approx(np.mean([e["fitness"] for e in fit["episodes"]]))
 
 
 def test_worker_refuses_cpu_when_gpu_required(tmp_path):

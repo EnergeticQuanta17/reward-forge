@@ -1,0 +1,7 @@
+{
+  "description": "Mean backward speed of the trunk in its own frame (m/s); falling over scores -1 per step",
+  "per_step_expression": "-state[\"base_lin_vel\"][0] if state[\"up_z\"] > 0.8 else -1.0",
+  "aggregate": "mean",
+  "direction": "maximize",
+  "success_threshold": 0.5
+}

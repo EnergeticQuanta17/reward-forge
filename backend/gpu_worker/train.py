@@ -172,6 +172,18 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
     ev = run_eval(eval_env, make_policy, params, seeds, horizon, policy_obs_key, reward_terms)
     eval_wall = time.time() - t_ev
     summary = summarize_eval(ev)
+    fitness_eval = None
+    fit_spec = spec.get("fitness") or None
+    if fit_spec and fit_spec.get("per_step_expression"):
+        # Contract fitness on the GPU env itself (envs without a verified Gymnasium twin): same named-state
+        # compiler as the training reward, evaluated per step over the same deterministic rollout protocol.
+        from .evaluate import run_fitness_eval
+        fcfg = R.merge_overrides(spec.get("env_config"), {})
+        fenv, fmj, fdt, _, _ = E.load_base_env(env_id, num_envs=int(kw["num_envs"]), config_overrides=fcfg)
+        fenv = make_reward_injector(fenv, env_id=env_id, mj_model=fmj, dt=fdt, policy_obs_key=policy_obs_key,
+                                    reward_spec={"mode": "replace", "terms": [
+                                        {"name": "fitness", "expression": fit_spec["per_step_expression"], "weight": 1.0}]})
+        fitness_eval = run_fitness_eval(fenv, make_policy, params, seeds, horizon, policy_obs_key, fit_spec)
     robustness = None
     if dr and dr.get("robustness_eval", True) and spec.get("robustness", True):
         t_rb = time.time()
@@ -228,6 +240,7 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
         "eval": {**summary, "wall_clock_s": round(eval_wall, 2), "native_return_definition":
                  "sum of the env's own reward over the episode (original_reward when a custom reward is injected)"},
         "video": video,
+        "fitness": fitness_eval,
         "domain_randomization": ({"spec": dr, "applied_to": "training envs and the in-training eval env",
                                   "randomized_fields": [k for k in ("friction", "mass_scale") if dr.get(k)] +
                                                        (["push"] if dr.get("push") else []),

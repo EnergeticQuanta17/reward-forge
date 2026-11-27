@@ -56,6 +56,16 @@ def _persist_session(job, session_id: str, status: str, **extra) -> None:
         logger.warning("session persist failed: %s", e)
 
 
+def _job_fitness_spec(job, reward_policy) -> Optional[Dict[str, Any]]:
+    """The forge contract fitness for this job (search / validation / baseline carry it), else None."""
+    spec = (job.hyperparameters or {}).get("fitness_spec")
+    if not spec and (job.tags or {}).get("fitness_spec"):
+        spec = json.loads(job.tags["fitness_spec"])
+    if not spec and reward_policy is not None and reward_policy.metadata:
+        spec = reward_policy.metadata.get("fitness_spec")
+    return spec if isinstance(spec, dict) and spec.get("per_step_expression") else None
+
+
 def execute_gpu_job(executor, job_id: str) -> Dict[str, Any]:
     """Run one GPU job end to end (train -> artifacts -> forge evaluation). Mirrors execute_training_job."""
     from training.backends.brax_mjx import BraxMJXBackend, resolve_gpu_env_id, twin_evaluation
@@ -101,10 +111,11 @@ def execute_gpu_job(executor, job_id: str) -> Dict[str, Any]:
             except Exception as e:  # never break training over a UI update
                 logger.warning("progress publish failed: %s", e)
 
+        fitness_spec = _job_fitness_spec(job, reward_policy)
         res = BraxMJXBackend().train(environment_id=job.environment, algorithm=job.algorithm or "PPO",
                                      reward_policy=reward_policy, total_timesteps=total, seed=job.seed or 0,
                                      compute=compute, output_dir=str(out_dir / "mjx"), progress_callback=progress,
-                                     session_id=session_id,
+                                     session_id=session_id, fitness=fitness_spec,
                                      eval_seeds=_forge_eval_seeds(job) if (job.tags or {}).get("evaluate") == "forge" else None)
         result = res["result"]
         shutil.copyfile(res["checkpoint_path"], out_dir / "policy_numpy.npz")
@@ -218,22 +229,37 @@ def _forge_evaluation(job, res, reward_policy, resolve_gpu_env_id, twin_evaluati
         out.update({k: v for k, v in ev.items() if k not in ("environment_id", "algorithm_id")})
         out["evaluator_of_record"] = f"gymnasium:{twin_id}"
     else:
-        eps = [{"seed": e["seed"], "return_env": e["return_native"], "return_shaped": e["return_shaped"],
-                "fitness": e["return_native"], "length": e["length"], "terminated": e["terminated"],
-                "term_sums": e.get("term_sums", {})} for e in mjx_eval["episodes"]]
+        gfit = result.get("fitness")
+        if gfit:
+            # No verified twin: the contract fitness is evaluated on the MJX env (same named-state compiler as
+            # the training reward), so treatment and baseline are scored by the goal, not by the env's native reward.
+            by_seed = {e["seed"]: e for e in gfit["episodes"]}
+            eps = [{"seed": e["seed"], "return_env": e["return_native"], "return_shaped": e["return_shaped"],
+                    "fitness": by_seed[e["seed"]]["fitness"], "length": e["length"], "terminated": e["terminated"],
+                    "term_sums": e.get("term_sums", {})} for e in mjx_eval["episodes"]]
+            fit_mean, fit_std = gfit["mean"], gfit["std"]
+            note = (f"fitness = contract fitness ({gfit['aggregate']} of `{gfit['per_step_expression']}`) evaluated on "
+                    "the MJX env with named state; env_return_mean is the env's native return, for reference")
+        else:
+            eps = [{"seed": e["seed"], "return_env": e["return_native"], "return_shaped": e["return_shaped"],
+                    "fitness": e["return_native"], "length": e["length"], "terminated": e["terminated"],
+                    "term_sums": e.get("term_sums", {})} for e in mjx_eval["episodes"]]
+            fit_mean = mjx_eval["mean_return_native"]
+            fit_std = None
+            note = ("fitness = native env return on the MJX env (no contract fitness was supplied for this run)")
         out.update({"seeds": mjx_eval["seeds"], "episodes": eps, "env_return_mean": mjx_eval["mean_return_native"],
-                    "mean_return": mjx_eval["mean_return_native"], "mean_fitness": mjx_eval["mean_return_native"],
-                    "fitness_mean": mjx_eval["mean_return_native"],
+                    "mean_return": mjx_eval["mean_return_native"], "mean_fitness": fit_mean,
+                    "fitness_mean": fit_mean,
                     "shaped_return_mean": mjx_eval["mean_return_shaped"],
                     "episode_length_mean": mjx_eval["mean_length"], "termination_rate": mjx_eval["termination_rate"],
                     "video_url": (artifacts.latest(session_id) or {}).get("video_url"),
                     "evaluator_of_record": f"mjx:{gpu_env}",
-                    "fitness_note": "fitness = native env return on the MJX env (per-step fitness_spec expressions "
-                                    "are evaluated on Gymnasium envs only)"})
+                    "fitness_note": note})
         if twin:
             out["twin_unavailable_reason"] = twin.get("reason")
         import numpy as np
-        out["fitness_std"] = round(float(np.std([e["return_native"] for e in mjx_eval["episodes"]])), 4)
+        out["fitness_std"] = (fit_std if fit_std is not None
+                              else round(float(np.std([e["return_native"] for e in mjx_eval["episodes"]])), 4))
         for k in ("keyframe_paths", "keyframe_urls"):
             out.setdefault(k, [])
         if res.get("video_path"):

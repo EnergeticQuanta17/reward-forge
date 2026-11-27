@@ -407,7 +407,15 @@ async def patch_contract(forge_id: str, req: PatchContractRequest):
     fitness = req.fitness if req.fitness is not None else forge.contract.fitness
     candidates = req.candidates if req.candidates is not None else forge.contract.candidates
 
-    errors = await asyncio.to_thread(_validate_contract_candidates, candidates, forge.environment_id, fitness)
+    if req.candidates is None:
+        # Fitness-only edit: draft candidates are validated and repaired by the orchestrator when the search
+        # starts (a local model often guesses obs indices that do not exist on GPU envs), so only the fitness
+        # itself is checked here.
+        from forge.validator import validate_fitness_static
+        errors = [{"loc": ["fitness"], "msg": m}
+                  for m in await asyncio.to_thread(validate_fitness_static, fitness, forge.environment_id)]
+    else:
+        errors = await asyncio.to_thread(_validate_contract_candidates, candidates, forge.environment_id, fitness)
     if errors:
         raise HTTPException(status_code=422, detail=errors)
 

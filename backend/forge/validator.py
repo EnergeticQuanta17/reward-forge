@@ -25,6 +25,17 @@ from .prompts import _load_env_reference
 logger = logging.getLogger(__name__)
 
 
+def validate_fitness_static(fitness: FitnessSpec, environment_id: str) -> List[str]:
+    """Static check of a fitness expression: validate it as a one-term candidate (named state, obs bounds, info keys).
+
+    Used when only the fitness is edited, so that not-yet-repaired draft candidates (which the orchestrator
+    validates and repairs when the search starts) do not block the edit.
+    """
+    probe = RewardCandidateDraft(label="fitness", strategy="fitness probe",
+                                 terms=[RewardTerm(name="fitness_probe", expression=fitness.per_step_expression, weight=1.0)])
+    return [e.replace("Term 'fitness_probe': ", "Fitness: ") for e in validate_candidate_static(probe, environment_id)]
+
+
 def validate_candidate_static(candidate: RewardCandidateDraft, environment_id: str) -> List[str]:
     """Perform static syntax and environment variable checks on candidate terms."""
     errors: List[str] = []
@@ -308,19 +319,14 @@ def estimate_random_fitness(environment_id: str, fitness_spec: FitnessSpec) -> O
     """Mean fitness of a uniform-random policy over the dry-run episodes (None if it can't be computed)."""
     from training.trainer_backends import is_gpu_env
     if is_gpu_env(environment_id):
-        # Evaluator of record: the Gymnasium twin when there is one (its fitness_spec applies), else the MJX env's
-        # native return (what the mjx evaluator reports as fitness).
+        # Evaluator of record: the Gymnasium twin when there is one (its fitness_spec applies), else the MJX env.
         from rewards.state_schema_mjx import GYM_TWINS
         twin = GYM_TWINS.get(environment_id)
         if twin:
             return estimate_random_fitness(twin, fitness_spec)
-        try:
-            from training.backends.brax_mjx import dry_run_candidate
-            res = dry_run_candidate(environment_id, None, episodes=5, steps=FORGE_EVAL_MAX_STEPS)
-        except Exception:
-            return None
-        rr = res.get("random_native_return")
-        return None if res.get("errors") or rr is None else float(rr)
+        # No twin: the contract fitness is scored on the MJX env, and a random-policy estimate of it is not
+        # computed on the CPU, so there is no baseline to show (never substitute the native return).
+        return None
     probe = [{"name": "zero_probe", "expression": "0.0", "weight": 0.0}]
     fitness_dict = fitness_spec.model_dump()
     is_mujoco = "Hopper" in environment_id or "HalfCheetah" in environment_id or "Humanoid" in environment_id

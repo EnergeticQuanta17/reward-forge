@@ -83,7 +83,8 @@ def build_job_spec(*, gpu_env_id: str, reward_spec: Optional[Dict[str, Any]], to
                    num_evals: Optional[int] = None, eval_seeds: Optional[List[int]] = None,
                    eval_horizon: Optional[int] = None, video: bool = True, require_gpu: bool = True,
                    env_config: Optional[Dict[str, Any]] = None, domain_randomization: Optional[Dict[str, Any]] = None,
-                   resume: Optional[Dict[str, Any]] = None, robustness: Optional[bool] = None) -> Dict[str, Any]:
+                   resume: Optional[Dict[str, Any]] = None, robustness: Optional[bool] = None,
+                   fitness: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     spec: Dict[str, Any] = {"env_id": gpu_env_id, "output_dir": output_dir, "seed": int(seed),
                             "total_timesteps": int(total_timesteps), "reward": reward_spec,
                             "require_gpu": bool(require_gpu),
@@ -100,6 +101,9 @@ def build_job_spec(*, gpu_env_id: str, reward_spec: Optional[Dict[str, Any]], to
         spec["resume"] = dict(resume)
     if robustness is not None:
         spec["robustness"] = bool(robustness)
+    if fitness:
+        spec["fitness"] = {"per_step_expression": fitness["per_step_expression"],
+                           "aggregate": fitness.get("aggregate", "mean")}
     if num_evals:
         spec["num_evals"] = int(num_evals)
     if eval_horizon:

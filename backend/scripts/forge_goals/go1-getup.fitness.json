@@ -1,0 +1,7 @@
+{
+  "description": "Mean over the episode of how upright and how high the trunk is (1 = standing at the nominal height); getting up sooner scores higher",
+  "per_step_expression": "max(0.0, state[\"up_z\"]) * clip(state[\"torso_z\"] / 0.34, 0.0, 1.0)",
+  "aggregate": "mean",
+  "direction": "maximize",
+  "success_threshold": 0.8
+}
