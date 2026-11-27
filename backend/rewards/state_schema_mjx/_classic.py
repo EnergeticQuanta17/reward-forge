@@ -199,3 +199,88 @@ define("Playground-HumanoidRun", _HUMANOID_VARS,
 define("Playground-HumanoidStand", _HUMANOID_VARS,
        "dm_control humanoid, control step 25 ms; stand rewards upright head height and NOT moving horizontally.",
        _humanoid_factory)
+
+
+# ---------------------------------------------------------------------------- Brax cart-pole / arm tasks
+# Brax 0.14.2 ships these MJX-compatible tasks next to the Tier A set. They have NO Gymnasium twin in GYM_TWINS:
+# the Brax observation layouts differ from the Gymnasium v5 ones (e.g. reacher 11 vs 10 dims, double pendulum 8 vs 9),
+# so twin evaluation would never pass the obs-parity check. ("swimmer" is not offered: Brax's swimmer has no mjx backend.)
+BRAX_ENVS.update({"Brax-InvertedPendulum": "inverted_pendulum", "Brax-InvertedDoublePendulum": "inverted_double_pendulum",
+                  "Brax-Pusher": "pusher", "Brax-Reacher": "reacher"})
+
+define("Brax-InvertedPendulum", [
+    V("cart_x", None, "m", "Cart position along the rail."),
+    V("pole_angle", None, "rad", "Pole angle from vertical (0 = upright); the episode ends when |angle| > 0.2."),
+    V("cart_vel", None, "m/s", "Cart velocity."),
+    V("pole_vel", None, "rad/s", "Pole angular velocity."),
+], "Control step 40 ms; the single action is scaled to the actuator range. Default reward is +1 per step alive.",
+    lambda mj_model: (lambda data, prev_data=None, info=None, dt=None: {
+        "cart_x": data.qpos[0], "pole_angle": data.qpos[1], "cart_vel": data.qvel[0], "pole_vel": data.qvel[1]}))
+
+
+def _idp_factory(mj_model):
+    from ._core import obj_id as _oid
+    tip = _oid(mj_model, "site", "tip")
+
+    def f(data, prev_data=None, info=None, dt=None):
+        return {"cart_x": data.qpos[0], "pole_angles": data.qpos[1:3], "cart_vel": data.qvel[0],
+                "pole_vels": data.qvel[1:3], "tip_x": data.site_xpos[tip, 0], "tip_z": data.site_xpos[tip, 2]}
+    return f
+
+
+define("Brax-InvertedDoublePendulum", [
+    V("cart_x", None, "m", "Cart position along the rail."),
+    V("pole_angles", 2, "rad", "Angles [lower pole, upper pole relative to the lower] (0 = upright)."),
+    V("cart_vel", None, "m/s", "Cart velocity."),
+    V("pole_vels", 2, "rad/s", "Angular velocities [lower pole, upper pole]."),
+    V("tip_x", None, "m", "World x of the upper pole's tip."),
+    V("tip_z", None, "m", "World height of the upper pole's tip (the episode ends when it drops to 1 m or below)."),
+], "Control step 20 ms. Default reward: 10 alive bonus minus tip distance and velocity penalties.", _idp_factory)
+
+
+def _reacher_factory(mj_model):
+    from ._core import obj_id as _oid
+    tip = _oid(mj_model, "geom", "fingertip")
+
+    def f(data, prev_data=None, info=None, dt=None):
+        import jax.numpy as jnp
+        tip_pos = data.geom_xpos[tip]
+        target = jnp.concatenate([data.qpos[2:4], jnp.zeros(1)])
+        return {"joint_pos": data.qpos[0:2], "joint_vel": data.qvel[0:2], "target_pos": data.qpos[2:4],
+                "tip_pos": tip_pos, "tip_to_target": tip_pos - target,
+                "tip_dist": jnp.linalg.norm(tip_pos - target)}
+    return f
+
+
+define("Brax-Reacher", [
+    V("joint_pos", 2, "rad", "Arm joint angles [shoulder, elbow]."),
+    V("joint_vel", 2, "rad/s", "Arm joint angular velocities."),
+    V("target_pos", 2, "m", "Target [x, y] position (resampled every episode)."),
+    V("tip_pos", 3, "m", "World position [x, y, z] of the fingertip."),
+    V("tip_to_target", 3, "m", "Vector from the fingertip to the target (z of the target is 0)."),
+    V("tip_dist", None, "m", "Distance from the fingertip to the target."),
+], "Planar 2-link arm, control step 20 ms. Default reward: -tip distance - squared action.", _reacher_factory)
+
+
+def _pusher_factory(mj_model):
+    from ._core import obj_id as _oid
+    tips, obj, goal = (_oid(mj_model, "body", n) for n in ("r_wrist_flex_link", "object", "goal"))
+
+    def f(data, prev_data=None, info=None, dt=None):
+        import jax.numpy as jnp
+        t, o, g = data.xipos[tips], data.xipos[obj], data.xipos[goal]
+        return {"joint_pos": data.qpos[0:7], "joint_vel": data.qvel[0:7], "arm_tip_pos": t, "object_pos": o,
+                "goal_pos": g, "tip_to_object": jnp.linalg.norm(o - t), "object_to_goal": jnp.linalg.norm(o - g)}
+    return f
+
+
+define("Brax-Pusher", [
+    V("joint_pos", 7, "rad", "7 arm joint angles (shoulder pan/lift, upper-arm roll, elbow, forearm roll, wrist flex/roll)."),
+    V("joint_vel", 7, "rad/s", "Arm joint angular velocities."),
+    V("arm_tip_pos", 3, "m", "World position of the arm tip (wrist flex link center of mass)."),
+    V("object_pos", 3, "m", "World position of the pushed object."),
+    V("goal_pos", 3, "m", "World position of the goal."),
+    V("tip_to_object", None, "m", "Distance from the arm tip to the object."),
+    V("object_to_goal", None, "m", "Distance from the object to the goal (what the task minimises)."),
+], "7-DoF PR2-style arm pushing a cylinder to a goal, control step 50 ms. Default reward: -object-goal distance, "
+   "-0.5 tip-object distance, -0.1 squared action.", _pusher_factory)

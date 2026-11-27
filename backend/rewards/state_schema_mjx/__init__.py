@@ -9,7 +9,7 @@ Importing this package is cheap and needs neither JAX nor MuJoCo; the extractors
 ``jax.numpy`` / ``mujoco`` lazily and only run inside the JAX worker (``backend/gpu_worker``).
 
 Env ids are the app-level catalog ids: ``Brax-Hopper`` ... and ``Playground-<RegistryName>``. Every one of the
-60 GPU envs (6 Brax + 54 MuJoCo Playground 0.2.0) has a schema:
+64 GPU envs (10 Brax + 54 MuJoCo Playground 0.2.0) has a schema:
 
 * ``_classic``      Brax Tier A, dm_control cheetah / walker / humanoid
 * ``legged``        all locomotion robots (Go1, Spot, Barkour, G1, H1, T1, Op3, Berkeley, Apollo) via one family builder

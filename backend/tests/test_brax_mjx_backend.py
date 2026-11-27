@@ -256,14 +256,14 @@ def test_gpu_env_catalog_configs():
     by = {}
     for c in gpu:
         by[c["gpu_backend"]["group"]] = by.get(c["gpu_backend"]["group"], 0) + 1
-    assert by == {"brax": 6, "locomotion": 19, "manipulation": 10, "dm_control_suite": 25}
+    assert by == {"brax": 10, "locomotion": 19, "manipulation": 10, "dm_control_suite": 25}
     for c in gpu:
         assert c["backend"] == "mjx" and c["category"] == "mujoco_gpu" and c["id"].startswith(("Brax-", "Playground-"))
         assert c["gpu_backend"]["vram_estimate_mb"] and "expected_wall_clock" in c["gpu_backend"]
     by_id = {c["id"]: c for c in gpu}
     for env_id in ("Brax-Hopper", "Brax-Ant", "Playground-Go1JoystickFlatTerrain", "Playground-CheetahRun"):
         assert by_id[env_id]["forge"]["supported"] is True
-    assert all(c["forge"]["supported"] is True and c["forge"]["stateVariables"] for c in gpu)   # all 60 are forge-ready
+    assert all(c["forge"]["supported"] is True and c["forge"]["stateVariables"] for c in gpu)   # all 64 are forge-ready
     assert "cube_goal_angle" in [v["name"] for v in by_id["Playground-LeapCubeReorient"]["forge"]["stateVariables"]]
     assert by_id["Brax-Hopper"]["gpu_backend"]["gymnasium_twin"] == "Hopper-v5"
     # measured numbers only for benchmarked envs
@@ -277,7 +277,7 @@ def test_mjx_schemas_registered_and_validate_expressions():
     from rewards.expression import parse_expression
     from rewards.state_schema import get_schema
     from rewards.state_schema_mjx import SCHEMA_ENV_IDS
-    assert len(SCHEMA_ENV_IDS) == 60            # every GPU env (6 Brax + 54 Playground) has a state schema
+    assert len(SCHEMA_ENV_IDS) == 64            # every GPU env (10 Brax + 54 Playground) has a state schema
     s = get_schema("Brax-Hopper")          # GPU ids resolve to the mjx schema from the default lookup
     assert s is not None and s.backend == "mjx"
     assert s.validate_tree(parse_expression('state["forward_vel"] - 0.1 * state["joint_vel"][1]')) == []

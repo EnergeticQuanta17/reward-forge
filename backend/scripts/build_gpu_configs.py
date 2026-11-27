@@ -93,7 +93,7 @@ def build_one(row: dict, bench: dict) -> dict:
         cfg["observation_space"]["dict_shapes"] = row["obs_shape"]
     if suite == "brax":
         from rewards.state_schema_mjx import GYM_TWINS
-        cfg["gpu_backend"]["gymnasium_twin"] = GYM_TWINS[env_id]
+        cfg["gpu_backend"]["gymnasium_twin"] = GYM_TWINS.get(env_id)
     if schema is not None:
         cfg["forge"] = {"supported": True, "stateSchema": "mjx", "stateVariables": [v.to_dict() for v in schema.variables.values()],
                         "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"}

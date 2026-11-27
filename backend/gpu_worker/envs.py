@@ -16,7 +16,9 @@ import inspect
 from typing import Any, Dict, Optional, Tuple
 
 BRAX_NAMES = {"Brax-Hopper": "hopper", "Brax-HalfCheetah": "halfcheetah", "Brax-Walker2d": "walker2d",
-              "Brax-Ant": "ant", "Brax-Humanoid": "humanoid", "Brax-HumanoidStandup": "humanoidstandup"}
+              "Brax-Ant": "ant", "Brax-Humanoid": "humanoid", "Brax-HumanoidStandup": "humanoidstandup",
+              "Brax-InvertedPendulum": "inverted_pendulum", "Brax-InvertedDoublePendulum": "inverted_double_pendulum",
+              "Brax-Pusher": "pusher", "Brax-Reacher": "reacher"}
 
 # Brax tutorial PPO params (from memory; see module docstring).
 BRAX_PPO = {
@@ -39,6 +41,21 @@ BRAX_PPO = {
                             num_updates_per_batch=8, discounting=0.97, learning_rate=6e-4, entropy_cost=1e-2,
                             num_envs=2048, batch_size=1024),
 }
+# Added later for the four other MJX-capable Brax 0.14.2 tasks; also from memory of the Brax README params.
+BRAX_PPO.update({
+    "inverted_pendulum": dict(num_timesteps=2_000_000, reward_scaling=10, unroll_length=5, num_minibatches=32,
+                              num_updates_per_batch=4, discounting=0.97, learning_rate=3e-4, entropy_cost=1e-2,
+                              num_envs=2048, batch_size=1024),
+    "inverted_double_pendulum": dict(num_timesteps=20_000_000, reward_scaling=10, unroll_length=5, num_minibatches=32,
+                                     num_updates_per_batch=4, discounting=0.97, learning_rate=3e-4, entropy_cost=1e-2,
+                                     num_envs=2048, batch_size=1024),
+    "reacher": dict(num_timesteps=100_000_000, reward_scaling=5, unroll_length=50, num_minibatches=32,
+                    num_updates_per_batch=8, discounting=0.95, learning_rate=3e-4, entropy_cost=1e-3,
+                    num_envs=2048, batch_size=256),
+    "pusher": dict(num_timesteps=50_000_000, reward_scaling=5, unroll_length=30, num_minibatches=16,
+                   num_updates_per_batch=8, discounting=0.95, learning_rate=3e-4, entropy_cost=1e-2,
+                   num_envs=2048, batch_size=512),
+})
 BRAX_COMMON = dict(num_evals=10, episode_length=1000, normalize_observations=True, action_repeat=1)
 
 

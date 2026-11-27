@@ -1,0 +1,121 @@
+{
+  "id": "Brax-Reacher",
+  "name": "Brax Reacher",
+  "category": "mujoco_gpu",
+  "description": "GPU-native MJX version of the MuJoCo Reacher task (Brax, backend='mjx'), trained with Brax PPO on thousands of parallel environments. Has a Gymnasium v5 twin for dual evaluation.",
+  "difficulty": "Hard",
+  "tags": [
+    "brax",
+    "gpu",
+    "mjx",
+    "mujoco_gpu",
+    "ppo"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": null,
+  "backend": "mjx",
+  "gpu": true,
+  "gpu_backend": {
+    "suite": "brax",
+    "name": "reacher",
+    "group": "brax",
+    "default_num_envs": 2048,
+    "default_num_timesteps": 100000000,
+    "policy_obs_key": null,
+    "control_dt": 0.019999999552965164,
+    "benchmarked": false,
+    "vram_estimate_mb": 2500,
+    "vram_basis": "upper bound: largest peak measured across the benchmarked envs (not measured for this env)",
+    "expected_wall_clock": "not benchmarked for this env",
+    "gymnasium_twin": null
+  },
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      11
+    ],
+    "dtype": "float32",
+    "observations": []
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      2
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0
+    ],
+    "actions": []
+  },
+  "compatible_algorithms": {
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "Brax PPO on the GPU; the only algorithm of the mjx backend"
+    }
+  },
+  "source": {
+    "package": "brax",
+    "entryPoint": "brax.envs.get_environment('reacher', backend='mjx')",
+    "version": "0.14.2"
+  },
+  "forge": {
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "joint_pos",
+        "shape": [
+          2
+        ],
+        "units": "rad",
+        "description": "Arm joint angles [shoulder, elbow]."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          2
+        ],
+        "units": "rad/s",
+        "description": "Arm joint angular velocities."
+      },
+      {
+        "name": "target_pos",
+        "shape": [
+          2
+        ],
+        "units": "m",
+        "description": "Target [x, y] position (resampled every episode)."
+      },
+      {
+        "name": "tip_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position [x, y, z] of the fingertip."
+      },
+      {
+        "name": "tip_to_target",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "Vector from the fingertip to the target (z of the target is 0)."
+      },
+      {
+        "name": "tip_dist",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the fingertip to the target."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
+  }
+}

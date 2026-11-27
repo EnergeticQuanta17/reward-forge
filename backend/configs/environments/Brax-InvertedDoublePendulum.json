@@ -1,0 +1,113 @@
+{
+  "id": "Brax-InvertedDoublePendulum",
+  "name": "Brax Inverted_Double_Pendulum",
+  "category": "mujoco_gpu",
+  "description": "GPU-native MJX version of the MuJoCo Inverted_Double_Pendulum task (Brax, backend='mjx'), trained with Brax PPO on thousands of parallel environments. Has a Gymnasium v5 twin for dual evaluation.",
+  "difficulty": "Hard",
+  "tags": [
+    "brax",
+    "gpu",
+    "mjx",
+    "mujoco_gpu",
+    "ppo"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": null,
+  "backend": "mjx",
+  "gpu": true,
+  "gpu_backend": {
+    "suite": "brax",
+    "name": "inverted_double_pendulum",
+    "group": "brax",
+    "default_num_envs": 2048,
+    "default_num_timesteps": 20000000,
+    "policy_obs_key": null,
+    "control_dt": 0.019999999552965164,
+    "benchmarked": false,
+    "vram_estimate_mb": 2500,
+    "vram_basis": "upper bound: largest peak measured across the benchmarked envs (not measured for this env)",
+    "expected_wall_clock": "not benchmarked for this env",
+    "gymnasium_twin": null
+  },
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      8
+    ],
+    "dtype": "float32",
+    "observations": []
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      1
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0
+    ],
+    "high": [
+      1.0
+    ],
+    "actions": []
+  },
+  "compatible_algorithms": {
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "Brax PPO on the GPU; the only algorithm of the mjx backend"
+    }
+  },
+  "source": {
+    "package": "brax",
+    "entryPoint": "brax.envs.get_environment('inverted_double_pendulum', backend='mjx')",
+    "version": "0.14.2"
+  },
+  "forge": {
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "cart_x",
+        "shape": [],
+        "units": "m",
+        "description": "Cart position along the rail."
+      },
+      {
+        "name": "pole_angles",
+        "shape": [
+          2
+        ],
+        "units": "rad",
+        "description": "Angles [lower pole, upper pole relative to the lower] (0 = upright)."
+      },
+      {
+        "name": "cart_vel",
+        "shape": [],
+        "units": "m/s",
+        "description": "Cart velocity."
+      },
+      {
+        "name": "pole_vels",
+        "shape": [
+          2
+        ],
+        "units": "rad/s",
+        "description": "Angular velocities [lower pole, upper pole]."
+      },
+      {
+        "name": "tip_x",
+        "shape": [],
+        "units": "m",
+        "description": "World x of the upper pole's tip."
+      },
+      {
+        "name": "tip_z",
+        "shape": [],
+        "units": "m",
+        "description": "World height of the upper pole's tip (the episode ends when it drops to 1 m or below)."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
+  }
+}

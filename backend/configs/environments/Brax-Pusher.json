@@ -1,0 +1,137 @@
+{
+  "id": "Brax-Pusher",
+  "name": "Brax Pusher",
+  "category": "mujoco_gpu",
+  "description": "GPU-native MJX version of the MuJoCo Pusher task (Brax, backend='mjx'), trained with Brax PPO on thousands of parallel environments. Has a Gymnasium v5 twin for dual evaluation.",
+  "difficulty": "Hard",
+  "tags": [
+    "brax",
+    "gpu",
+    "mjx",
+    "mujoco_gpu",
+    "ppo"
+  ],
+  "max_episode_steps": 1000,
+  "reward_threshold": null,
+  "backend": "mjx",
+  "gpu": true,
+  "gpu_backend": {
+    "suite": "brax",
+    "name": "pusher",
+    "group": "brax",
+    "default_num_envs": 2048,
+    "default_num_timesteps": 50000000,
+    "policy_obs_key": null,
+    "control_dt": 0.04999999701976776,
+    "benchmarked": false,
+    "vram_estimate_mb": 2500,
+    "vram_basis": "upper bound: largest peak measured across the benchmarked envs (not measured for this env)",
+    "expected_wall_clock": "not benchmarked for this env",
+    "gymnasium_twin": null
+  },
+  "observation_space": {
+    "type": "Box",
+    "shape": [
+      23
+    ],
+    "dtype": "float32",
+    "observations": []
+  },
+  "action_space": {
+    "type": "Box",
+    "shape": [
+      7
+    ],
+    "dtype": "float32",
+    "low": [
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "actions": []
+  },
+  "compatible_algorithms": {
+    "PPO": {
+      "compatible": true,
+      "recommended": true,
+      "reason": "Brax PPO on the GPU; the only algorithm of the mjx backend"
+    }
+  },
+  "source": {
+    "package": "brax",
+    "entryPoint": "brax.envs.get_environment('pusher', backend='mjx')",
+    "version": "0.14.2"
+  },
+  "forge": {
+    "supported": true,
+    "stateSchema": "mjx",
+    "stateVariables": [
+      {
+        "name": "joint_pos",
+        "shape": [
+          7
+        ],
+        "units": "rad",
+        "description": "7 arm joint angles (shoulder pan/lift, upper-arm roll, elbow, forearm roll, wrist flex/roll)."
+      },
+      {
+        "name": "joint_vel",
+        "shape": [
+          7
+        ],
+        "units": "rad/s",
+        "description": "Arm joint angular velocities."
+      },
+      {
+        "name": "arm_tip_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the arm tip (wrist flex link center of mass)."
+      },
+      {
+        "name": "object_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the pushed object."
+      },
+      {
+        "name": "goal_pos",
+        "shape": [
+          3
+        ],
+        "units": "m",
+        "description": "World position of the goal."
+      },
+      {
+        "name": "tip_to_object",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the arm tip to the object."
+      },
+      {
+        "name": "object_to_goal",
+        "shape": [],
+        "units": "m",
+        "description": "Distance from the object to the goal (what the task minimises)."
+      }
+    ],
+    "defaultFitnessHint": "fitness on the evaluator of record (Gymnasium twin when verified, else the MJX env)"
+  }
+}

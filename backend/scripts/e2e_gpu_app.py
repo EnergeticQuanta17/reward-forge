@@ -1,7 +1,7 @@
 """API-driven end-to-end test client for the GPU (mjx) paths of the real app. Run via scripts/e2e_gpu_app.sh.
 
 Stages (``--stages``, comma separated):
-  listing  GET /environments: 60 mujoco_gpu envs with backend/gpu fields
+  listing  GET /environments: 64 mujoco_gpu envs with backend/gpu fields
   train    POST /api/jobs for GPU envs (RQ -> jobs/gpu_training.py), watch progress over the WebSocket,
            check artifacts and the runs APIs
   forge    full Reward Forge (fake designer/judge) on GPU envs via /api/forge
@@ -68,7 +68,7 @@ def stage_listing(base):
     r = requests.get(f"{base}/environments", timeout=60).json()
     envs = r["available_environments"]
     gpu = [e for e in envs if e.get("category") == "mujoco_gpu"]
-    check("listing: 60 mujoco_gpu envs", len(gpu) == 60, len(gpu))
+    check("listing: 64 mujoco_gpu envs", len(gpu) == 64, len(gpu))
     check("listing: backend/gpu fields", all(e.get("backend") == "mjx" and e.get("gpu") is True for e in gpu))
     check("listing: category present", "mujoco_gpu" in r["categories"])
     cpu = [e for e in envs if e.get("category") != "mujoco_gpu"]
