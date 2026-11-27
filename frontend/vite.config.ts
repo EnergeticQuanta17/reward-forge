@@ -31,7 +31,11 @@ export default defineConfig(({ mode }) => {
   // A concrete LAN binding normally shares the backend host. Wildcard binds use loopback.
   const backendHost = bindHost && !["0.0.0.0", "::"].includes(bindHost) && !bindHost.startsWith("-") ? bindHost : "127.0.0.1";
   const backendTarget = env.RL_STUDIO_BACKEND_URL || `http://${backendHost}:${env.BACKEND_PORT || "8000"}`;
+  // Subpath hosting (e.g. https://me.dev/rl-studio/): set VITE_BASE_PATH=/rl-studio/ at build time.
+  const rawBase = env.VITE_BASE_PATH || process.env.VITE_BASE_PATH || "/";
+  const base = `/${rawBase.replace(/^\/+|\/+$/g, "")}/`.replace(/^\/\/$/, "/");
   return {
+    base,
     server: {
       host: "::",
       port: Number(process.env.VITE_PORT ?? 8080),

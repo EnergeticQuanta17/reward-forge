@@ -77,7 +77,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 Reload page
               </Button>
               <Button size="sm" variant="ghost" asChild>
-                <a href="/">
+                <a href={import.meta.env.BASE_URL || "/"}>
                   <Home className="size-3.5 mr-1" />
                   Studio Home
                 </a>

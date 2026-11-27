@@ -38,15 +38,18 @@ function ShowcaseOnlyNotice() {
         <Sparkles className="size-8" />
       </div>
       <div className="space-y-2 max-w-lg">
-        <h1 className="font-heading text-2xl font-bold">Local-First Studio Workspace</h1>
+        <h1 className="font-heading text-2xl font-bold">Page not found</h1>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          This static deployment showcases pre-recorded experiments and statistical reports.
+          This page does not exist on the static site, which shows pre-recorded experiments and statistical reports.
           Full interactive reward design, local Gymnasium/MuJoCo training, and Redis/RQ execution run locally on your machine.
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-3">
         <Button asChild>
-          <Link to="/">View Showcase Demo</Link>
+          <Link to="/showcase">Watch a recorded run</Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link to="/">Home</Link>
         </Button>
         {REPO_URL && (
           <Button asChild variant="outline">
@@ -76,6 +79,9 @@ const OPERATOR_ROUTES = [
   "/experiment-queue",
 ];
 
+// Vite BASE_URL is "/" or "/sub/"; the router wants no trailing slash.
+const ROUTER_BASENAME = (import.meta.env.BASE_URL || "/").replace(/\/+$/, "") || undefined;
+
 const App = () => {
   if (IS_SHOWCASE_ONLY) {
     return (
@@ -83,7 +89,7 @@ const App = () => {
         <TooltipProvider>
           <Toaster />
           <Sonner />
-          <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <BrowserRouter basename={ROUTER_BASENAME} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <Routes>
               <Route path="/" element={<Landing />} />
               <Route path="/showcase" element={<ShowcasePlayer />} />
@@ -104,7 +110,7 @@ const App = () => {
           <TrainingProvider>
             <Toaster />
             <Sonner />
-            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+            <BrowserRouter basename={ROUTER_BASENAME} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
               <RouteErrorBoundary>
                 <Routes>
                   <Route path="/" element={<Landing />} />
