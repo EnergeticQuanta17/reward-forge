@@ -184,9 +184,39 @@ def build_report_data(forge: ForgeRecord) -> Dict[str, Any]:
         "reflections": forge.reflections or [],
         "flagged_candidates": flagged_candidates,
         "validation": forge.validation,
+        **build_gpu_options_section(forge, best_candidate),
         "validation_outcome": validation_outcome(forge.validation, direction),
         "ceiling_caveat": ceiling_caveat(forge.validation, forge.contract),
     }
+
+
+def build_gpu_options_section(forge: ForgeRecord, best_candidate: Optional[RewardCandidate]) -> Dict[str, Any]:
+    """Domain randomisation, robustness and successive-halving data for the report (all from real runs; values
+    are None when the option was not used)."""
+    contract = forge.contract
+    dr = getattr(contract, "domain_randomization", None) if contract else None
+    dr = dr.model_dump() if dr is not None and not dr.is_empty() else None
+    validation = forge.validation or {}
+    treat = validation.get("treatment") or {}
+    base = validation.get("baseline") or {}
+    best_eval = (best_candidate.evaluation or {}) if best_candidate else {}
+    robustness = None
+    if dr:
+        robustness = {
+            "domain_randomization": dr,
+            "winner_search_run": best_eval.get("robustness"),
+            "winner_validation": treat.get("robustness"),
+            "baseline_validation": base.get("robustness"),
+            "note": "Training used the randomisation ranges above; the robustness scenarios evaluate the final "
+                    "deterministic policy at the extremes of those ranges on the same fixed seeds and horizon.",
+        }
+    hv = (forge.settings or {}).get("halving_log")
+    sh = getattr(contract, "successive_halving", None) if contract else None
+    halving = None
+    if hv or (sh is not None and sh.enabled):
+        halving = {"enabled": True, "rungs_requested": getattr(sh, "rungs", None),
+                   **(hv or {"generations": [], "note": "enabled but no generation has run halving yet"})}
+    return {"domain_randomization": dr, "robustness": robustness, "successive_halving": halving}
 
 
 def _engine_label(prov: Dict[str, Any]) -> str:
@@ -228,6 +258,64 @@ def _interpretation_lines(text):
     if len(items) == 1:
         return [f"- **Interpretation:** {items[0]}"]
     return ["- **Interpretation:**", *[f"  - {item}" for item in items]]
+
+
+def _robustness_table(title: str, rb: Optional[Dict[str, Any]]) -> List[str]:
+    if not rb or not rb.get("scenarios"):
+        return []
+    proto = rb.get("protocol") or {}
+    out = [f"**{title}** (seeds {proto.get('seeds')}, horizon {proto.get('horizon')}, deterministic policy"
+           + (f", mean of {rb['n_runs']} training runs" if rb.get("n_runs") else "") + ")", "",
+           "| Scenario | Parameters | Mean native return | vs nominal | Mean length | Termination rate |",
+           "|---|---|---|---|---|---|"]
+    for sc in rb["scenarios"]:
+        params = ", ".join(f"{k}={v}" for k, v in (sc.get("params") or {}).items()) or "env defaults"
+        out.append(f"| `{sc['name']}` | {params} | {_fmt_num(sc.get('mean_return_native'))} | "
+                   f"{_fmt_num(sc.get('delta_vs_nominal'))} | {_fmt_num(sc.get('mean_length'), 1)} | "
+                   f"{_fmt_num(sc.get('termination_rate'))} |")
+    if rb.get("worst_case"):
+        rf = rb.get("retained_fraction")
+        out.append("")
+        out.append(f"Worst case: `{rb['worst_case']}`"
+                   + (f" ({rf * 100:.0f}% of the nominal return retained)" if rf is not None else ""))
+    out.append("")
+    return out
+
+
+def _gpu_options_markdown(report: Dict[str, Any]) -> List[str]:
+    lines: List[str] = []
+    dr = report.get("domain_randomization")
+    rb = report.get("robustness")
+    if dr:
+        parts = [f"`{k}` {dr[k]}" for k in ("friction", "mass_scale") if dr.get(k)]
+        if dr.get("push"):
+            parts.append(f"`push` magnitude {dr['push']['magnitude_range']} m/s every {dr['push']['interval_range_s']} s")
+        lines.extend(["## Domain Randomisation & Robustness", "",
+                      "Training randomised (per environment): " + ", ".join(parts) + ". Only these fields were randomised.", ""])
+        if rb:
+            lines.extend([f"> {rb.get('note') or ''}", ""])
+            lines.extend(_robustness_table("Forge winner, validation runs", rb.get("winner_validation")))
+            lines.extend(_robustness_table("Default-reward baseline, validation runs", rb.get("baseline_validation")))
+            if not rb.get("winner_validation"):
+                lines.extend(_robustness_table("Forge winner, search run", rb.get("winner_search_run")))
+    hv = report.get("successive_halving")
+    if hv:
+        lines.extend(["## Successive Halving", "",
+                      hv.get("method") or "Sequential successive halving across candidates.", ""])
+        sched = hv.get("schedule") or []
+        if sched:
+            lines.append("Rung schedule (cumulative env steps): "
+                         + ", ".join(f"rung {r['rung']}: {r['cumulative_steps']:,}" for r in sched))
+            lines.append("")
+        for g in hv.get("generations") or []:
+            lines.append(f"- Generation {int(g.get('generation', 0)) + 1} (full budget {int(g.get('full_budget_steps') or 0):,} steps):")
+            for r in g.get("rungs") or []:
+                scores = ", ".join(f"{cid.rsplit('_c_', 1)[-1]}={v:.2f}" for cid, v in (r.get("scores") or {}).items())
+                lines.append(f"  - after {r['cumulative_steps']:,} steps: fitness [{scores}]; kept "
+                             f"{len(r.get('kept') or [])}, eliminated {len(r.get('eliminated') or [])}")
+            lines.append(f"  - survivors at full budget: {len(g.get('survivors') or [])}")
+        lines.append("")
+    return lines
 
 
 def generate_markdown_report(report: Dict[str, Any]) -> str:
@@ -350,6 +438,8 @@ def generate_markdown_report(report: Dict[str, Any]) -> str:
         lines.append("")
     else:
         lines.append("No reward hacking flags were triggered across search candidates.\n")
+
+    lines.extend(_gpu_options_markdown(report))
 
     lines.extend([
         "## 5. Provenance",

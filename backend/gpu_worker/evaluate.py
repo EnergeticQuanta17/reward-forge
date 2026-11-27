@@ -7,13 +7,15 @@ from .reward import flat_policy_obs, get_data
 
 
 def run_eval(env, make_policy, params, seeds: List[int], horizon: int, policy_obs_key: Optional[str],
-             reward_terms: Optional[List[str]] = None) -> Dict[str, Any]:
+             reward_terms: Optional[List[str]] = None, batched_env: bool = False) -> Dict[str, Any]:
     """Roll the deterministic policy for ``horizon`` steps in one env per seed (no auto-reset).
 
     Per-seed return = sum of rewards up to and including the terminating step. ``native`` is the env's own
     reward (``original_reward`` metric when a reward injector is active), ``shaped`` the reward trained on.
     Arrays are numpy; ``qpos``/``qvel`` have ``horizon + 1`` rows (row 0 = reset state); rows after a seed's
     ``length`` are post-termination and must be ignored (use ``length``).
+    ``batched_env=True`` means ``env`` already maps over a batch (e.g. Playground's domain-randomisation wrapper,
+    one randomised model per seed) instead of being a single env that gets ``jax.vmap``-ed here.
     """
     import jax
     import jax.numpy as jnp
@@ -23,8 +25,8 @@ def run_eval(env, make_policy, params, seeds: List[int], horizon: int, policy_ob
     infer = make_policy(params, deterministic=True)
     keys = jnp.stack([jax.random.PRNGKey(int(s)) for s in seeds])
     k = len(seeds)
-    state0 = jax.jit(jax.vmap(env.reset))(keys)
-    vstep = jax.vmap(env.step)
+    state0 = jax.jit(env.reset if batched_env else jax.vmap(env.reset))(keys)
+    vstep = env.step if batched_env else jax.vmap(env.step)
 
     def body(carry, key):
         state, alive, length, r_native, r_total, tsums = carry

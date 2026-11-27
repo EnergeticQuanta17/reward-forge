@@ -57,3 +57,23 @@ def numpy_forward(npz_path: str, obs):
             x = x * (1.0 / (1.0 + np.exp(-x)))
     a = x.shape[-1] // 2
     return np.tanh(x[..., :a])
+
+
+def load_params(path: str):
+    """Inverse of ``save_params``: the (normalizer, policy, value) tuple for ``ppo.train(restore_params=...)``."""
+    import flax.serialization as fs
+    import jax
+    import jax.numpy as jnp
+    from brax.training.acme import running_statistics
+    with open(path, "rb") as f:
+        raw = fs.msgpack_restore(f.read())
+    to_jnp = lambda t: jax.tree_util.tree_map(jnp.asarray, t)
+    from brax.training import types as training_types
+    norm = dict(raw["0"])
+    count = norm.pop("count")
+    if isinstance(count, dict):       # Brax keeps the sample count as two uint32 halves (UInt64)
+        count = training_types.UInt64(hi=jnp.asarray(count["hi"]), lo=jnp.asarray(count["lo"]))
+    else:
+        count = jnp.asarray(count)
+    return (running_statistics.RunningStatisticsState(count=count, **to_jnp(norm)), to_jnp(raw["1"]),
+            to_jnp(raw["2"]))

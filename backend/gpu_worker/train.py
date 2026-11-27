@@ -12,6 +12,11 @@ Spec (JSON)::
    "reward": null | {"mode": "add"|"replace", "terms": [{"name","expression","weight"}]},
    "eval": {"seeds": [42, 43, 44], "horizon": 1000, "video": true, "video_seed_index": 0,
             "width": 480, "height": 360},
+   "domain_randomization": null | {"friction": [lo, hi], "mass_scale": [lo, hi],
+                                   "push": {"magnitude_range": [lo, hi], "interval_range_s": [lo, hi]},
+                                   "robustness_eval": true},   # Playground locomotion envs only (gpu_worker/randomize.py)
+   "resume": null | {"params_path": "<params.msgpack of an earlier rung>", "steps_before": N},   # successive halving
+   "robustness": true,       # run the robustness scenarios when domain_randomization is set (default true)
    "require_gpu": true}
 
 Stdout protocol: lines ``RLS_EVENT {json}`` with types ``start``, ``progress``, ``phase``, ``result``, ``error``.
@@ -62,7 +67,7 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
     from brax.training.agents.ppo import train as ppo
     from . import envs as E
     from .evaluate import run_eval, summarize_eval
-    from .export import export_numpy_policy, save_params
+    from .export import export_numpy_policy, load_params, save_params
     from .render import render_qpos_mp4
     from .reward import make_reward_injector
 
@@ -80,10 +85,25 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
     suite = E.parse_env_id(env_id)[0]
 
     reward_spec = spec.get("reward")
+    from . import randomize as R
+    dr = spec.get("domain_randomization") or None
+    if dr and not any(dr.get(k) for k in ("friction", "mass_scale", "push")):
+        dr = None
+    env_name = E.parse_env_id(env_id)[1]
+    if dr:
+        try:
+            R.check_supported(env_id, dr)
+        except ValueError as e:
+            emit("error", message=str(e), code="dr_unsupported")
+            sys.exit(EXIT_ERROR)
+    randomizer = R.training_randomizer(env_name, dr)
+    push_cfg = R.push_overrides(dr)
 
-    def build_env():
-        env, mj_model, dt, _, _ = E.load_base_env(env_id, num_envs=int(kw["num_envs"]),
-                                                  config_overrides=spec.get("env_config"))
+    def build_env(extra_overrides=None, with_push=True):
+        """``with_push``: training / in-training-eval env carry the contract's push; the final nominal evaluation does not."""
+        cfg = R.merge_overrides(spec.get("env_config"), push_cfg if with_push else {})
+        cfg = R.merge_overrides(cfg, extra_overrides or {})
+        env, mj_model, dt, _, _ = E.load_base_env(env_id, num_envs=int(kw["num_envs"]), config_overrides=cfg)
         if reward_spec and reward_spec.get("terms"):
             env = make_reward_injector(env, env_id=env_id, mj_model=mj_model, dt=dt, reward_spec=reward_spec,
                                        policy_obs_key=policy_obs_key)
@@ -93,7 +113,8 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
     reward_terms = list(getattr(env, "reward_terms", []))
     emit("start", env_id=env_id, suite=suite, device=dev, num_envs=kw["num_envs"], num_timesteps=requested_steps,
          planned_timesteps=planned_steps, step_budget=budget,
-         episode_length=kw.get("episode_length"), reward_terms=reward_terms)
+         episode_length=kw.get("episode_length"), reward_terms=reward_terms, domain_randomization=dr,
+         resume=spec.get("resume"))
 
     t_train0 = time.time()
     curve: List[Dict[str, Any]] = []
@@ -119,6 +140,11 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
         from mujoco_playground import wrapper
         eval_env, _, _ = build_env()
         train_kwargs.update(wrap_env_fn=wrapper.wrap_for_brax_training, eval_env=eval_env)
+        if randomizer is not None:
+            train_kwargs["randomization_fn"] = randomizer
+    resume = spec.get("resume") or None
+    if resume:
+        train_kwargs["restore_params"] = load_params(resume["params_path"])
     make_policy, params, _metrics = ppo.train(environment=env, progress_fn=progress, **train_kwargs)
     jax.block_until_ready(jax.tree_util.tree_leaves(params)[0])
     train_wall = time.time() - t_train0
@@ -142,10 +168,19 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
     seeds = [int(s) for s in ev_spec.get("seeds", [42, 43, 44])]
     horizon = int(ev_spec.get("horizon", kw.get("episode_length") or 1000))
     t_ev = time.time()
-    eval_env, _, _ = build_env()
+    eval_env, _, _ = build_env(with_push=False)
     ev = run_eval(eval_env, make_policy, params, seeds, horizon, policy_obs_key, reward_terms)
     eval_wall = time.time() - t_ev
     summary = summarize_eval(ev)
+    robustness = None
+    if dr and dr.get("robustness_eval", True) and spec.get("robustness", True):
+        t_rb = time.time()
+        robustness = R.run_robustness(env_id=env_id, dr=dr, build_env=lambda extra: build_env(extra, with_push=False),
+                                      make_policy=make_policy, params=params, seeds=seeds, horizon=horizon,
+                                      policy_obs_key=policy_obs_key, reward_terms=reward_terms,
+                                      nominal_summary=summary)
+        emit("phase", name="robustness", wall_clock_s=round(time.time() - t_rb, 2),
+             worst_case=robustness["worst_case"], retained_fraction=robustness["retained_fraction"])
     trace_path = os.path.join(out_dir, "eval_trace.npz")
     np.savez_compressed(trace_path, **{k: ev[k] for k in ("qpos", "qvel", "xpos1", "obs", "action", "reward", "native",
                                                             "length", "terminated", "return_native",
@@ -193,6 +228,15 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
         "eval": {**summary, "wall_clock_s": round(eval_wall, 2), "native_return_definition":
                  "sum of the env's own reward over the episode (original_reward when a custom reward is injected)"},
         "video": video,
+        "domain_randomization": ({"spec": dr, "applied_to": "training envs and the in-training eval env",
+                                  "randomized_fields": [k for k in ("friction", "mass_scale") if dr.get(k)] +
+                                                       (["push"] if dr.get("push") else []),
+                                  "note": "only the contract's fields are randomised; Playground's own fixed "
+                                          "randomisation (frictionloss, armature, COM, qpos0) is NOT applied; the final "
+                                          "evaluation uses the env's default dynamics"} if dr else None),
+        "robustness": robustness,
+        "resume": ({**resume, "note": "network + observation-normalizer params restored; optimizer state and LR "
+                                       "schedule restart"} if resume else None),
         "numpy_policy": {"path": npz_path, "max_abs_diff_vs_jax": numpy_check, "meta": np_meta},
         "artifacts": artifacts, "total_wall_clock_s": round(total_wall, 2),
         "provenance": {

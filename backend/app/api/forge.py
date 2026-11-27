@@ -30,7 +30,10 @@ from forge.config import (
     VALIDATION_TIMESTEPS,
 )
 from forge.designer import draft_contract
+from forge.domain_randomization import dr_support, validate_domain_randomization, validate_halving
 from forge.models import (
+    DomainRandomizationSpec,
+    HalvingSpec,
     DraftForgeRequest,
     GoalContractDraft,
     RewardCandidateDraft,
@@ -158,6 +161,12 @@ def _run_draft_in_thread(forge_id: str, goal: str, environment_id: str, candidat
         if forge.status == "cancelled":
             return
 
+        # User-chosen GPU options (validated at request time) ride in settings so a restart keeps them.
+        opts = forge.settings or {}
+        if opts.get("domain_randomization"):
+            contract.domain_randomization = DomainRandomizationSpec(**opts["domain_randomization"])
+        if opts.get("successive_halving"):
+            contract.successive_halving = HalvingSpec(**opts["successive_halving"])
         forge.contract = contract
         forge.settings = {**(forge.settings or {}), "random_baseline_fitness": _random_baseline(environment_id, contract)}
         forge.status = "awaiting_approval"
@@ -295,6 +304,10 @@ async def get_capabilities():
         "anthropic_model": os.getenv("FORGE_LLM_MODEL", FORGE_LLM_MODEL),
         "search_timesteps": SEARCH_TIMESTEPS,
         "validation_timesteps": VALIDATION_TIMESTEPS,
+        # Per GPU env: which domain-randomisation fields the env supports (only envs that support any).
+        "domain_randomization_support": {e: dr_support(e) for e in FORGE_SUPPORTED_ENVS if e.startswith("Playground-")
+                                         and any(dr_support(e).values())},
+        "successive_halving_envs": [e for e in FORGE_SUPPORTED_ENVS if e.startswith(("Playground-", "Brax-"))],
         "workers": _count_rq_workers(),
         # Absolute path so the UI can show a copy-pasteable `claude mcp add` command.
         "mcp_server_dir": str(Path(__file__).resolve().parents[3] / "integrations" / "mcp"),
@@ -325,6 +338,11 @@ async def create_draft(req: DraftForgeRequest):
     candidate_count = preset_cfg["candidates"]
     total_generations = preset_cfg["generations"]
 
+    gpu_errors = validate_domain_randomization(req.domain_randomization, req.environment_id)
+    gpu_errors += validate_halving(req.successive_halving, req.environment_id, candidate_count)
+    if gpu_errors:
+        raise HTTPException(status_code=422, detail=gpu_errors)
+
     forge_id = f"forge_{uuid.uuid4().hex[:12]}"
     store = get_forge_store()
 
@@ -348,7 +366,11 @@ async def create_draft(req: DraftForgeRequest):
         preset=preset_name,
         status="drafting",
         contract=None,
-        settings={"candidate_count": candidate_count, "auto_iterate": bool(req.auto_start)},
+        settings={"candidate_count": candidate_count, "auto_iterate": bool(req.auto_start),
+                  **({"domain_randomization": req.domain_randomization.model_dump()}
+                     if req.domain_randomization and not req.domain_randomization.is_empty() else {}),
+                  **({"successive_halving": req.successive_halving.model_dump()}
+                     if req.successive_halving and req.successive_halving.enabled else {})},
         prompt_version=PROMPT_VERSION,
         engine=engine,
         llm_provider=llm_provider,
@@ -388,6 +410,18 @@ async def patch_contract(forge_id: str, req: PatchContractRequest):
     errors = await asyncio.to_thread(_validate_contract_candidates, candidates, forge.environment_id, fitness)
     if errors:
         raise HTTPException(status_code=422, detail=errors)
+
+    n_cands = (forge.settings or {}).get("candidate_count") or PRESETS.get(forge.preset, PRESETS["standard"])["candidates"]
+    gpu_errors = validate_domain_randomization(req.domain_randomization, forge.environment_id)
+    gpu_errors += validate_halving(req.successive_halving, forge.environment_id, n_cands)
+    if gpu_errors:
+        raise HTTPException(status_code=422, detail=gpu_errors)
+    if req.domain_randomization is not None:
+        forge.contract.domain_randomization = None if req.domain_randomization.is_empty() else req.domain_randomization
+    if req.successive_halving is not None:
+        forge.contract.successive_halving = req.successive_halving if req.successive_halving.enabled else None
+    if req.training_timesteps is not None:
+        forge.contract.training_timesteps = req.training_timesteps
 
     fitness_changed = req.fitness is not None and req.fitness.model_dump() != forge.contract.fitness.model_dump()
     forge.contract.fitness = fitness
