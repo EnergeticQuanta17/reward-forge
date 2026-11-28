@@ -137,9 +137,8 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
     train_kwargs = dict(kw)
     train_kwargs.pop("network_kwargs", None)
     if suite == "playground":
-        from mujoco_playground import wrapper
         eval_env, _, _ = build_env()
-        train_kwargs.update(wrap_env_fn=wrapper.wrap_for_brax_training, eval_env=eval_env)
+        train_kwargs.update(wrap_env_fn=R.wrap_for_training, eval_env=eval_env)
         if randomizer is not None:
             train_kwargs["randomization_fn"] = randomizer
     resume = spec.get("resume") or None

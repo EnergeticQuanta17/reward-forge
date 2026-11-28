@@ -147,3 +147,22 @@ def test_worker_resume_from_params_continues_instead_of_restarting(tmp_path):
     assert fresh.returncode == 0
     pf = np.load(tmp_path / "b" / "fresh" / "policy_numpy.npz")
     assert np.abs(pb["W0"] - pa["W0"]).mean() < np.abs(pf["W0"] - pa["W0"]).mean()
+
+
+def test_dr_wrapper_keeps_the_reward_injector_active():
+    """Regression: Playground's DR vmap wrapper steps env.unwrapped, which skipped the RewardInjector (custom reward
+    silently dropped in DR training; KeyError 'term/<name>' in the robustness eval)."""
+    import functools
+    import jax.numpy as jnp
+    from gpu_worker.reward import make_reward_injector
+    env_id = "Playground-Go1JoystickFlatTerrain"
+    env, mj, dt, _, _ = E.load_base_env(env_id, num_envs=2)
+    env = make_reward_injector(env, env_id=env_id, mj_model=mj, dt=dt, policy_obs_key=None,
+                               reward_spec={"mode": "add", "terms": [{"name": "probe", "expression": "1.0"}]})
+    rand = R.make_randomizer("Go1JoystickFlatTerrain", [0.4, 1.0], [0.9, 1.1])
+    w = R.wrap_for_training(env, episode_length=10, randomization_fn=functools.partial(
+        rand, rng=jax.random.split(jax.random.PRNGKey(0), 2)))
+    s = jax.jit(w.reset)(jax.random.split(jax.random.PRNGKey(1), 2))
+    s = jax.jit(w.step)(s, jnp.zeros((2, w.action_size)))
+    assert "term/probe" in s.metrics
+    assert float(s.metrics["custom_reward"].sum()) == 2.0

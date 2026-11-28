@@ -25,6 +25,42 @@ ROBUSTNESS_LABEL = ("Robustness evaluation: the deterministic final policy re-ev
                     "(not a held-out distribution; nominal = the env's default dynamics)")
 
 
+def _injector_aware_dr_wrapper(env, randomization_fn):
+    """Playground's ``BraxDomainRandomizationVmapWrapper`` steps ``env.unwrapped`` directly, which silently skips
+    every wrapper between it and the base env, including our ``RewardInjector`` (training would then optimise the
+    env's own reward and drop the ``term/*`` metrics). This subclass swaps the randomised model into the base env
+    the same way but steps the full wrapped chain (``self.env``)."""
+    import contextlib
+    from mujoco_playground._src.wrapper import BraxDomainRandomizationVmapWrapper
+
+    class _DRWrapper(BraxDomainRandomizationVmapWrapper):
+        @contextlib.contextmanager
+        def v_env_fn(self, mjx_model):
+            base = self.env.unwrapped
+            old = base._mjx_model
+            try:
+                base._mjx_model = mjx_model
+                yield self.env
+            finally:
+                base._mjx_model = old
+
+    return _DRWrapper(env, randomization_fn)
+
+
+def wrap_for_training(env, episode_length: int = 1000, action_repeat: int = 1, randomization_fn=None,
+                      full_reset: bool = False):
+    """Drop-in for Playground's ``wrap_for_brax_training`` that keeps outer wrappers (the reward injector) active
+    under domain randomisation."""
+    from brax.envs.wrappers import training as brax_training
+    from mujoco_playground._src.wrapper import BraxAutoResetWrapper
+    if randomization_fn is None:
+        env = brax_training.VmapWrapper(env)
+    else:
+        env = _injector_aware_dr_wrapper(env, randomization_fn)
+    env = brax_training.EpisodeWrapper(env, episode_length, action_repeat)
+    return BraxAutoResetWrapper(env, full_reset=full_reset)
+
+
 def check_supported(env_id: str, dr: Optional[Dict[str, Any]]) -> None:
     """Raise ValueError with a clear message when ``dr`` asks for something ``env_id`` cannot do."""
     from forge.domain_randomization import validate_domain_randomization
@@ -125,9 +161,8 @@ def _scenario_env(build_env: Callable, params: Dict[str, Any], env_name: str, n_
     rand = make_randomizer(env_name, [fr, fr] if fr is not None else None, [ms, ms] if ms is not None else None)
     if rand is None:
         return env, True, mj_model, dt
-    from mujoco_playground._src.wrapper import BraxDomainRandomizationVmapWrapper
     rng = jax.random.split(jax.random.PRNGKey(0), n_envs)
-    return BraxDomainRandomizationVmapWrapper(env, functools.partial(rand, rng=rng)), False, mj_model, dt
+    return _injector_aware_dr_wrapper(env, functools.partial(rand, rng=rng)), False, mj_model, dt
 
 
 def run_robustness(*, env_id: str, dr: Dict[str, Any], build_env: Callable, make_policy, params, seeds: List[int],
