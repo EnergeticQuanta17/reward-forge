@@ -1,0 +1,14 @@
+# Pins for the isolated "JAX worker" venv that the Colab notebook creates (mirrors backend/requirements-jax.txt).
+# The `jax` line itself is chosen at install time by rls_colab.install_stack():
+#   jax[cuda12]==0.12.1 (default on Colab; driver >= 525), jax[cuda13]==0.12.1 (driver >= 580) or jax==0.12.1 (CPU).
+mujoco==4.0.1
+mujoco-mjx==4.0.1
+brax==0.14.2
+playground==0.2.0
+orbax-checkpoint==0.12.12
+mediapy==1.2.7
+flax==0.12.12
+numpy==2.5.5
+# the worker renders eval.mp4 with mujoco.Renderer + imageio
+imageio
+imageio-ffmpeg
