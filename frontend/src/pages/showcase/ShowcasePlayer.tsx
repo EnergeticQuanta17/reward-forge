@@ -243,7 +243,7 @@ export function ShowcasePlayer({ slug: propSlug }: { slug?: string }) {
             </p>
             <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span className="font-semibold text-foreground" title={SCORE_ROLE_COPY.validated.tooltip}>
-                {SCORE_ROLE_COPY.validated.label} score
+                {SCORE_ROLE_COPY.validated.label}
               </span>
               {result.seeds != null && <span>· {seedsLabel(result.seeds)}</span>}
               <EvidenceBadge claimReady={result.claimReady} />

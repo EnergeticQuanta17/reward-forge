@@ -33,7 +33,7 @@ export const SCORE_ROLE_COPY: Record<ScoreRole, { label: string; tooltip: string
     tooltip: "Measured during the reward search: one training seed, a few evaluation episodes.",
   },
   validated: {
-    label: "Validated",
+    label: "Re-run score",
     tooltip: "Measured by retraining from scratch on independent seeds after the search finished.",
   },
 };

@@ -27,7 +27,7 @@ test.describe("static showcase-only site", () => {
 
     await page.goto(url("showcase/halfcheetah-backflips"));
     await expect(page.getByRole("heading", { level: 1 })).toContainText(/backflips/i);
-    await expect(page.getByText(/Validated/i).first()).toBeVisible();
+    await expect(page.getByText(/Re-run score|Validated/i).first()).toBeVisible();
 
     await page.goto(url("definitely/not/a/page"));
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Page not found/i);
