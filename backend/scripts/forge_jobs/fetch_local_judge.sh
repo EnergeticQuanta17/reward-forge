@@ -10,9 +10,12 @@ MODE="${1:-all}"
 if [ "$MODE" != smoke ]; then
 for f in Qwen3.8-27B-UD-IQ4_XS.gguf mmproj-F16.gguf; do
   for attempt in 1 2 3 4 5; do
-    # hf >= 1.x prints "path=<file>" instead of a bare path; strip the prefix. Keep stderr in the
-    # job log (progress bars off) so a failure says why.
-    if p=$(HF_HUB_DISABLE_PROGRESS_BARS=1 hf download "$REPO" "$f" | tail -1 | sed -E 's/^path=//') && [ -s "$p" ]; then break; fi
+    # Use the Python API, not the `hf` CLI: the CLI's output format depends on whether it runs in
+    # a terminal ("path=<file>" when piped, "  path: <file>" under gflow's tmux), which broke the
+    # path check in jobs 163 and 171. hf_hub_download prints exactly the local path.
+    if p=$(env -u PYTHONPATH HF_HUB_DISABLE_PROGRESS_BARS=1 python3 -c \
+          'import sys; from huggingface_hub import hf_hub_download as d; print(d(sys.argv[1], sys.argv[2]))' \
+          "$REPO" "$f" | tail -1) && [ -s "$p" ]; then break; fi
     echo "download $f attempt $attempt failed; retrying in 60s"; sleep 60; p=""
   done
   [ -n "$p" ] || { echo "FAIL could not download $f"; exit 1; }
