@@ -27,7 +27,7 @@ export function GpuEnvSection() {
             </li>
           ))}
         </ul>
-        <p className="text-xs text-muted-foreground">Source: {data.catalog_source}</p>
+        <p className="text-xs text-muted-foreground">Catalog of simulator environments on the GPU backend. Not every one has been run through Reward Forge end to end.</p>
 
         <div className="space-y-3">
           <h3 className="font-heading text-lg font-bold text-foreground">Measured simulation throughput</h3>
@@ -54,7 +54,7 @@ export function GpuEnvSection() {
             </table>
           </div>
           <p className="text-xs text-muted-foreground">
-            Measured on {data.bench.gpu}. {data.bench.note} Source: {data.bench.source}
+            Measured on {data.bench.gpu}. {data.bench.note}
           </p>
         </div>
       </div>

@@ -24,7 +24,7 @@ const steps = [
   {
     num: "1",
     title: "Describe it",
-    description: "“Make the cheetah do backflips.” Plain English is enough.",
+    description: "“Trot backwards while keeping the body level.” Plain English is enough.",
     icon: MessageSquareText,
   },
   {
@@ -36,7 +36,7 @@ const steps = [
   {
     num: "3",
     title: "Watch the winner",
-    description: "See the video and a fair test against the default reward.",
+    description: "See the video and the measured score, with the caveats next to it.",
     icon: PlayCircle,
   },
 ];
@@ -52,10 +52,10 @@ function Gallery() {
             Recorded runs, start to finish
           </h2>
           <p className="text-muted-foreground">
-            Each one began as a sentence. Open a run to see every reward Forge tried, what it caught, and the fair test at the end.
+            Each one began as a sentence. Open a run to see every reward Forge tried, what it caught, and the measured comparison at the end (exploratory, not a proof).
           </p>
         </div>
-        <ul className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+        <ul className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           {items.map(({ slug, data }) => {
             const frame = midFrame(data, slug);
             const result = summarizeResult(data);
@@ -87,7 +87,7 @@ function Gallery() {
                           <span className="text-primary">{fmtSigned(result.winner)}</span>
                         </p>
                         <p className="text-sm text-muted-foreground">
-                          {metricLabel(data)}. Default reward → Forge reward.
+                          {metricLabel(data)}. Untargeted default reward → task-trained reward (reference only; the default targets a different goal).
                         </p>
                       </div>
                     )}

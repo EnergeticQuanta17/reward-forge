@@ -3,7 +3,7 @@
 **Forge ID:** `forge_e1bd5590bbd5`  
 **Environment:** `Playground-Go1JoystickFlatTerrain` | **Algorithm:** `PPO` | **Date:** 2026-11-30T06:17:00.376913Z  
 
-> **Validation Outcome:** Warning: the winning candidate was flagged (vlm_misaligned); every candidate had a serious flag. Forge reward beat the default reward on fitness: 1.33 vs -0.04 (+1.37, 95% CI [+1.35, +1.40], 3 seeds each).
+> **Validation Outcome:** Warning: the winning candidate was flagged (vlm_misaligned); every candidate had a serious flag. Task-trained reward scored 1.33 vs -0.04 for the untargeted default reward (reference only: the default optimises joystick tracking, not walking backwards; 3 seeds each; a fairer 5-seed re-test is in progress).
 
 ## 1. Goal Contract
 
@@ -46,7 +46,7 @@
 
 **Paired difference (winner − baseline):** 1.37 (95% CI [+1.35, +1.40], 3 paired seeds)
 
-**Outcome Summary:** The Forge reward beat the default reward; the confidence interval excludes zero. Evidence level: exploratory (not claim-ready).
+**Outcome Summary:** The task-trained reward scored higher than the untargeted default reward on the task metric. This is a reference comparison only, not a claim of superiority. Evidence level: exploratory (not claim-ready).
 
 ## 4. Reward Hacking & Anomaly Audit
 

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { API_BASE } from '@/lib/backend';
 import { Job, jobEpisodeLabel, jobProgressPercent } from '@/types/job';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
@@ -21,8 +22,7 @@ const JobDetailsPanel = ({ job, open, onClose, onDelete, onClone }: JobDetailsPa
 
   useEffect(() => {
     if (job?.id && open) {
-      const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-      fetch(`${apiBase}/api/jobs/${job.id}/history`)
+      fetch(`${API_BASE}/api/jobs/${job.id}/history`)
         .then(res => res.ok ? res.json() : null)
         .then(data => {
           if (data?.historicalMetrics?.episode_data) {

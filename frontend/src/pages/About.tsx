@@ -32,7 +32,7 @@ function Section({ id, title, children }: { id: string; title: string; children:
 }
 
 export default function About({ standalone = false }: { standalone?: boolean }) {
-  useDocumentTitle("About");
+  useDocumentTitle("How it works");
 
   return (
     <main className={standalone ? "min-h-screen bg-background text-foreground" : ""}>
@@ -46,7 +46,7 @@ export default function About({ standalone = false }: { standalone?: boolean }) 
 
         <header className="space-y-3">
           <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
-            About RL Studio and Reward Forge
+            How RL Studio and Reward Forge work
           </h1>
           <p className="max-w-[65ch] text-base leading-7 text-muted-foreground">
             Reinforcement learning agents learn from a reward function, and writing a good one is slow, fiddly work.
@@ -89,8 +89,9 @@ export default function About({ standalone = false }: { standalone?: boolean }) 
             ))}
           </dl>
           <p className="max-w-[65ch] text-sm leading-6 text-muted-foreground">
-            A Search score is useful for ranking candidates against each other. Only a Validated result says the
-            winning reward beats the default one.
+            A Search score is useful for ranking candidates against each other. A Validated result needs independent
+            seeds and a fair control; the default reward often optimises a different objective, so treat comparisons
+            against it as reference only.
           </p>
         </Section>
 

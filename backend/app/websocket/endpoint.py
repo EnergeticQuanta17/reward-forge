@@ -8,6 +8,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from utils.serialization import parse_websocket_message, create_websocket_message
 from app import state
+from app.security import WS_READONLY_TYPES, readonly_enabled, token_ok
 from app.websocket.handlers import (
     config_queries,
     training,
@@ -66,6 +67,8 @@ message_handlers: Dict[str, Callable] = {
 
 
 async def websocket_endpoint(websocket: WebSocket):
+    # Token may be given as ?token=... on connect, or via a first {"type":"auth"} message.
+    authed = token_ok(websocket.query_params.get("token"))
     connection_id = await state.manager.connect(websocket)
 
     try:
@@ -78,7 +81,17 @@ async def websocket_endpoint(websocket: WebSocket):
                 message_type = data.get("type")
                 message_data = data.get("data", {})
 
-                if message_type in message_handlers:
+                if message_type == "auth":
+                    authed = token_ok((message_data or {}).get("token"))
+                    await state.manager.send_message(connection_id, create_websocket_message(
+                        "auth_result", {"authenticated": authed or not readonly_enabled()}))
+                elif (readonly_enabled() and not authed
+                        and message_type not in WS_READONLY_TYPES):
+                    await state.manager.send_message(connection_id, create_websocket_message("error", {
+                        "message": "Read-only public deployment: owner token required for this action.",
+                        "code": "read_only",
+                    }))
+                elif message_type in message_handlers:
                     await message_handlers[message_type](connection_id, message_data)
                 else:
                     error_response = create_websocket_message("error", {

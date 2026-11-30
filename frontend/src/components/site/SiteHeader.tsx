@@ -2,6 +2,7 @@ import { Atom, Github } from "lucide-react";
 import { Link, NavLink } from "react-router-dom";
 import { ThemeToggle } from "@/components/studio/ThemeToggle";
 import { IS_SHOWCASE_ONLY, REPO_URL } from "@/config/public-mode";
+import { OfflineBanner } from "@/components/site/OfflineBanner";
 
 const linkCls = ({ isActive }: { isActive: boolean }) =>
   `inline-flex min-h-10 items-center rounded-md px-2.5 text-sm font-medium transition-colors hover:text-foreground sm:px-3 ${
@@ -11,6 +12,8 @@ const linkCls = ({ isActive }: { isActive: boolean }) =>
 /** Top bar for the public pages (Landing, Showcase). */
 export function SiteHeader() {
   return (
+    <>
+    <OfflineBanner />
     <header className="sticky top-0 z-50 border-b border-border/70 bg-background/85 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-2 px-4 sm:px-8">
         <Link to="/" className="flex items-center gap-2.5" aria-label="RL Studio home">
@@ -24,12 +27,15 @@ export function SiteHeader() {
           <NavLink to="/showcase" className={linkCls}>
             Showcase
           </NavLink>
+          <NavLink to="/results" className={linkCls}>
+            Results
+          </NavLink>
           <NavLink to="/about" className={linkCls}>
-            About
+            How it works
           </NavLink>
           {!IS_SHOWCASE_ONLY && (
             <NavLink to="/forge" className={linkCls}>
-              Studio
+              Live Studio
             </NavLink>
           )}
           {REPO_URL && (
@@ -48,5 +54,6 @@ export function SiteHeader() {
         </nav>
       </div>
     </header>
+    </>
   );
 }

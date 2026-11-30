@@ -22,7 +22,7 @@ export const studioNavigation: NavigationGroup[] = [
     label: "",
     items: [
       {
-        label: "Forge",
+        label: "Live Studio",
         description: "Describe a goal, get a policy",
         to: "/forge",
         icon: Sparkles,
@@ -34,7 +34,7 @@ export const studioNavigation: NavigationGroup[] = [
         icon: PackageCheck,
       },
       {
-        label: "About",
+        label: "How it works",
         description: "What this is and how it works",
         to: "/about",
         icon: Info,

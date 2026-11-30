@@ -3,6 +3,9 @@ import React, { createContext, useContext, useRef, useState, useEffect, useCallb
 import { useToast } from "@/hooks/use-toast";
 import { WebSocketMessage, OutgoingWebSocketMessage } from "@/types/websocket";
 import { WEBSOCKET_URL } from "@/lib/backend";
+import { getToken } from "@/lib/auth";
+import { useBackendStatus } from "@/context/BackendStatus";
+import { IS_PUBLIC_BUILD } from "@/config/public-mode";
 
 export interface ConnectionState {
   isConnected: boolean;
@@ -115,6 +118,8 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       debugLog(`[WebSocket ${sessionIdRef.current}] WebSocket instance created`);
 
       ws.onopen = () => {
+        const ownerToken = getToken();
+        if (ownerToken) ws.send(JSON.stringify({ type: 'auth', data: { token: ownerToken } }));
         debugLog(`[WebSocket ${sessionIdRef.current}] Connection opened successfully`);
         setConnectionState({
           isConnected: true,
@@ -334,7 +339,8 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Auto-connect on mount (runs once; connect is stable via refs)
   useEffect(() => {
     debugLog(`[WebSocket ${sessionIdRef.current}] WebSocketProvider mounted, auto-connecting...`);
-    connect();
+    // Public builds wait for the health probe so an offline backend does not spam reconnects/toasts.
+    if (!IS_PUBLIC_BUILD) connect();
 
     // Cleanup on unmount (when user closes tab/refreshes)
     return () => {
@@ -346,6 +352,12 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const backendStatus = useBackendStatus().status;
+  useEffect(() => {
+    if (IS_PUBLIC_BUILD && backendStatus === 'online') connect();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backendStatus]);
 
   // Handle browser refresh/close
   useEffect(() => {

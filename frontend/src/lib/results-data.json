@@ -1,0 +1,260 @@
+{
+  "source": "backend/database/forge.db",
+  "generator": "backend/scripts/export_results.py",
+  "excluded_test_fixtures": 6,
+  "note": "Exploratory results. 'default_reward' is the environment's built-in reward, which may optimise a different objective than the goal; it is a reference, not a tuned control.",
+  "rows": [
+    {
+      "forge_id": "forge_12d1543037d5",
+      "goal": "Hop forward as fast as possible without falling over",
+      "environment_id": "Brax-Hopper",
+      "date": "2026-11-25",
+      "preset": "quick",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 6,
+      "outcome": "better",
+      "forge_reward": {
+        "estimate": 1.0583066666666667,
+        "ci_lower": 0.90226,
+        "ci_upper": 1.22852,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "default_reward": {
+        "estimate": -0.012473333333333333,
+        "ci_lower": -0.04602,
+        "ci_upper": 0.02496,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "claim_ready": false,
+      "flagged_candidates": 5,
+      "headline": "Forge reward beat the default reward on fitness: 1.06 vs -0.01 (+1.07, 95% CI [+0.88, +1.24], 3 seeds each)."
+    },
+    {
+      "forge_id": "forge_94e9edd5b30b",
+      "goal": "Trot backwards steadily while keeping the body level",
+      "environment_id": "Playground-Go1JoystickFlatTerrain",
+      "date": "2026-11-25",
+      "preset": "quick",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 6,
+      "outcome": "worse",
+      "forge_reward": {
+        "estimate": 4.2348333333333334,
+        "ci_lower": 1.4496200000000001,
+        "ci_upper": 8.1791,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "default_reward": {
+        "estimate": 7.575393333333333,
+        "ci_lower": 5.9982,
+        "ci_upper": 9.98996,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "claim_ready": false,
+      "flagged_candidates": 4,
+      "headline": "Forge reward underperformed default reward on fitness: 4.23 vs 7.58 (-44.1%, 95% CI [-5.29, -1.81], 3 seeds each)."
+    },
+    {
+      "forge_id": "forge_e6e248209ae8",
+      "goal": "Walk forward with an upright torso",
+      "environment_id": "Brax-Humanoid",
+      "date": "2026-11-25",
+      "preset": "quick",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 6,
+      "outcome": "worse",
+      "forge_reward": {
+        "estimate": 331.31163333333336,
+        "ci_lower": 200.78332,
+        "ci_upper": 429.33492,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "default_reward": {
+        "estimate": 435.93341333333336,
+        "ci_lower": 435.1258,
+        "ci_upper": 436.48724,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "claim_ready": false,
+      "flagged_candidates": 6,
+      "headline": "Warning: the winning candidate was flagged (vlm_misaligned); every candidate had a serious flag. Forge reward underperformed default reward on fitness: 331.31 vs 435.93 (-24.0%, 95% CI [-235.70, -5.79], 3 seeds each)."
+    },
+    {
+      "forge_id": "forge_1e348e7c836f",
+      "goal": "Teach the hopper to hop backwards: travel as far as possible in the -x direction in one episode, staying upright and actually hopping rather than falling or sliding backwards.",
+      "environment_id": "Brax-Hopper",
+      "date": "2026-11-26",
+      "preset": "quick",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 6,
+      "outcome": "no_difference",
+      "forge_reward": {
+        "estimate": -0.014826666666666663,
+        "ci_lower": -0.10918,
+        "ci_upper": 0.13136,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "default_reward": {
+        "estimate": -0.05099333333333333,
+        "ci_lower": -0.32098,
+        "ci_upper": 0.09852,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "claim_ready": false,
+      "flagged_candidates": 6,
+      "headline": "Warning: the winning candidate was flagged (single_term_dominance, vlm_misaligned); every candidate had a serious flag. Forge reward showed no statistically significant difference vs default on fitness: -0.01 vs -0.05 (+0.04, 95% CI [-0.14, +0.21], 3 seeds each)."
+    },
+    {
+      "forge_id": "forge_f89beea47093",
+      "goal": "Spin the cube in the robot hand as fast as possible, counter-clockwise about the vertical axis, without dropping it",
+      "environment_id": "Playground-LeapCubeRotateZAxis",
+      "date": "2026-11-30",
+      "preset": "quick",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 4,
+      "outcome": "no_difference",
+      "forge_reward": {
+        "estimate": -3.3809266666666664,
+        "ci_lower": -8.8098,
+        "ci_upper": -0.2120599999999998,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "default_reward": {
+        "estimate": -1.3586200000000002,
+        "ci_lower": -6.29918,
+        "ci_upper": 4.212079999999999,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "claim_ready": false,
+      "flagged_candidates": 4,
+      "headline": "Warning: the winning candidate was flagged (vlm_misaligned); every candidate had a serious flag. Forge reward showed no statistically significant difference vs default on fitness: -3.38 vs -1.36 (-2.02, 95% CI [-6.82, +6.09], 3 seeds each)."
+    },
+    {
+      "forge_id": "forge_468f10e66ce8",
+      "goal": "Teach the hopper to hop backwards: travel as far as possible in the -x direction in one episode, staying upright and actually hopping rather than falling or sliding backwards.",
+      "environment_id": "Brax-Hopper",
+      "date": "2026-11-30",
+      "preset": "quick",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 6,
+      "outcome": "no_difference",
+      "forge_reward": {
+        "estimate": 0.002679999999999999,
+        "ci_lower": -0.01794,
+        "ci_upper": 0.020839999999999997,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "default_reward": {
+        "estimate": -0.06040666666666666,
+        "ci_lower": -0.32098,
+        "ci_upper": 0.07598,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "claim_ready": false,
+      "flagged_candidates": 5,
+      "headline": "Forge reward showed no statistically significant difference vs default on Backward distance travelled (m): 0.00 vs -0.06 (+0.06, 95% CI [-0.08, +0.34], 3 seeds each)."
+    },
+    {
+      "forge_id": "forge_876c5fdc142f",
+      "goal": "Do a handstand: balance the robot dog upside down on its front legs with its hind legs straight up in the air",
+      "environment_id": "Playground-Go1Handstand",
+      "date": "2026-11-30",
+      "preset": "quick",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 6,
+      "outcome": "no_difference",
+      "forge_reward": {
+        "estimate": 0.32295999999999997,
+        "ci_lower": 0.27521999999999996,
+        "ci_upper": 0.38312000000000007,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "default_reward": {
+        "estimate": 0.19036666666666668,
+        "ci_lower": 0.10581999999999998,
+        "ci_upper": 0.31524,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "claim_ready": false,
+      "flagged_candidates": 6,
+      "headline": "Warning: the winning candidate was flagged (early_termination_exploit, vlm_misaligned); every candidate had a serious flag. Forge reward showed no statistically significant difference vs default on fitness: 0.32 vs 0.19 (+69.7%, 95% CI [-0.00, +0.28], 3 seeds each)."
+    },
+    {
+      "forge_id": "forge_e1bd5590bbd5",
+      "goal": "Trot backwards steadily while keeping the body level",
+      "environment_id": "Playground-Go1JoystickFlatTerrain",
+      "date": "2026-11-30",
+      "preset": "quick",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 6,
+      "outcome": "better",
+      "forge_reward": {
+        "estimate": 1.33442,
+        "ci_lower": 1.2905600000000002,
+        "ci_upper": 1.3633999999999997,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "default_reward": {
+        "estimate": -0.03862666666666666,
+        "ci_lower": -0.05773999999999999,
+        "ci_upper": -0.005,
+        "training_seeds": 3,
+        "claim_ready": false
+      },
+      "claim_ready": false,
+      "flagged_candidates": 6,
+      "headline": "Warning: the winning candidate was flagged (vlm_misaligned); every candidate had a serious flag. Forge reward beat the default reward on fitness: 1.33 vs -0.04 (+1.37, 95% CI [+1.35, +1.40], 3 seeds each)."
+    },
+    {
+      "forge_id": "forge_2f3609144412",
+      "goal": "Get up from lying on the ground and stand upright on all four legs as quickly as possible",
+      "environment_id": "Playground-Go1Getup",
+      "date": "2026-11-30",
+      "preset": "quick",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 5,
+      "outcome": "inconclusive",
+      "forge_reward": {
+        "estimate": null,
+        "ci_lower": null,
+        "ci_upper": null,
+        "training_seeds": 0,
+        "claim_ready": false
+      },
+      "default_reward": {
+        "estimate": null,
+        "ci_lower": null,
+        "ci_upper": null,
+        "training_seeds": 0,
+        "claim_ready": false
+      },
+      "claim_ready": false,
+      "flagged_candidates": 5,
+      "headline": "Warning: the winning candidate was flagged (vlm_misaligned); every candidate had a serious flag. Validation complete across 1 seeds; insufficient evaluation episodes to establish comparative estimates."
+    }
+  ]
+}

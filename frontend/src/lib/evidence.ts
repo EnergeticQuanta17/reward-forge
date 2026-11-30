@@ -8,7 +8,7 @@ export type EvidenceLevel = "validated" | "exploratory";
 export const EVIDENCE_COPY: Record<EvidenceLevel, { label: string; tooltip: string }> = {
   validated: {
     label: "Validated",
-    tooltip: "Independent training seeds agree and the comparison with the default reward passed every check.",
+    tooltip: "Independent training seeds agree and the comparison passed every check.",
   },
   exploratory: {
     label: "Exploratory",

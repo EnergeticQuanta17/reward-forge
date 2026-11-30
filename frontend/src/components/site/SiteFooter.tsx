@@ -16,8 +16,11 @@ export function SiteFooter() {
           <Link to="/showcase" className={linkCls}>
             Recorded runs
           </Link>
+          <Link to="/results" className={linkCls}>
+            Results
+          </Link>
           <Link to="/about" className={linkCls}>
-            About
+            How it works
           </Link>
           <Link to="/about#method" className={linkCls}>
             Method

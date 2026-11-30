@@ -7,21 +7,23 @@ import { componentTagger } from "lovable-tagger";
 
 // The static showcase build only routes the landing page and /showcase, so the large
 // public/ folders used by the full studio (≈300 MB of environment previews) are dropped.
-function pruneShowcaseBuild(): Plugin {
+function pruneBuild(name: string, dirs: string[]): Plugin {
   let outDir = "dist";
   return {
-    name: "prune-showcase-build",
+    name,
     apply: "build",
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir);
     },
     closeBundle() {
-      for (const dir of ["environment-previews", "loop-assets"]) {
+      for (const dir of dirs) {
         fs.rmSync(path.join(outDir, dir), { recursive: true, force: true });
       }
     },
   };
 }
+
+const UNLISTED_SHOWCASES = ["showcase/halfcheetah-backflips", "showcase/halfcheetah-front-leg-lift", "showcase/hopper-hop-backwards"];
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -59,7 +61,10 @@ export default defineConfig(({ mode }) => {
       react(),
       mode === 'development' &&
       componentTagger(),
-      (env.VITE_SHOWCASE_ONLY === "1" || process.env.VITE_SHOWCASE_ONLY === "1") && pruneShowcaseBuild(),
+      (env.VITE_SHOWCASE_ONLY === "1" || process.env.VITE_SHOWCASE_ONLY === "1") &&
+        pruneBuild("prune-showcase-build", ["environment-previews", "loop-assets"]),
+      // Showcase bundles whose forge_ids are not in forge.db never ship (Results Integrity Rule).
+      pruneBuild("prune-unlisted-showcases", UNLISTED_SHOWCASES),
     ].filter(Boolean),
     resolve: {
       alias: {

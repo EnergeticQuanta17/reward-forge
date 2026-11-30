@@ -642,7 +642,7 @@ export function usePromoteCandidate(forgeId: string) {
 }
 
 export async function fetchAgentTasks(forgeId?: string, status?: string): Promise<AgentTask[]> {
-  const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:8000";
+  const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost";
   const url = new URL(`${API_BASE}/api/agent/tasks`, origin);
   if (forgeId) url.searchParams.set("forge_id", forgeId);
   if (status) url.searchParams.set("status", status);

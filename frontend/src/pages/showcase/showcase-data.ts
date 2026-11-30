@@ -164,9 +164,6 @@ export function normalizeShowcase(raw: Raw): ShowcaseData {
 // search-stage winner keyframe, for runs where the short search rollout doesn't show the final behaviour.
 export type ShowcaseRun = { slug: string; title: string; poster?: string };
 export const SHOWCASE_RUNS: ShowcaseRun[] = [
-  { slug: "halfcheetah-backflips", title: "Cheetah backflips" }, // forge_f03f739ba546
-  { slug: "hopper-hop-backwards", title: "Hopper hops backwards" }, // forge_002234cb1dfe
-  { slug: "halfcheetah-front-leg-lift", title: "Cheetah front-leg lift" }, // forge_b29ca203afad
   {
     slug: "go1-trot-backwards-v2",
     title: "Robot dog trots backwards",
@@ -175,7 +172,34 @@ export const SHOWCASE_RUNS: ShowcaseRun[] = [
 ];
 export const DEFAULT_SHOWCASE_SLUG = SHOWCASE_RUNS[0].slug;
 /** Bundle used for the landing hero before/after clip. */
-export const HERO_SHOWCASE_SLUG = "hopper-hop-backwards";
+export const HERO_SHOWCASE_SLUG = "go1-trot-backwards-v2";
+
+/**
+ * Unlisted: these three bundles name forge_ids (forge_f03f739ba546, forge_b29ca203afad,
+ * forge_002234cb1dfe) that cannot be found in backend/database/forge.db, so under the Results
+ * Integrity Rule they are not shown. They are also stripped from the production build (vite.config.ts).
+ */
+export const UNLISTED_SLUGS = ["halfcheetah-backflips", "halfcheetah-front-leg-lift", "hopper-hop-backwards"];
+
+/** Honest labels for the baseline comparison. */
+export const BASELINE_LABEL = "Untargeted default reward";
+export const TREATED_LABEL = "Task-trained reward";
+export const REFERENCE_NOTE =
+  "Task-trained vs untargeted default reward (reference only): the default reward optimises joystick tracking, not walking backwards, so this is not evidence that the task-trained reward beats a tuned default.";
+export const RETEST_NOTE =
+  "A fairer re-test is in progress: the task-trained reward against a backwards-commanded default and against training directly on the scoring rule, 5 training seeds each. Nothing is claimed until it finishes.";
+
+/** Neutral headline built from the bundle's own numbers; the exported text says "beat the default reward". */
+export function neutralHeadline(d: ShowcaseData): string | undefined {
+  const raw = d.headline;
+  if (!raw) return undefined;
+  const warning = raw.match(/^Warning:[^.]*\./)?.[0];
+  const r = summarizeResult(d);
+  const body = r
+    ? `Scored ${fmtSigned(r.winner)} for the task-trained reward and ${fmtSigned(r.baseline)} for the untargeted default reward (reference only).`
+    : undefined;
+  return [warning, body].filter(Boolean).join(" ") || undefined;
+}
 
 const upperFirst = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 

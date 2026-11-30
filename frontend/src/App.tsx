@@ -25,6 +25,8 @@ import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 import NotFound from "./pages/NotFound";
 import About from "./pages/About";
+import Results from "./pages/Results";
+import { BackendStatusProvider } from "@/context/BackendStatus";
 import { IS_PUBLIC_MODE, IS_SHOWCASE_ONLY, REPO_URL } from "@/config/public-mode";
 import { StudioShell } from "./components/studio/StudioShell";
 import { RouteErrorBoundary } from "./components/studio/ErrorBoundary";
@@ -38,9 +40,9 @@ function ShowcaseOnlyNotice() {
         <Sparkles className="size-8" />
       </div>
       <div className="space-y-2 max-w-lg">
-        <h1 className="font-heading text-2xl font-bold">Page not found</h1>
+        <h1 className="font-heading text-2xl font-bold">Not part of the static site</h1>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          This page does not exist on the static site, which shows pre-recorded experiments and statistical reports.
+          This page is not available on the static site, which shows recorded experiments and the results table.
           Full interactive reward design, local Gymnasium/MuJoCo training, and Redis/RQ execution run locally on your machine.
         </p>
       </div>
@@ -94,6 +96,7 @@ const App = () => {
               <Route path="/" element={<Landing />} />
               <Route path="/showcase" element={<ShowcasePlayer />} />
               <Route path="/showcase/:slug" element={<ShowcasePlayer />} />
+              <Route path="/results" element={<Results />} />
               <Route path="/about" element={<About standalone />} />
               <Route path="*" element={<ShowcaseOnlyNotice />} />
             </Routes>
@@ -106,6 +109,7 @@ const App = () => {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
+        <BackendStatusProvider>
         <WebSocketProvider>
           <TrainingProvider>
             <Toaster />
@@ -116,6 +120,7 @@ const App = () => {
                   <Route path="/" element={<Landing />} />
                   <Route path="/showcase" element={<ShowcasePlayer />} />
                   <Route path="/showcase/:slug" element={<ShowcasePlayer />} />
+                  <Route path="/results" element={<Results />} />
                   <Route element={<StudioShell />}>
                     {/* Reward Forge Core Routes */}
                     <Route path="/forge" element={<ForgeHome />} />
@@ -165,6 +170,7 @@ const App = () => {
             </BrowserRouter>
           </TrainingProvider>
       </WebSocketProvider>
+        </BackendStatusProvider>
     </TooltipProvider>
       </QueryClientProvider>
     );

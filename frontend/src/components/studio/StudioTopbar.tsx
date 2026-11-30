@@ -7,6 +7,7 @@ import { IS_PUBLIC_MODE } from "@/config/public-mode";
 import { findNavigationItem } from "@/config/studio-navigation";
 import { useWebSocket } from "@/context/WebSocketContext";
 import { ThemeToggle } from "./ThemeToggle";
+import { OwnerAccess } from "@/components/site/OwnerAccess";
 import { useSetupMode } from "@/pages/training-studio/setup-mode";
 import { useForgeCapabilities } from "@/pages/forge/forge-data";
 
@@ -114,6 +115,7 @@ export function StudioTopbar() {
             <Bell className="size-3.5" />
           </Link>
         )}
+        <OwnerAccess />
         <ThemeToggle />
       </div>
     </header>

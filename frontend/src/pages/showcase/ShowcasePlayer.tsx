@@ -13,6 +13,9 @@ import { EvidenceBadge } from "./EvidenceBadge";
 import { useShowcase } from "./useShowcase";
 import {
   DEFAULT_SHOWCASE_SLUG,
+  REFERENCE_NOTE,
+  RETEST_NOTE,
+  neutralHeadline,
   SHOWCASE_RUNS,
   fmtSigned,
   mediaUrl,
@@ -239,7 +242,7 @@ export function ShowcasePlayer({ slug: propSlug }: { slug?: string }) {
               <span className="text-primary">{fmtSigned(result.winner)}</span>
             </p>
             <p className="max-w-2xl text-base text-foreground">
-              {metric ? `${metric}: ` : ""}default reward versus the Forge reward, retrained from scratch on fresh seeds.
+              {metric ? `${metric}: ` : ""}untargeted default reward versus task-trained reward, each retrained from scratch.
             </p>
             <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span className="font-semibold text-foreground" title={SCORE_ROLE_COPY.validated.tooltip}>
@@ -247,6 +250,9 @@ export function ShowcasePlayer({ slug: propSlug }: { slug?: string }) {
               </span>
               {result.seeds != null && <span>· {seedsLabel(result.seeds)}</span>}
               <EvidenceBadge claimReady={result.claimReady} />
+            </p>
+            <p className="max-w-2xl rounded-lg border border-border bg-muted/50 p-3 text-xs leading-relaxed text-muted-foreground">
+              {REFERENCE_NOTE} {RETEST_NOTE}
             </p>
           </section>
         )}
@@ -407,9 +413,9 @@ export function ShowcasePlayer({ slug: propSlug }: { slug?: string }) {
                 <Trophy className="size-5 text-emerald-500" aria-hidden /> Winner
                 {data.best_candidate && <span className="font-normal text-muted-foreground">· {data.best_candidate.label}</span>}
               </h3>
-              {data.headline && (
+              {neutralHeadline(data) && (
                 <p className="rounded-xl border border-border bg-muted/60 p-4 text-sm font-semibold leading-relaxed text-foreground">
-                  {data.headline}
+                  {neutralHeadline(data)}
                 </p>
               )}
               {result && (

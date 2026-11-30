@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, VideoOff } from "lucide-react";
 import {
+  BASELINE_LABEL,
+  TREATED_LABEL,
   fmtSigned,
   mediaName,
   mediaUrl,
@@ -30,8 +32,8 @@ export function BeforeAfter({ slug, data, autoPlay = false }: Props) {
   const frame = midFrame(data, slug);
 
   const panes = [
-    { key: "base", label: "Default reward", value: result?.baseline, video: baseVideo, poster: undefined as string | undefined },
-    { key: "win", label: "Forge reward", value: result?.winner, video: winVideo, poster: frame },
+    { key: "base", label: BASELINE_LABEL, value: result?.baseline, video: baseVideo, poster: undefined as string | undefined },
+    { key: "win", label: TREATED_LABEL, value: result?.winner, video: winVideo, poster: frame },
   ];
   const anyVideo = panes.some((p) => p.video && !failed[p.key]);
 

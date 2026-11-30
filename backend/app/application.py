@@ -41,9 +41,11 @@ def create_app() -> FastAPI:
     )
 
     # --- CORS ---
+    from app.security import ReadOnlyGateMiddleware, cors_origins_from_env
+    app.add_middleware(ReadOnlyGateMiddleware)  # added first => runs inside CORS, so 403s still carry CORS headers
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=ALLOWED_ORIGINS,
+        allow_origins=list(ALLOWED_ORIGINS) + cors_origins_from_env(),
         allow_origin_regex=ALLOWED_ORIGIN_REGEX,
         allow_credentials=True,
         allow_methods=["*"],
