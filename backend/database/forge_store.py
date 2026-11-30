@@ -39,6 +39,9 @@ def _validation_summary(baseline_json: Optional[str], treatment_json: Optional[s
         "baseline_score": base.get("estimate"),
         "validation_seeds": seeds,
         "claim_ready": bool(comp.get("claim_ready")) if comp else None,
+        # Which arm `baseline_score` is: rows saved before baseline arms existed hold the untargeted default.
+        "baseline_arm": (comp.get("primary_arm") or "default") if comp else None,
+        "baseline_is_reference": (bool(comp.get("primary_is_reference")) if comp.get("arms") else True) if comp else None,
     }
 
 class ForgeStore:
@@ -125,6 +128,10 @@ class ForgeStore:
                     created_at TEXT NOT NULL
                 )
                 """)
+                # Added later (extra baseline arms); old databases get the column on first open.
+                cols = [r[1] for r in conn.execute("PRAGMA table_info(forge_validation)").fetchall()]
+                if "baselines_json" not in cols:
+                    conn.execute("ALTER TABLE forge_validation ADD COLUMN baselines_json TEXT")
 
                 conn.execute("""
                 CREATE TABLE IF NOT EXISTS agent_tasks (
@@ -654,25 +661,29 @@ class ForgeStore:
         baseline: Dict[str, Any],
         treatment: Dict[str, Any],
         comparison: Dict[str, Any],
+        baselines: Optional[Dict[str, Any]] = None,
     ) -> None:
+        """``baseline`` is the primary (strongest fair) arm; ``baselines`` holds every arm run, keyed by arm name."""
         now = utc_now()
         with self._lock:
             conn = self._connect()
             try:
                 conn.execute(
                     """
-                    INSERT INTO forge_validation (forge_id, baseline_json, treatment_json, comparison_json, created_at)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO forge_validation (forge_id, baseline_json, treatment_json, comparison_json, baselines_json, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     ON CONFLICT(forge_id) DO UPDATE SET
                         baseline_json = excluded.baseline_json,
                         treatment_json = excluded.treatment_json,
-                        comparison_json = excluded.comparison_json
+                        comparison_json = excluded.comparison_json,
+                        baselines_json = excluded.baselines_json
                     """,
                     (
                         forge_id,
                         json.dumps(baseline),
                         json.dumps(treatment),
                         json.dumps(comparison),
+                        json.dumps(baselines) if baselines else None,
                         now,
                     ),
                 )
@@ -694,6 +705,9 @@ class ForgeStore:
                     "baseline": json.loads(row["baseline_json"]) if row["baseline_json"] else None,
                     "treatment": json.loads(row["treatment_json"]) if row["treatment_json"] else None,
                     "comparison": json.loads(row["comparison_json"]) if row["comparison_json"] else None,
+                    # None for rows saved before baseline arms existed (their `baseline` is the untargeted default).
+                    "baselines": (json.loads(row["baselines_json"])
+                                  if "baselines_json" in row.keys() and row["baselines_json"] else None),
                     "created_at": row["created_at"],
                 }
             finally:

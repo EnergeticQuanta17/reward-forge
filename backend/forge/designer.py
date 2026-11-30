@@ -12,6 +12,7 @@ from .models import (
 )
 from .prompts import render_system_prompt, render_prompt
 from .config import SEARCH_TIMESTEPS, FORGE_EVAL_MAX_STEPS
+from .baselines import native_command_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ def draft_contract(
         "CANDIDATE_COUNT": candidate_count,
         "DEFAULT_TIMESTEPS": SEARCH_TIMESTEPS.get(environment_id, 30_000),
         "EVAL_STEPS": FORGE_EVAL_MAX_STEPS,
+        "NATIVE_COMMAND_SECTION": native_command_prompt(environment_id),
     })
 
     messages = [{"role": "user", "content": user_prompt}]

@@ -17,11 +17,13 @@ Draft a `GoalContractDraft` containing:
      - Goal: run in -x direction, torso upright
      - Success: mean backward velocity >= 1.0 m/s
      - Exploit: flipping onto back and scooting doesn't count
-     - Note: no termination, episodes run the full horizon
+     - Note: episode ends on a fall; falls score the penalty value
      ```
 2. `fitness`: The ground-truth metric measuring *goal achievement* (NOT a reward proxy).
    - Prefer physical quantities from `info[...]` or `obs[...]`.
-   - Evaluation episodes are capped at {{EVAL_STEPS}} steps; size `success_threshold` for that horizon.
+   - Evaluation episodes are capped at {{EVAL_STEPS}} steps (GPU envs: the env's full horizon); size `success_threshold` for that horizon.
+   - If the env can terminate early, steps after termination are filled with `termination_value` (optional field; default min(worst value seen, 0)). Choose the fitness so falling early is clearly worse than staying up, and set `termination_value` to the worst sensible per-step value when the default would not do that.
+   - The fitness is also trained on directly as a baseline arm, so write it as a per-step quantity that a policy can actually increase.
    - Specify `per_step_expression`, `aggregate` ("mean", "max", "min", "sum", "final"), `direction` ("maximize", "minimize"), and optional `success_threshold`.
 3. `ambiguities`: 1-3 edge cases or potential ambiguities in the user's brief.
 4. `candidates`: {{CANDIDATE_COUNT}} diverse reward candidate strategies:
@@ -32,3 +34,4 @@ Draft a `GoalContractDraft` containing:
 5. `training_timesteps` (optional): PPO steps per search candidate, {{DEFAULT_TIMESTEPS}} by default for this env.
    - Lower it for behaviours default PPO picks up quickly (e.g. flips, spinning, standing still); raise it for hard locomotion.
    - Range 20000-2000000. Omit to use the default.
+{{NATIVE_COMMAND_SECTION}}

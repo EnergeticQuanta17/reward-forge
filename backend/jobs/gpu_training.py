@@ -92,8 +92,9 @@ def execute_gpu_job(executor, job_id: str) -> Dict[str, Any]:
         resume_path = hp.pop("resume_params_path", None)
         resume_steps = hp.pop("resume_steps_before", 0)
         robustness = hp.pop("robustness_eval", None)
+        command_override = hp.pop("command_override", None)  # Playground joystick: fixed [vx, vy, wz] (forge baseline arm)
         compute = {"num_envs": hp.pop("num_envs", None) or int(os.getenv("FORGE_MJX_NUM_ENVS") or 0) or None, "ppo": hp.pop("ppo", None) or hp or None,
-                   "domain_randomization": dr, "robustness": robustness,
+                   "domain_randomization": dr, "robustness": robustness, "command_override": command_override,
                    "resume": {"params_path": resume_path, "steps_before": int(resume_steps or 0)} if resume_path else None}
         artifacts = RunArtifacts()
         out_dir = artifacts._directory(session_id, run_id)

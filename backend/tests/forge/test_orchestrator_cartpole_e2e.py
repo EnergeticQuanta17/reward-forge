@@ -163,5 +163,17 @@ async def test_orchestrator_cartpole_e2e():
             assert {r.tags["role"] for r in val_reqs} == {"validation", "baseline"}
             for r in val_reqs:
                 assert _json.loads(r.tags["fitness_spec"]) == completed_forge.contract.fitness.model_dump()
+            # Every validation job names its arm; the fair fitness-direct arm trains on the fitness expression.
+            arms_run = {r.tags["arm"] for r in val_reqs}
+            assert arms_run == {"treatment", "fitness_direct", "default"}
+            direct = next(r for r in val_reqs if r.tags["arm"] == "fitness_direct")
+            assert direct.rewardPolicyId and direct.rewardPolicyId.endswith("_arm_fitness_direct")
+            assert next(r for r in val_reqs if r.tags["arm"] == "default").rewardPolicyId is None
+            validation = completed_forge.validation
+            assert set(validation["baselines"]) == {"fitness_direct", "default"}
+            assert validation["comparison"]["primary_arm"] in ("fitness_direct", "default")
+            assert validation["comparison"]["claim_ready"] is False  # one seed can never be claim-ready
+            assert {s["arm"] for s in validation["comparison"]["skipped_arms"]} == {"default_targeted"}
+            assert completed_forge.report["baseline_arms"]
         finally:
             rl_mgr.shutdown()

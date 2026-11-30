@@ -211,12 +211,31 @@ def compute_diagnostics(
     return diagnostics, flags
 
 
+JUDGE_FLAG_CODE = "vlm_misaligned"
+
+
+def judge_uninformative(candidates: List[Any]) -> bool:
+    """True when the VLM judge flagged EVERY candidate of a set (>= 2): it then carries no ranking information."""
+    cands = list(candidates)
+    if len(cands) < 2:
+        return False
+    return all(any(f.code == JUDGE_FLAG_CODE for f in (c.flags or [])) for c in cands)
+
+
 def rank_candidates(candidates: List[Any], direction: str = "maximize") -> List[Any]:
     """
     Sort candidates by score. Candidates with 'high' severity hacking flags sort BELOW unflagged ones.
+
+    Exception: when the judge flagged every candidate (``judge_uninformative``), its flag is ignored for ranking so
+    the order is by fitness; objective high flags (reward hacking detectors) still demote.
     """
+    ignore_judge = judge_uninformative(candidates)
+
+    def is_high(f) -> bool:
+        return f.severity == "high" and not (ignore_judge and f.code == JUDGE_FLAG_CODE)
+
     def sort_key(c):
-        has_high_flags = any(f.severity == "high" for f in (c.flags or []))
+        has_high_flags = any(is_high(f) for f in (c.flags or []))
         raw_score = c.score if c.score is not None else -1e9
         oriented_score = raw_score if direction == "maximize" else -raw_score
         # High flags place candidate behind all unflagged candidates

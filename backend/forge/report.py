@@ -16,21 +16,35 @@ def _fmt_ci(ci: Optional[Dict[str, Any]], signed: bool = False) -> str:
     return f"[{format(ci['lower'], spec)}, {format(ci['upper'], spec)}]"
 
 
+def _arms(validation: Optional[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    return ((validation or {}).get("comparison") or {}).get("arms") or {}
+
+
 def validation_outcome(validation: Optional[Dict[str, Any]], direction: str = "maximize") -> str:
-    """One of: 'better', 'worse', 'no_difference', 'inconclusive', 'pending' (from the forge's view)."""
+    """One of: 'better', 'worse', 'no_difference', 'inconclusive', 'reference_only', 'pending'.
+
+    'better' means the treatment beat EVERY fair baseline arm (fitness-direct, and default-targeted when run) after
+    Holm correction. A comparison that only has the untargeted default (rows saved before baseline arms existed, or
+    every fair arm failed) is 'reference_only': it never supports a "beats the baseline" statement.
+    """
     if not validation or not validation.get("comparison"):
         return "pending"
-    ci = (validation.get("comparison") or {}).get("confidence_interval") or {}
-    lo, hi = ci.get("lower"), ci.get("upper")
-    if lo is None or hi is None:
+    comp = validation.get("comparison") or {}
+    arms = _arms(validation)
+    if arms:
+        fair = [e for e in arms.values() if e.get("fair")]
+        usable = [e for e in fair if e.get("comparable")]
+        if not fair or len(usable) < len(fair):
+            return "reference_only" if any(e.get("comparable") for e in arms.values()) else "inconclusive"
+        if all(e.get("beats") for e in usable):
+            return "better"
+        if any(e.get("worse") for e in usable):
+            return "worse"
+        return "no_difference"
+    ci = comp.get("confidence_interval") or {}
+    if ci.get("lower") is None or ci.get("upper") is None:
         return "inconclusive"
-    if direction == "minimize":
-        lo, hi = -hi, -lo
-    if lo > 0:
-        return "better"
-    if hi < 0:
-        return "worse"
-    return "no_difference"
+    return "reference_only"  # legacy row: only the untargeted default ever ran
 
 
 def ceiling_caveat(validation: Optional[Dict[str, Any]], contract: Optional[Any]) -> Optional[str]:
@@ -56,76 +70,143 @@ def ceiling_caveat(validation: Optional[Dict[str, Any]], contract: Optional[Any]
     return None
 
 
+def _fitness_desc(contract: Optional[Any]) -> str:
+    desc = "fitness"
+    if contract:
+        fo = getattr(contract, "fitness", None) or (contract.get("fitness") if isinstance(contract, dict) else None)
+        if fo:
+            desc = getattr(fo, "description", None) or (fo.get("description") if isinstance(fo, dict) else None) or "fitness"
+    desc = desc.strip().rstrip(".")
+    # Long metric descriptions make the headline unreadable; the contract shows the full text.
+    return "fitness" if len(desc) > 40 else desc
+
+
+def _direction(contract: Optional[Any]) -> str:
+    if contract:
+        fo = getattr(contract, "fitness", None) or (contract.get("fitness") if isinstance(contract, dict) else None)
+        if fo:
+            return getattr(fo, "direction", None) or (fo.get("direction") if isinstance(fo, dict) else None) or "maximize"
+    return "maximize"
+
+
+def _gap(t_est: float, b_est: float) -> str:
+    # A percentage only means something when both values sit on the same positive scale;
+    # against a zero or negative baseline (e.g. -0.54 flips) report the absolute gap instead.
+    if b_est > 1e-6 and t_est >= 0:
+        rel = (t_est - b_est) / b_est * 100.0
+        return f"{'+' if rel >= 0 else ''}{rel:.1f}%"
+    return f"{t_est - b_est:+.2f}"
+
+
+ARM_SHORT = {"fitness_direct": "fitness-direct baseline", "default_targeted": "goal-targeted default reward",
+             "default": "untargeted default reward"}
+
+
 def compute_report_headline(validation: Optional[Dict[str, Any]], contract: Optional[Any], best_candidate: Optional[Any]) -> str:
-    """Generate a rigorous statistical comparison headline sentence from validation data."""
+    """Statistical headline from validation data. Never says the forge "beat the default" unless it beat the fair arms."""
     if not validation or not validation.get("comparison"):
         return "Validation data pending or not completed across multi-seed baseline comparison."
 
     comp = validation.get("comparison") or {}
     base = validation.get("baseline") or {}
     treat = validation.get("treatment") or {}
-
-    b_est = base.get("estimate")
-    t_est = treat.get("estimate")
-    ci = comp.get("confidence_interval")
+    b_est, t_est = base.get("estimate"), treat.get("estimate")
     seeds = comp.get("paired_training_seeds") or len(base.get("per_training_seed", [])) or 1
-
-    fitness_desc = "fitness"
-    if contract:
-        fitness_obj = getattr(contract, "fitness", None) or (contract.get("fitness") if isinstance(contract, dict) else None)
-        if fitness_obj:
-            fitness_desc = getattr(fitness_obj, "description", None) or (fitness_obj.get("description") if isinstance(fitness_obj, dict) else None) or "fitness"
-
-    fitness_desc = fitness_desc.strip().rstrip(".")
-    # Long metric descriptions make the headline unreadable; the contract shows the full text.
-    if len(fitness_desc) > 40:
-        fitness_desc = "fitness"
+    desc = _fitness_desc(contract)
+    direction = _direction(contract)
 
     if b_est is None or t_est is None:
         return f"Validation complete across {seeds} seeds; insufficient evaluation episodes to establish comparative estimates."
 
-    direction = "maximize"
-    if contract:
-        fobj = getattr(contract, "fitness", None) or (contract.get("fitness") if isinstance(contract, dict) else None)
-        if fobj:
-            direction = getattr(fobj, "direction", None) or (fobj.get("direction") if isinstance(fobj, dict) else None) or "maximize"
+    arms = _arms(validation)
+    outcome = validation_outcome(validation, direction)
+    ref = arms.get("default") or {}
+    ref_txt = ""
+    if ref.get("comparable"):
+        ref_txt = (f" Reference only (the untargeted default reward optimises a different objective): "
+                   f"{ref['baseline_estimate']:.2f}.")
 
-    # A percentage only means something when both values sit on the same positive scale;
-    # against a zero or negative baseline (e.g. -0.54 flips) report the absolute gap instead.
-    if b_est > 1e-6 and t_est >= 0:
-        rel_pct = (t_est - b_est) / b_est * 100.0
-        sign_rel = f"{'+' if rel_pct >= 0 else ''}{rel_pct:.1f}%"
+    if not arms:
+        # Legacy rows: the only baseline was the env's untargeted native reward.
+        return (f"Reference only: the forge reward scored {t_est:.2f} vs {b_est:.2f} for the untargeted default reward "
+                f"on {desc} ({seeds} seeds each). That default optimises a different objective, and no goal-matched "
+                f"baseline was run, so this does not show the reward is better than a reasonable alternative.")
+
+    fair = [e for e in arms.values() if e.get("fair") and e.get("comparable")]
+    if not fair:
+        return (f"No fair baseline could be compared (the fitness-direct arm failed or was skipped); the forge reward "
+                f"scored {t_est:.2f} on {desc}.{ref_txt}")
+
+    def arm_txt(e: Dict[str, Any]) -> str:
+        ci = e.get("confidence_interval") or {}
+        ci_s = f", 95% CI [{ci['lower']:+.2f}, {ci['upper']:+.2f}]" if ci.get("lower") is not None else ""
+        return (f"{ARM_SHORT.get(e['arm'], e['arm'])} {e['baseline_estimate']:.2f} "
+                f"({_gap(e['treatment_estimate'], e['baseline_estimate'])}{ci_s}, Holm-adjusted p={e['p_adjusted']:.3f})")
+
+    detail = "; ".join(arm_txt(e) for e in fair)
+    n_txt = f"{seeds} training seeds per arm"
+    evidence = "Claim-ready." if comp.get("claim_ready") else "Exploratory, not claim-ready."
+    if outcome == "better":
+        head = f"Forge reward scored {t_est:.2f} on {desc}, above every fair baseline: {detail} ({n_txt})."
+    elif outcome == "worse":
+        head = f"Forge reward scored {t_est:.2f} on {desc}, below a fair baseline: {detail} ({n_txt})."
     else:
-        sign_rel = f"{t_est - b_est:+.2f}"
-
-    if ci and ci.get("lower") is not None and ci.get("upper") is not None:
-        ci_str = f"95% CI [{ci['lower']:+.2f}, {ci['upper']:+.2f}]"
-        better = ci["lower"] > 0 if direction == "maximize" else ci["upper"] < 0
-        worse = ci["upper"] < 0 if direction == "maximize" else ci["lower"] > 0
-        if better:
-            return f"Forge reward beat the default reward on {fitness_desc}: {t_est:.2f} vs {b_est:.2f} ({sign_rel}, {ci_str}, {seeds} seeds each)."
-        elif worse:
-            return f"Forge reward underperformed default reward on {fitness_desc}: {t_est:.2f} vs {b_est:.2f} ({sign_rel}, {ci_str}, {seeds} seeds each)."
-        else:
-            return f"Forge reward showed no statistically significant difference vs default on {fitness_desc}: {t_est:.2f} vs {b_est:.2f} ({sign_rel}, {ci_str}, {seeds} seeds each)."
-
-    return f"Forge reward achieved {t_est:.2f} vs {b_est:.2f} default on {fitness_desc} across {seeds} seeds."
+        head = (f"Forge reward scored {t_est:.2f} on {desc}; no significant advantage over the fair baselines: "
+                f"{detail} ({n_txt}).")
+    return f"{head}{ref_txt} {evidence}"
 
 
-def winner_caveats(best: Optional[Any], direction: str, random_baseline: Optional[float]) -> List[str]:
+def winner_caveats(best: Optional[Any], direction: str, random_baseline: Optional[float],
+                   final_judge: Optional[Dict[str, Any]] = None, all_flagged: bool = False) -> List[str]:
     """Plain warnings about a winner that was flagged or does not beat random play."""
     if best is None:
         return []
     notes = []
     high = [f.code for f in (best.flags or []) if f.severity == "high"]
     if high:
-        notes.append(f"Warning: the winning candidate was flagged ({', '.join(high)}); every candidate had a serious flag.")
+        suffix = " (every candidate had a serious flag)" if all_flagged else ""
+        notes.append(f"Warning: the winning candidate was flagged during search ({', '.join(high)}){suffix}; "
+                     "flags describe the short search policy, not the validated one.")
+    if final_judge and not final_judge.get("skipped"):
+        if not final_judge.get("matches_goal") and (final_judge.get("alignment") or 0) <= 3:
+            notes.append(f"Warning: the visual judge also rated the VALIDATED policy poorly "
+                         f"({final_judge.get('alignment')}/10).")
+    elif high:
+        notes.append("The validated policy was not judged visually, so the alignment claim is unverified.")
     score = best.score
     if score is not None and random_baseline is not None:
         beats = score > random_baseline if direction != "minimize" else score < random_baseline
         if not beats:
             notes.append(f"Warning: the winner's fitness ({score:.2f}) is not better than random actions ({random_baseline:.2f}).")
     return notes
+
+
+def baseline_arm_rows(validation: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """One row per baseline arm for the report (legacy rows: the single untargeted default, reference only)."""
+    if not validation or not validation.get("comparison"):
+        return []
+    arms = _arms(validation)
+    baselines = validation.get("baselines") or {}
+    if not arms:
+        b = validation.get("baseline") or {}
+        return [{"arm": "default", "label": "Default reward (reference only: optimises a different objective)",
+                 "fair": False, "reference_only": True, "estimate": b.get("estimate"),
+                 "confidence_interval": b.get("confidence_interval"), "n": b.get("independent_training_runs"),
+                 "difference": None, "p_adjusted": None, "beats": None}]
+    rows = []
+    for name, e in arms.items():
+        summ = baselines.get(name) or {}
+        rows.append({"arm": name, "label": e.get("label"), "fair": e.get("fair"), "reference_only": e.get("reference_only"),
+                     "estimate": e.get("baseline_estimate", summ.get("estimate")),
+                     "confidence_interval": summ.get("confidence_interval"),
+                     "n": e.get("n_baseline"), "difference": e.get("estimate"),
+                     "difference_ci": e.get("confidence_interval"), "p_value": e.get("p_value"),
+                     "p_adjusted": e.get("p_adjusted"), "mann_whitney_p_adjusted": e.get("mann_whitney_p_adjusted"),
+                     "beats": e.get("beats"), "rank_test_agrees": e.get("rank_test_agrees"),
+                     "comparable": e.get("comparable"), "native_command": summ.get("native_command")})
+    for sk in ((validation.get("comparison") or {}).get("skipped_arms") or []):
+        rows.append({"arm": sk["arm"], "skipped": True, "reason": sk.get("reason"), "fair": sk["arm"] in ("fitness_direct", "default_targeted")})
+    return rows
 
 
 def build_report_data(forge: ForgeRecord) -> Dict[str, Any]:
@@ -156,7 +237,10 @@ def build_report_data(forge: ForgeRecord) -> Dict[str, Any]:
     ]
 
     headline = compute_report_headline(forge.validation, forge.contract, best_candidate)
-    caveats = winner_caveats(best_candidate, direction, (forge.settings or {}).get("random_baseline_fitness"))
+    final_judge = ((forge.validation or {}).get("treatment") or {}).get("judge")
+    from .diagnostics import judge_uninformative
+    caveats = winner_caveats(best_candidate, direction, (forge.settings or {}).get("random_baseline_fitness"),
+                             final_judge, all_flagged=judge_uninformative(evaluated_candidates))
     if caveats:
         headline = f"{' '.join(caveats)} {headline}"
 
@@ -184,6 +268,10 @@ def build_report_data(forge: ForgeRecord) -> Dict[str, Any]:
         "reflections": forge.reflections or [],
         "flagged_candidates": flagged_candidates,
         "validation": forge.validation,
+        "baseline_arms": baseline_arm_rows(forge.validation),
+        "final_policy_judge": final_judge,
+        "search_protocol": (forge.settings or {}).get("search_protocol"),
+        "judge_uninformative_generations": (forge.settings or {}).get("judge_uninformative_generations") or [],
         **build_gpu_options_section(forge, best_candidate),
         "validation_outcome": validation_outcome(forge.validation, direction),
         "ceiling_caveat": ceiling_caveat(forge.validation, forge.contract),
@@ -295,7 +383,7 @@ def _gpu_options_markdown(report: Dict[str, Any]) -> List[str]:
         if rb:
             lines.extend([f"> {rb.get('note') or ''}", ""])
             lines.extend(_robustness_table("Forge winner, validation runs", rb.get("winner_validation")))
-            lines.extend(_robustness_table("Default-reward baseline, validation runs", rb.get("baseline_validation")))
+            lines.extend(_robustness_table("Primary baseline arm, validation runs", rb.get("baseline_validation")))
             if not rb.get("winner_validation"):
                 lines.extend(_robustness_table("Forge winner, search run", rb.get("winner_search_run")))
     hv = report.get("successive_halving")
@@ -379,27 +467,44 @@ def generate_markdown_report(report: Dict[str, Any]) -> str:
         lines.append("*No candidate was successfully evaluated.*\n")
 
     lines.extend([
-        "## 3. Multi-Seed Validation vs Baseline",
+        "## 3. Multi-Seed Validation vs Baselines",
         "",
     ])
 
     if validation and validation.get("comparison"):
         comp = validation["comparison"] or {}
-        base = validation.get("baseline") or {}
         treat = validation.get("treatment") or {}
-        b_seeds = base.get("independent_training_runs", "—")
         t_seeds = treat.get("independent_training_runs", "—")
+        rows = report.get("baseline_arms") or baseline_arm_rows(validation)
         lines.extend([
-            f"| Arm | Policy / Reward | Mean Fitness | 95% CI | Seeds |",
-            "|---|---|---|---|---|",
-            f"| **Baseline** | Default environment reward | {_fmt_num(base.get('estimate'))} | {_fmt_ci(base.get('confidence_interval'))} | {b_seeds} |",
-            f"| **Forge Winner** | {best.get('label', 'Discovered reward')} | {_fmt_num(treat.get('estimate'))} | {_fmt_ci(treat.get('confidence_interval'))} | {t_seeds} |",
+            "Unit of analysis: one trained policy per training seed. Welch t-test with a t-based 95% CI of the "
+            "difference (Forge minus baseline), Mann-Whitney U as a rank-based check, Holm correction across baseline arms.",
             "",
-            f"**Paired difference (winner − baseline):** {_fmt_num(comp.get('estimate'), 2)} "
-            f"(95% CI {_fmt_ci(comp.get('confidence_interval'), signed=True)}, "
-            f"{comp.get('paired_training_seeds', 0)} paired seeds)",
-            "",
+            "| Arm | Mean fitness | 95% CI | Seeds | Forge - arm (95% CI) | Holm-adj. p (Welch / MWU) | Forge beats it |",
+            "|---|---|---|---|---|---|---|",
+            f"| **Forge winner** ({best.get('label', 'discovered reward')}) | {_fmt_num(treat.get('estimate'))} | "
+            f"{_fmt_ci(treat.get('confidence_interval'))} | {t_seeds} | — | — | — |",
         ])
+        for r in rows:
+            if r.get("skipped"):
+                lines.append(f"| {r['arm']} | skipped | — | — | — | — | {r.get('reason')} |")
+                continue
+            ref = " *(reference only)*" if r.get("reference_only") and "reference only" not in str(r.get("label")).lower() else ""
+            beats = "—" if r.get("reference_only") or r.get("beats") is None else ("yes" if r["beats"] else "no")
+            pa, pm = r.get("p_adjusted"), r.get("mann_whitney_p_adjusted")
+            ptxt = f"{pa:.3f} / {pm:.3f}" if isinstance(pa, (int, float)) and isinstance(pm, (int, float)) else "—"
+            diff = _fmt_num(r.get("difference"), 2) if r.get("difference") is not None else "—"
+            dci = _fmt_ci(r.get("difference_ci"), signed=True) if r.get("difference_ci") else ""
+            lines.append(f"| {r.get('label') or r['arm']}{ref} | {_fmt_num(r.get('estimate'))} | "
+                         f"{_fmt_ci(r.get('confidence_interval'))} | {r.get('n', '—')} | {diff} {dci} | {ptxt} | {beats} |")
+        lines.append("")
+        if any(r.get("reference_only") for r in rows):
+            lines.extend(["> The untargeted default reward optimises a different objective than this goal "
+                          "(for example a joystick-tracking reward for a backwards-walking goal). It is shown for "
+                          "reference only and is not a fair baseline.", ""])
+        for r in rows:
+            if r.get("native_command"):
+                lines.extend([f"The goal-targeted default arm fixed the joystick command to `{r['native_command']}`.", ""])
         finalists = treat.get("finalists") or []
         if len(finalists) > 1:
             parts = ", ".join(
@@ -409,14 +514,33 @@ def generate_markdown_report(report: Dict[str, Any]) -> str:
             lines.extend([f"**Finalists re-tested on fresh seeds:** {parts}. The winner is the best on validation.", ""])
         outcome = validation_outcome(validation, fitness.get("direction", "maximize"))
         summary = {
-            "better": "The Forge reward beat the default reward; the confidence interval excludes zero.",
-            "worse": "The Forge reward did worse than the default reward; the confidence interval excludes zero.",
-            "no_difference": "No statistically significant difference: the confidence interval includes zero.",
-            "inconclusive": f"Inconclusive: {comp.get('reason') or 'a paired comparison could not be computed.'}",
+            "better": "The Forge reward scored above every fair baseline arm after Holm correction.",
+            "worse": "The Forge reward scored below a fair baseline arm after Holm correction.",
+            "no_difference": "No significant difference from at least one fair baseline arm after Holm correction.",
+            "reference_only": "Only the untargeted default reward (reference only) could be compared, so no baseline claim is made.",
+            "inconclusive": f"Inconclusive: {comp.get('reason') or 'a comparison could not be computed.'}",
         }.get(outcome, "Validation pending.")
         claim = "claim-ready" if comp.get("claim_ready") else "exploratory (not claim-ready)"
         lines.append(f"**Outcome Summary:** {summary} Evidence level: {claim}.")
+        blockers = comp.get("claim_blockers") or []
+        if blockers:
+            lines.append("")
+            lines.append("Not claim-ready because: " + "; ".join(blockers) + ".")
         lines.append("")
+        fj = report.get("final_policy_judge")
+        if fj and not fj.get("skipped"):
+            lines.extend([f"**Visual judge on the validated policy** (training seed {fj.get('training_seed')}, "
+                          f"{fj.get('timesteps')} steps): alignment {fj.get('alignment')}/10, "
+                          f"matches goal: {fj.get('matches_goal')}. {fj.get('behavior_summary')}", ""])
+        elif fj:
+            lines.extend([f"*Visual judge on the validated policy was skipped ({fj.get('skipped')}).*", ""])
+        sp = report.get("search_protocol")
+        if sp:
+            lines.extend([f"**Search protocol:** {sp.get('caveat')}", ""])
+        ju = report.get("judge_uninformative_generations") or []
+        if ju:
+            lines.extend([f"The visual judge flagged every candidate in generation(s) {', '.join(str(g + 1) for g in ju)}, "
+                          "so it was uninformative there and candidates were ranked by fitness alone.", ""])
         caveat = report.get("ceiling_caveat")
         if caveat:
             lines.extend([f"> ⚠ **Caveat:** {caveat}", ""])

@@ -9,6 +9,9 @@ class FitnessSpec(BaseModel):
     aggregate: Literal["mean", "max", "min", "sum", "final"]
     direction: Literal["maximize", "minimize"] = "maximize"
     success_threshold: Optional[float] = None
+    # Value assigned to every step after an early termination when fitness is scored over the full horizon
+    # (GPU envs). None -> the worker uses min(worst value observed, 0).
+    termination_value: Optional[float] = None
 
 
 class RewardTerm(BaseModel):
@@ -101,9 +104,22 @@ class GoalContractDraft(BaseModel):
     # Optional per-goal PPO budget per search candidate. Some goals (a backflip) learn far faster
     # than the env default; others need more. None -> the env default in SEARCH_TIMESTEPS.
     training_timesteps: Optional[int] = Field(default=None, ge=20_000, le=2_000_000)
+    # Playground joystick envs only: the fixed command [vx, vy, wz] that makes the native reward target this goal
+    # (used for the `default_targeted` baseline arm). Validated against the env's command range at validation time.
+    native_command: Optional[List[float]] = None
+    native_command_rationale: str = Field(default="", max_length=300)
     # GPU (mjx) forges only; set by the user (not the LLM). None / disabled = nominal env, no halving.
     domain_randomization: Optional[DomainRandomizationSpec] = None
     successive_halving: Optional[HalvingSpec] = None
+
+    @field_validator("native_command")
+    @classmethod
+    def _native_command(cls, v):
+        if v is None:
+            return v
+        if len(v) != 3:
+            raise ValueError("native_command must be [vx, vy, wz]")
+        return [float(x) for x in v]
 
 
 class CandidateVerdict(BaseModel):

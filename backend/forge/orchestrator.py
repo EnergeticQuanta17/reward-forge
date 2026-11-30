@@ -16,16 +16,21 @@ from jobs.models import CreateJobRequest, JobStatus
 from training.run_artifacts import RunArtifacts
 from .config import (
     PRESETS,
+    preset_config,
     SEARCH_TIMESTEPS,
     VALIDATION_TIMESTEPS,
-    VALIDATION_SEEDS,
+    VALIDATION_SEEDS_ALL,
     MAX_REPAIR_ROUNDS,
     PROMPT_VERSION,
     FORGE_AGENT_JUDGE,
+    FORGE_EVAL_MAX_STEPS,
 )
 from .agent_bridge import AgentTimeout, abort_all_waiters
 from .designer import reflect_and_propose, repair
-from .diagnostics import compute_diagnostics, rank_candidates
+from .diagnostics import compute_diagnostics, rank_candidates, judge_uninformative, JUDGE_FLAG_CODE
+from .feedback import build_generation_feedback
+from .baselines import plan_baseline_arms, FAIR_ARMS
+from . import stats as fstats
 from .judge import evaluate_visual_alignment, evaluate_visual_alignment_batch, packet_image_paths
 from .llm import get_llm_provider
 from .models import (
@@ -55,8 +60,10 @@ def best_meets_threshold(candidates: list, fitness: Any) -> bool:
     if threshold is None:
         return False
     maximize = getattr(fitness, "direction", "maximize") != "minimize"
+    ignore_judge = judge_uninformative(candidates)
     for c in candidates:
-        if c.score is None or any(f.severity == "high" for f in (c.flags or [])):
+        if c.score is None or any(f.severity == "high" and not (ignore_judge and f.code == JUDGE_FLAG_CODE)
+                                  for f in (c.flags or [])):
             continue
         if (c.score >= threshold) if maximize else (c.score <= threshold):
             return True
@@ -83,10 +90,13 @@ def pick_finalists(ranked: List[Any], max_finalists: int = 2) -> List[Any]:
     full = [c for c in ranked if not ((getattr(c, "evaluation", None) or {}).get("halving") or {}).get("eliminated")]
     ranked = full or ranked
     finalists = ranked[:1]
+    # When the judge flagged every candidate its flag says nothing about which to skip.
+    ignore_judge = judge_uninformative(ranked)
     for c in ranked[1:]:
         if len(finalists) >= max_finalists:
             break
-        if any(getattr(f, "severity", None) == "high" for f in (c.flags or [])):
+        if any(getattr(f, "severity", None) == "high" and not (ignore_judge and f.code == JUDGE_FLAG_CODE)
+               for f in (c.flags or [])):
             continue
         finalists.append(c)
     return finalists
@@ -133,6 +143,22 @@ def contract_dr(forge) -> Optional[Dict[str, Any]]:
 def halving_enabled(forge) -> bool:
     h = getattr(getattr(forge, "contract", None), "successive_halving", None)
     return bool(h and h.enabled)
+
+
+def halving_rungs(forge, preset_cfg: Optional[Dict[str, Any]] = None) -> Optional[int]:
+    """Rung count when successive halving applies, else None.
+
+    An explicit contract setting wins (enabled or not); otherwise a preset with ``successive_halving`` turns it on for
+    GPU (mjx) envs, which are the only ones that can resume from saved params.
+    """
+    h = getattr(getattr(forge, "contract", None), "successive_halving", None)
+    if h is not None:
+        return int(h.rungs) if h.enabled else None
+    if (preset_cfg or {}).get("successive_halving"):
+        from training.trainer_backends import is_gpu_env
+        if is_gpu_env(forge.environment_id):
+            return 3
+    return None
 
 
 def job_hyperparameters(forge, *, robustness: bool = True, extra: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
@@ -630,6 +656,271 @@ class ForgeOrchestrator:
         self.forge_store.update_forge(forge)
         return marks
 
+    @staticmethod
+    def _eval_fitness(ev: Optional[Dict[str, Any]]) -> Optional[float]:
+        v = evaluation_fitness(ev)
+        if v is not None:
+            return v
+        vals = [float(e["fitness"]) for e in (ev or {}).get("episodes", []) if isinstance(e.get("fitness"), (int, float))]
+        return sum(vals) / len(vals) if vals else None
+
+    def _search_seed_fitness(self, cand: RewardCandidate, primary_eval: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Fitness per search seed when the candidate trained on several seeds (None for a single-seed search)."""
+        extras = []
+        for jid in cand.job_ids[:-1]:
+            job = self.queue_manager.get_job(jid)
+            if job is None or "search_seed" not in (job.tags or {}):
+                continue
+            f = self._eval_fitness(self._job_evaluation(job))
+            if f is not None:
+                extras.append((job.seed, f))
+        if not extras:
+            return None
+        main = self._eval_fitness(primary_eval)
+        pairs = ([(42, main)] if main is not None else []) + extras
+        vals = [f for _, f in pairs]
+        mean = sum(vals) / len(vals)
+        std = (sum((v - mean) ** 2 for v in vals) / (len(vals) - 1)) ** 0.5 if len(vals) > 1 else 0.0
+        return {"seeds": [sd for sd, _ in pairs], "fitness_per_seed": vals, "mean": mean, "std": std}
+
+    @staticmethod
+    def _search_noise_note(forge: Any) -> str:
+        return ((forge.settings or {}).get("search_protocol") or {}).get("caveat", "")
+
+    def _record_search_protocol(self, forge: Any, search_seeds: int, halving: bool, preset_cfg: Dict[str, Any]) -> None:
+        """Write down how search candidates were scored, including the noise caveat, in forge.settings."""
+        n_eval = preset_cfg.get("eval_episodes", 5)
+        if halving:
+            how = ("Candidates were scored on ONE training seed (42) at partial budgets and cut by successive halving; "
+                   "early rungs are noisy and may drop a late bloomer.")
+        elif search_seeds > 1:
+            how = f"Candidates were scored on the mean of {search_seeds} training seeds ({n_eval} eval episodes each)."
+        else:
+            how = (f"Candidates were scored on ONE training seed (42) and {n_eval} eval episodes: scores closer than "
+                   "their episode std are not distinguishable and the ranking is noisy.")
+        proto = {"search_seeds": 1 if halving else search_seeds, "successive_halving": halving,
+                 "eval_episodes": n_eval, "ranking_seed": 42,
+                 "caveat": how + " Only the multi-seed validation numbers are evidence; search scores are for selection."}
+        settings = dict(forge.settings or {})
+        if settings.get("search_protocol") != proto:
+            settings["search_protocol"] = proto
+            forge.settings = settings
+            self.forge_store.update_forge(forge)
+
+    def _mark_judge_uninformative(self, forge: Any, gen: int) -> None:
+        settings = dict(forge.settings or {})
+        gens = list(settings.get("judge_uninformative_generations") or [])
+        if gen not in gens:
+            gens.append(gen)
+            settings["judge_uninformative_generations"] = gens
+            forge.settings = settings
+            self.forge_store.update_forge(forge)
+
+    async def _validate(self, forge: Any, ranked: List[Any], preset_cfg: Dict[str, Any], provider: Any) -> None:
+        """Multi-seed validation: treatment finalists vs the baseline arms, then stats and the final-policy judge."""
+        forge_id = forge.id
+        finalists = pick_finalists(ranked, int(preset_cfg.get("finalists", 2) or 2))
+        val_timesteps = validation_timesteps_for(forge)
+        val_seeds = VALIDATION_SEEDS_ALL[:preset_cfg["validation_seeds"]]
+        fitness_tag = json.dumps(forge.contract.fitness.model_dump()) if forge.contract and forge.contract.fitness else ""
+        direction = forge.contract.fitness.direction
+
+        # Baseline arms: same timesteps, seeds, PPO config and fitness spec as the treatment.
+        arms = plan_baseline_arms(forge)
+        for arm in arms:
+            arm["policy_id"] = None
+            if arm["draft"] is not None and not arm["skipped"]:
+                errs = validate_candidate_static(arm["draft"], forge.environment_id)
+                if errs:
+                    arm["skipped"], arm["reason"] = True, "fitness expression is not usable as a reward: " + "; ".join(errs[:2])
+                else:
+                    arm["policy_id"] = persist_candidate_policy(
+                        forge_id=forge_id, candidate_id=f"{forge_id}_arm_{arm['arm']}", candidate=arm["draft"],
+                        environment_id=forge.environment_id, fitness_spec=forge.contract.fitness)
+        active_arms = [a for a in arms if not a["skipped"]]
+        skipped_arms = [{"arm": a["arm"], "reason": a["reason"]} for a in arms if a["skipped"]]
+
+        # Re-attach to validation jobs submitted before a server restart instead of training every seed again.
+        # Keyed by (arm, seed, reward policy); jobs from before the arm tag existed map to treatment / default.
+        existing_val_jobs: Dict[tuple, str] = {}
+        for vjob in list(getattr(self.queue_manager, "jobs", {}).values()):
+            vtags = vjob.tags or {}
+            if (
+                vtags.get("forge_id") == forge_id
+                and vtags.get("role") in ("validation", "baseline")
+                and vjob.status != JobStatus.FAILED
+            ):
+                arm_name = vtags.get("arm") or ("treatment" if vtags.get("role") == "validation" else "default")
+                existing_val_jobs[(arm_name, vtags.get("seed"), vjob.rewardPolicyId)] = vjob.id
+
+        def submit(arm_name: str, seed: int, cand: Optional[RewardCandidate] = None, policy_id: Optional[str] = None,
+                   extra_hp: Optional[Dict[str, Any]] = None) -> str:
+            pol = cand.policy_id if cand else policy_id
+            key = (arm_name, str(seed), pol)
+            if key in existing_val_jobs:
+                logger.info(f"Forge {forge_id}: re-attaching to existing {arm_name} job for seed {seed}")
+                return existing_val_jobs[key]
+            label = cand.label if cand else arm_name
+            req = CreateJobRequest(
+                name=f"Val {arm_name} Seed {seed} - {label}",
+                environment=forge.environment_id,
+                algorithm=forge.algorithm_id,
+                episodes=20,
+                totalTimesteps=val_timesteps,
+                rewardPolicyId=pol,
+                seed=seed,
+                # Arms without a reward policy carry the fitness spec in the tags; without it the evaluator
+                # would score the default env return as "fitness".
+                hyperparameters=job_hyperparameters(forge, extra=extra_hp),
+                tags={"forge_id": forge_id, "role": "validation" if cand else "baseline", "arm": arm_name,
+                      "seed": str(seed), "evaluate": "forge", "fitness_spec": fitness_tag},
+            )
+            return self.queue_manager.create_job(req).id
+
+        treatment_job_ids: Dict[str, List[str]] = {c.id: [] for c in finalists}
+        arm_job_ids: Dict[str, List[str]] = {a["arm"]: [] for a in active_arms}
+        for sd in val_seeds:
+            for c in finalists:
+                treatment_job_ids[c.id].append(submit("treatment", sd, c))
+            for a in active_arms:
+                arm_job_ids[a["arm"]].append(submit(a["arm"], sd, None, a["policy_id"], a["extra_hp"]))
+
+        all_val_jobs = [j for ids in treatment_job_ids.values() for j in ids] + [j for ids in arm_job_ids.values() for j in ids]
+        await self._release_model(provider)
+        await self._wait_for_jobs(all_val_jobs)
+
+        from policy_loop.study_statistics import summarize_condition
+
+        robustness_by_job: Dict[str, Dict[str, Any]] = {}
+
+        def collect_runs(jids: List[str]) -> List[Dict[str, Any]]:
+            runs = []
+            for jid in jids:
+                job = self.queue_manager.get_job(jid)
+                if not job:
+                    continue
+                episodes = []
+                video_url = None
+                edata: Dict[str, Any] = {}
+                if job.sessionId:
+                    try:
+                        art = RunArtifacts().latest(job.sessionId)
+                        if art:
+                            try:
+                                efile = RunArtifacts().file(job.sessionId, art["run_id"], "forge_evaluation.json")
+                                if efile.is_file():
+                                    edata = json.loads(efile.read_text())
+                                    episodes = edata.get("episodes", [])
+                                    video_url = edata.get("video_url")
+                                    if edata.get("robustness"):
+                                        robustness_by_job[jid] = edata["robustness"]
+                            except (FileNotFoundError, ValueError):
+                                pass
+                    except Exception:
+                        pass
+                # No evaluation artifact -> no episodes; summarize_condition then reports the
+                # seed as incomplete instead of us inventing a fitness from training reward.
+                runs.append({
+                    "training_seed": job.seed,
+                    "checkpoint_sha256": f"chk_{job.id[:8]}",
+                    "contract_hash": "forge_contract",
+                    "actual_timesteps": job.totalTimesteps,
+                    "evaluation_protocol_hash": "generic_eval",
+                    "status": "completed" if job.status == JobStatus.COMPLETED else "failed",
+                    "episodes": episodes,
+                    "video_url": video_url,
+                    "_eval": edata,
+                })
+            return runs
+
+        def summarize(jids: List[str], runs: List[Dict[str, Any]]) -> Dict[str, Any]:
+            summ = summarize_condition(runs, val_seeds, metric="fitness")
+            # The bootstrap CI over a handful of seeds is anti-conservative: use a t-interval over training seeds.
+            scores = [x["estimate"] for x in summ.get("per_training_seed", [])]
+            summ["confidence_interval"] = fstats.t_interval(scores)
+            summ["limitations"] = [
+                "Intervals are t-based over independent training seeds; with few seeds they are wide.",
+                "Failed training runs are retained and prevent a claim-ready study.",
+                "Evaluation episodes are averaged within each trained policy before aggregation.",
+            ]
+            summ["robustness"] = aggregate_robustness([robustness_by_job[j] for j in jids if j in robustness_by_job])
+            summ["video_url"] = next((r["video_url"] for r in runs if r.get("video_url")), None)
+            return summ
+
+        arm_summaries: Dict[str, Dict[str, Any]] = {}
+        for a in active_arms:
+            summ = summarize(arm_job_ids[a["arm"]], collect_runs(arm_job_ids[a["arm"]]))
+            summ.update({"arm": a["arm"], "label": a["label"], "fair": a["fair"],
+                         "reference_only": not a["fair"], "job_ids": arm_job_ids[a["arm"]]})
+            if a.get("native_command"):
+                summ["native_command"] = a["native_command"]
+                summ["native_command_rationale"] = a.get("rationale", "")
+            arm_summaries[a["arm"]] = summ
+
+        finalist_results = []
+        runs_by_cand: Dict[str, List[Dict[str, Any]]] = {}
+        for c in finalists:
+            runs = collect_runs(treatment_job_ids[c.id])
+            runs_by_cand[c.id] = runs
+            finalist_results.append((c, summarize(treatment_job_ids[c.id], runs)))
+
+        # Single-seed search scores are noisy (a lucky seed can top the table and then lose on
+        # fresh seeds), so the winner is the finalist with the best multi-seed validation mean.
+        chosen, t_summary = choose_validated_winner(finalist_results, direction)
+        comparison = fstats.build_comparison(
+            t_summary, {n: {"summary": sm, "fair": sm["fair"], "label": sm["label"]} for n, sm in arm_summaries.items()},
+            direction, skipped_arms)
+        t_summary["arm"] = "treatment"
+        t_summary["candidate_id"] = chosen.id
+        t_summary["finalists"] = [
+            {"candidate_id": c.id, "label": c.label, "search_score": c.score, "validation_estimate": summ.get("estimate")}
+            for c, summ in finalist_results
+        ]
+        if len(finalist_results) > 1:
+            t_summary.setdefault("limitations", []).append(
+                f"The winner was chosen from {len(finalist_results)} finalists on these same validation seeds, "
+                "so the gap to the baselines may be slightly optimistic."
+            )
+        t_summary["judge"] = await self._judge_final_policy(forge, chosen, runs_by_cand.get(chosen.id, []), provider)
+
+        primary = comparison.get("primary_arm")
+        baseline_summary = arm_summaries.get(primary) or {}
+        baselines = {n: sm for n, sm in arm_summaries.items()}
+        self.forge_store.save_validation(forge_id, baseline_summary, t_summary, comparison, baselines=baselines)
+        self.forge_store.update_forge(forge)  # persists usage added by the final-policy judge
+
+    async def _judge_final_policy(self, forge: Any, chosen: RewardCandidate, runs: List[Dict[str, Any]], provider: Any) -> Dict[str, Any]:
+        """Run the visual judge on the VALIDATED policy (full validation budget), not the short search policy."""
+        run = next((r for r in runs if (r.get("_eval") or {}).get("keyframe_paths") or (r.get("_eval") or {}).get("judge_packet_path")), None)
+        if run is None:
+            return {"skipped": "no_keyframes", "policy": "validated_final",
+                    "note": "The validation runs produced no keyframes to judge."}
+        ev = run["_eval"]
+        try:
+            verdict, usage = await asyncio.to_thread(
+                evaluate_visual_alignment,
+                goal=forge.goal,
+                environment_id=forge.environment_id,
+                keyframe_paths=ev.get("keyframe_paths", []),
+                telemetry=ev,
+                provider=provider,
+                judge_packet_path=ev.get("judge_packet_path"),
+                random_fitness=(forge.settings or {}).get("random_baseline_fitness"),
+            )
+        except Exception as e:  # noqa: BLE001  the judge must never fail the forge
+            logger.warning(f"Final-policy judge failed: {e}")
+            return {"skipped": "error", "policy": "validated_final", "note": str(e)[:200]}
+        forge.usage.prompt_tokens += usage.prompt_tokens
+        forge.usage.completion_tokens += usage.completion_tokens
+        forge.usage.total_tokens += usage.total_tokens
+        if usage.cost_usd is not None:
+            forge.usage.cost_usd = (forge.usage.cost_usd or 0.0) + usage.cost_usd
+        out = verdict.model_dump()
+        out.update({"policy": "validated_final", "training_seed": run.get("training_seed"),
+                    "timesteps": run.get("actual_timesteps"),
+                    "search_judge_alignment": chosen.judge.alignment if chosen.judge else None})
+        return out
+
     async def _release_model(self, provider: Any) -> None:
         """Local provider: stop (or keep alive) the model server and free the GPU before training."""
         end = getattr(provider, "end_generation", None)
@@ -647,7 +938,7 @@ class ForgeOrchestrator:
             if not forge:
                 return
 
-            preset_cfg = PRESETS.get(forge.preset) or PRESETS.get("standard") or {"generations": 1, "candidates": 1, "validation_seeds": 1}
+            preset_cfg = preset_config(forge.preset, (forge.settings or {}).get("preset_overrides"), PRESETS)
             total_generations = preset_cfg["generations"]
             candidate_count = preset_cfg["candidates"]
             timesteps = search_timesteps_for(forge)
@@ -718,9 +1009,12 @@ class ForgeOrchestrator:
 
                 # Successive halving (opt-in, GPU envs): rung budgets for this generation.
                 gen_plan = None
-                if halving_enabled(forge):
-                    gen_plan = plan_rungs(timesteps, len(candidates), forge.contract.successive_halving.rungs)
+                rungs = halving_rungs(forge, preset_cfg)
+                if rungs:
+                    gen_plan = plan_rungs(timesteps, len(candidates), rungs)
                 halving_marks: Dict[str, Dict[str, Any]] = {}
+                search_seeds = 1 if gen_plan else max(1, int(preset_cfg.get("search_seeds", 1) or 1))
+                self._record_search_protocol(forge, search_seeds, bool(gen_plan), preset_cfg)
 
                 # Step 2a: Validate, repair, and persist policies for draft candidates
                 job_ids_to_await: List[str] = []
@@ -837,11 +1131,20 @@ class ForgeOrchestrator:
                                 **({"rung": "0"} if gen_plan else {}),
                             },
                         )
+                        # Extra search seeds (rotation): the primary seed-42 job is created LAST so job_ids[-1] stays
+                        # the candidate's main run (video, judge, diagnostics); the others only feed the mean score.
+                        extra_job_ids: List[str] = []
+                        for k in range(1, search_seeds):
+                            xreq = copy.deepcopy(req)
+                            xreq.seed = 42 + 100 * k
+                            xreq.name = f"{req.name} (search seed {xreq.seed})"
+                            xreq.tags = {**(req.tags or {}), "search_seed": str(k)}
+                            extra_job_ids.append(self.queue_manager.create_job(xreq).id)
                         job = self.queue_manager.create_job(req)
-                        cand.job_ids = [job.id]
+                        cand.job_ids = extra_job_ids + [job.id]
                         cand.status = "queued"
                         self.forge_store.save_candidate(cand)
-                        job_ids_to_await.append(job.id)
+                        job_ids_to_await.extend(extra_job_ids + [job.id])
                         self._broadcast("forge_candidate_updated", {"forge_id": forge_id, "candidate": cand.model_dump()})
 
                     elif cand.status in ("queued", "training") and cand.job_ids:
@@ -917,6 +1220,9 @@ class ForgeOrchestrator:
                             continue
                         if cand.id in halving_marks:
                             eval_data["halving"] = halving_marks[cand.id]
+                        seed_fit = self._search_seed_fitness(cand, eval_data)
+                        if seed_fit:
+                            eval_data["search_seeds"] = seed_fit
                         cand.evaluation = eval_data
                         training_history_by_cand[cand.id] = training_history
                         # Persist the measured evaluation now: the judge step below can wait a
@@ -1001,7 +1307,12 @@ class ForgeOrchestrator:
                             training_history=training_history_by_cand.get(cand.id) or None,
                             random_fitness=float((forge.settings or {}).get("random_baseline_fitness") or 0.0),
                             judge_verdict=judge_verdict,
+                            max_steps=int(eval_data.get("horizon") or FORGE_EVAL_MAX_STEPS),
                         )
+                        ss = eval_data.get("search_seeds")
+                        if ss and len(ss.get("fitness_per_seed", [])) > 1:
+                            # Rank on the mean over the search seeds, not the single primary run.
+                            diagnostics.fitness_mean = round(float(ss["mean"]), 4)
                         cand.diagnostics = diagnostics
                         cand.flags = flags
                         cand.score = diagnostics.fitness_mean
@@ -1019,6 +1330,9 @@ class ForgeOrchestrator:
                     self._broadcast("forge_updated", forge.model_dump())
                     return
 
+                if judge_uninformative(evaluated_this_gen):
+                    self._mark_judge_uninformative(forge, gen)
+
                 # Step 2d: Reflection and next generation proposal. Skipped when the next
                 # generation already exists (forge resumed after a restart): re-seeding would
                 # overwrite in-flight candidates and orphan their training jobs.
@@ -1035,16 +1349,17 @@ class ForgeOrchestrator:
                         self.forge_store.update_forge(forge)
                 next_gen_exists = any(c.generation == gen + 1 for c in self.forge_store.list_candidates(forge_id))
                 if gen < total_generations - 1 and not next_gen_exists:
-                    summary_lines = []
-                    for c in evaluated_this_gen:
-                        flag_summary = ", ".join(f.code for f in c.flags) if c.flags else "clean"
-                        hv = (c.evaluation or {}).get("halving") or {}
-                        halved = (f", ELIMINATED by successive halving after {hv.get('trained_steps')} of "
-                                  f"{hv.get('full_budget_steps')} steps (fitness is a partial-budget value)") if hv.get("eliminated") else ""
-                        summary_lines.append(
-                            f"- Candidate '{c.label}' (id: {c.id}): fitness_mean={c.diagnostics.fitness_mean if c.diagnostics else c.score:.2f}, flags=[{flag_summary}], strategy={c.strategy}{halved}"
-                        )
-                    cands_summary = "\n".join(summary_lines)
+                    gen_judge_uninformative = judge_uninformative(evaluated_this_gen)
+                    if gen_judge_uninformative:
+                        self._mark_judge_uninformative(forge, gen)
+                    horizons = [int((c.evaluation or {}).get("horizon") or 0) for c in evaluated_this_gen]
+                    cands_summary = build_generation_feedback(
+                        rank_candidates(evaluated_this_gen, direction=forge.contract.fitness.direction),
+                        forge.contract.fitness,
+                        horizon=max(horizons) if any(horizons) else None,
+                        judge_uninformative=gen_judge_uninformative,
+                        search_note=self._search_noise_note(forge),
+                    )
 
                     reflection_draft = None
                     try:
@@ -1132,129 +1447,7 @@ class ForgeOrchestrator:
             ranked = rank_candidates(evaluated, direction=forge.contract.fitness.direction)
 
             if ranked:
-                finalists = pick_finalists(ranked)
-                val_timesteps = validation_timesteps_for(forge)
-                val_seeds = VALIDATION_SEEDS[:preset_cfg["validation_seeds"]]
-                fitness_tag = json.dumps(forge.contract.fitness.model_dump()) if forge.contract and forge.contract.fitness else ""
-
-                # Re-attach to validation jobs submitted before a server restart instead of
-                # training every seed again. Keyed by (role, seed, reward policy).
-                existing_val_jobs: Dict[tuple, str] = {}
-                for vjob in list(getattr(self.queue_manager, "jobs", {}).values()):
-                    vtags = vjob.tags or {}
-                    if (
-                        vtags.get("forge_id") == forge_id
-                        and vtags.get("role") in ("validation", "baseline")
-                        and vjob.status != JobStatus.FAILED
-                    ):
-                        pol = vjob.rewardPolicyId if vtags.get("role") == "validation" else None
-                        existing_val_jobs[(vtags.get("role"), vtags.get("seed"), pol)] = vjob.id
-
-                def submit(role: str, seed: int, cand: Optional[RewardCandidate]) -> str:
-                    pol = cand.policy_id if cand else None
-                    key = (role, str(seed), pol)
-                    if key in existing_val_jobs:
-                        logger.info(f"Forge {forge_id}: re-attaching to existing {role} job for seed {seed}")
-                        return existing_val_jobs[key]
-                    req = CreateJobRequest(
-                        name=f"Val {'Treatment' if cand else 'Baseline'} Seed {seed} - {cand.label if cand else 'Default'}",
-                        environment=forge.environment_id,
-                        algorithm=forge.algorithm_id,
-                        episodes=20,
-                        totalTimesteps=val_timesteps,
-                        rewardPolicyId=pol,
-                        seed=seed,
-                        # The baseline has no reward policy to carry the fitness spec, so it travels in
-                        # the tags; without it the evaluator scores the default env return as "fitness".
-                        hyperparameters=job_hyperparameters(forge),
-                        tags={"forge_id": forge_id, "role": role, "seed": str(seed), "evaluate": "forge", "fitness_spec": fitness_tag},
-                    )
-                    return self.queue_manager.create_job(req).id
-
-                treatment_job_ids: Dict[str, List[str]] = {c.id: [] for c in finalists}
-                baseline_job_ids: List[str] = []
-                for s in val_seeds:
-                    for c in finalists:
-                        treatment_job_ids[c.id].append(submit("validation", s, c))
-                    baseline_job_ids.append(submit("baseline", s, None))
-
-                all_val_jobs = [j for ids in treatment_job_ids.values() for j in ids] + baseline_job_ids
-                await self._release_model(provider)
-                await self._wait_for_jobs(all_val_jobs)
-
-                # Process validation runs using study_statistics
-                from policy_loop.study_statistics import summarize_condition, compare_conditions
-
-                robustness_by_job: Dict[str, Dict[str, Any]] = {}
-
-                def collect_runs(jids: List[str]) -> List[Dict[str, Any]]:
-                    runs = []
-                    for jid in jids:
-                        job = self.queue_manager.get_job(jid)
-                        if not job:
-                            continue
-                        episodes = []
-                        video_url = None
-                        if job.sessionId:
-                            try:
-                                art = RunArtifacts().latest(job.sessionId)
-                                if art:
-                                    try:
-                                        efile = RunArtifacts().file(job.sessionId, art["run_id"], "forge_evaluation.json")
-                                        if efile.is_file():
-                                            edata = json.loads(efile.read_text())
-                                            episodes = edata.get("episodes", [])
-                                            video_url = edata.get("video_url")
-                                            if edata.get("robustness"):
-                                                robustness_by_job[jid] = edata["robustness"]
-                                    except (FileNotFoundError, ValueError):
-                                        pass
-                            except Exception:
-                                pass
-                        # No evaluation artifact -> no episodes; summarize_condition then reports the
-                        # seed as incomplete instead of us inventing a fitness from training reward.
-
-                        runs.append({
-                            "training_seed": job.seed,
-                            "checkpoint_sha256": f"chk_{job.id[:8]}",
-                            "contract_hash": "forge_contract",
-                            "actual_timesteps": job.totalTimesteps,
-                            "evaluation_protocol_hash": "generic_eval",
-                            "status": "completed" if job.status == JobStatus.COMPLETED else "failed",
-                            "episodes": episodes,
-                            "video_url": video_url,
-                        })
-                    return runs
-
-                baseline_runs = collect_runs(baseline_job_ids)
-                b_summary = summarize_condition(baseline_runs, val_seeds, metric="fitness")
-                b_summary["robustness"] = aggregate_robustness([robustness_by_job[j] for j in baseline_job_ids if j in robustness_by_job])
-                b_summary["video_url"] = next((r["video_url"] for r in baseline_runs if r.get("video_url")), None)
-
-                finalist_results = []
-                for c in finalists:
-                    runs = collect_runs(treatment_job_ids[c.id])
-                    summ = summarize_condition(runs, val_seeds, metric="fitness")
-                    summ["robustness"] = aggregate_robustness([robustness_by_job[j] for j in treatment_job_ids[c.id] if j in robustness_by_job])
-                    summ["video_url"] = next((r["video_url"] for r in runs if r.get("video_url")), None)
-                    finalist_results.append((c, summ))
-
-                # Single-seed search scores are noisy (a lucky seed can top the table and then lose on
-                # fresh seeds), so the winner is the finalist with the best multi-seed validation mean.
-                chosen, t_summary = choose_validated_winner(finalist_results, forge.contract.fitness.direction)
-                comparison = compare_conditions(b_summary, t_summary)
-                t_summary["candidate_id"] = chosen.id
-                t_summary["finalists"] = [
-                    {"candidate_id": c.id, "label": c.label, "search_score": c.score, "validation_estimate": summ.get("estimate")}
-                    for c, summ in finalist_results
-                ]
-                if len(finalist_results) > 1:
-                    t_summary.setdefault("limitations", []).append(
-                        f"The winner was chosen from {len(finalist_results)} finalists on these same validation seeds, "
-                        "so the gap to the baseline may be slightly optimistic."
-                    )
-
-                self.forge_store.save_validation(forge_id, b_summary, t_summary, comparison)
+                await self._validate(forge, ranked, preset_cfg, provider)
 
             # 4. Finalize & report
             forge = self.forge_store.get_forge(forge_id)

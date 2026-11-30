@@ -98,7 +98,7 @@ def test_b06_markdown_report_never_claims_validation_for_null_result():
     md = generate_markdown_report(build_report_data(forge))
     assert "validated across multiple" not in md
     assert "N/A" not in md.split("## 3.")[1].split("## 4.")[0]
-    assert "No statistically significant difference" in md
+    assert "reference only" in md.lower() and "beat the default" not in md.lower()
     assert "500.00" in md
     assert "Caveat" in md  # both arms at the ceiling
     assert "offline fixture" in md

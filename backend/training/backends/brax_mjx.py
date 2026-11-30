@@ -84,7 +84,8 @@ def build_job_spec(*, gpu_env_id: str, reward_spec: Optional[Dict[str, Any]], to
                    eval_horizon: Optional[int] = None, video: bool = True, require_gpu: bool = True,
                    env_config: Optional[Dict[str, Any]] = None, domain_randomization: Optional[Dict[str, Any]] = None,
                    resume: Optional[Dict[str, Any]] = None, robustness: Optional[bool] = None,
-                   fitness: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                   fitness: Optional[Dict[str, Any]] = None,
+                   command_override: Optional[List[float]] = None) -> Dict[str, Any]:
     spec: Dict[str, Any] = {"env_id": gpu_env_id, "output_dir": output_dir, "seed": int(seed),
                             "total_timesteps": int(total_timesteps), "reward": reward_spec,
                             "require_gpu": bool(require_gpu),
@@ -104,6 +105,10 @@ def build_job_spec(*, gpu_env_id: str, reward_spec: Optional[Dict[str, Any]], to
     if fitness:
         spec["fitness"] = {"per_step_expression": fitness["per_step_expression"],
                            "aggregate": fitness.get("aggregate", "mean")}
+        if fitness.get("termination_value") is not None:
+            spec["fitness"]["termination_value"] = float(fitness["termination_value"])
+    if command_override:
+        spec["command_override"] = [float(v) for v in command_override]
     if num_evals:
         spec["num_evals"] = int(num_evals)
     if eval_horizon:
@@ -358,7 +363,8 @@ class BraxMJXBackend:
                               num_envs=compute.get("num_envs"), ppo=compute.get("ppo"),
                               env_config=compute.get("env_config"), require_gpu=compute.get("require_gpu", True),
                               domain_randomization=compute.get("domain_randomization"), resume=compute.get("resume"),
-                              robustness=compute.get("robustness"), **spec_kwargs)
+                              robustness=compute.get("robustness"),
+                              command_override=compute.get("command_override"), **spec_kwargs)
         best = [float("-inf")]
         n_envs = [spec.get("num_envs")]
 

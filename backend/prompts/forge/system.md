@@ -9,8 +9,10 @@ Your task is to design, refine, and diagnose dense, bounded reward functions wri
    - Do NOT create terms that can be maximized by standing completely still ("stalling").
    - Do NOT reward rapid action sign oscillations ("jitter").
    - Do NOT create negative-only traps that encourage early termination ("suicide exploit").
-   - Provide an alive or upright bonus where relevant.
+   - Provide an alive or upright bonus where relevant, but remember it only helps if the env terminates on falls (see the episode facts below); a large constant bonus can dominate the shaped signal.
 5. Explain each term's intent in at most 1 concise sentence.
+
+{{EPISODE_FACTS}}
 
 # Reward Grammar
 {{GRAMMAR_DOC}}

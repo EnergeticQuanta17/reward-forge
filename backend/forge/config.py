@@ -1,5 +1,5 @@
 import os
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 
 FORGE_LLM_PROVIDER = os.getenv("FORGE_LLM_PROVIDER", "agent")   # "agent" | "anthropic" | "local" | "fake"
 FORGE_LLM_MODEL = os.getenv("FORGE_LLM_MODEL", "claude-opus-5-5")
@@ -17,11 +17,47 @@ FORGE_SUPPORTED_ENVS: Dict[str, str] = {
     "HalfCheetah-v5": "PPO",
 }
 
-PRESETS: Dict[str, Dict[str, int]] = {
-    "quick":    {"candidates": 3, "generations": 2, "eval_episodes": 5,  "validation_seeds": 3},
-    "standard": {"candidates": 4, "generations": 3, "eval_episodes": 10, "validation_seeds": 5},
-    "thorough": {"candidates": 6, "generations": 4, "eval_episodes": 10, "validation_seeds": 5},
+# Search presets. `validation_seeds` is the number of independent TRAINING seeds per validation arm: claims need >= 5.
+# `search_seeds` > 1 trains each candidate on that many seeds and ranks by the mean (non-halving search only; costs
+# proportionally more GPU). `successive_halving` cuts weak candidates at partial budgets on GPU envs (explicit
+# contract halving still wins). `finalists` = how many top search candidates get the multi-seed validation.
+# Override any key globally with FORGE_PRESET_OVERRIDES='{"eureka": {"candidates": 12}}' or per forge via
+# forge.settings["preset_overrides"].
+PRESETS: Dict[str, Dict[str, Any]] = {
+    "quick":    {"candidates": 3, "generations": 2, "eval_episodes": 5,  "validation_seeds": 5, "search_seeds": 1},
+    "standard": {"candidates": 4, "generations": 3, "eval_episodes": 10, "validation_seeds": 5, "search_seeds": 1},
+    "thorough": {"candidates": 6, "generations": 4, "eval_episodes": 10, "validation_seeds": 5, "search_seeds": 1},
+    # Eureka-style: many candidates per generation, weak ones cut early by successive halving.
+    "eureka":   {"candidates": 8, "generations": 4, "eval_episodes": 10, "validation_seeds": 5, "search_seeds": 1,
+                 "successive_halving": True, "finalists": 2},
 }
+
+
+def _apply_preset_overrides() -> None:
+    import json
+    raw = os.getenv("FORGE_PRESET_OVERRIDES", "")
+    if not raw:
+        return
+    try:
+        for name, cfg in (json.loads(raw) or {}).items():
+            if isinstance(cfg, dict):
+                PRESETS[name] = {**PRESETS.get(name, PRESETS["standard"]), **cfg}
+    except (ValueError, TypeError):
+        pass
+
+
+_apply_preset_overrides()
+
+
+def preset_config(preset: str, overrides: Optional[Dict[str, Any]] = None,
+                  presets: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Resolved preset (unknown name -> standard) with optional per-forge overrides applied."""
+    table = presets if presets is not None else PRESETS
+    cfg = dict(table.get(preset) or table.get("standard") or PRESETS["standard"])
+    cfg.update({k: v for k, v in (overrides or {}).items() if v is not None})
+    cfg["validation_seeds"] = max(1, min(int(cfg.get("validation_seeds", 5)), len(VALIDATION_SEEDS_ALL)))
+    return cfg
+
 
 SEARCH_TIMESTEPS: Dict[str, int] = {
     "CartPole-v1": 30_000,
@@ -38,7 +74,8 @@ VALIDATION_TIMESTEPS: Dict[str, int] = {k: v * 2 for k, v in SEARCH_TIMESTEPS.it
 # 2x of 1M would make each HalfCheetah validation run ~35 min; validate at the search budget.
 VALIDATION_TIMESTEPS["HalfCheetah-v5"] = SEARCH_TIMESTEPS["HalfCheetah-v5"]
 VALIDATION_TIMESTEPS["LunarLander-v3"] = 400_000
-VALIDATION_SEEDS = [11, 23, 37, 41, 59]
+VALIDATION_SEEDS_ALL = [11, 23, 37, 41, 59, 71, 83, 97]
+VALIDATION_SEEDS = VALIDATION_SEEDS_ALL[:5]
 # Every forge evaluation episode (search, validation, random baseline) is capped at this many steps,
 # so "sum"/"final" fitness values are comparable across all of them.
 FORGE_EVAL_MAX_STEPS = 500

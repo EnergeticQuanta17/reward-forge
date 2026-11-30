@@ -5,6 +5,7 @@ from typing import Dict, Any, Optional
 
 from rewards.expression import GRAMMAR_DOC
 from rewards.state_schema import get_schema
+from .env_facts import episode_facts
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +99,8 @@ def render_system_prompt(environment_id: str) -> str:
     """Render the main system prompt with grammar docs and environment context."""
     template = get_prompt_template("system")
     env_context = format_env_context(environment_id)
-    return template.replace("{{GRAMMAR_DOC}}", GRAMMAR_DOC).replace("{{ENV_CONTEXT}}", env_context)
+    return (template.replace("{{GRAMMAR_DOC}}", GRAMMAR_DOC).replace("{{ENV_CONTEXT}}", env_context)
+            .replace("{{EPISODE_FACTS}}", episode_facts(environment_id)))
 
 
 def render_prompt(template_name: str, variables: Dict[str, Any]) -> str:
