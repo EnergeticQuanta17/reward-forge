@@ -2,6 +2,16 @@ import { expect, test } from "@playwright/test";
 
 // Uses the live dev backend catalog (mujoco_gpu category). UI-only: never starts GPU training.
 const SHOT_DIR = process.env.GPU_ENV_SHOT_DIR;
+const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
+
+// Needs the backend env catalog; skip (not fail) when no backend is running, e.g. in CI.
+test.beforeAll(async ({ request }) => {
+  const up = await request
+    .get(`${BACKEND_URL}/environments`, { timeout: 3000 })
+    .then((r) => r.ok())
+    .catch(() => false);
+  test.skip(!up, `backend not reachable at ${BACKEND_URL}; start it (make dev-backend) to run these`);
+});
 
 test.describe("GPU (MJX) environments", () => {
   test("env picker shows the GPU group with badge, suites, VRAM and honest wall-clock", async ({ page }) => {

@@ -160,10 +160,18 @@ export function normalizeShowcase(raw: Raw): ShowcaseData {
 }
 
 // Real exported runs (see scripts/export_showcase.sh); each slug maps to frontend/public/showcase/<slug>/.
-export const SHOWCASE_RUNS = [
+// `poster`: optional media file (a still from the validated Forge-reward rollout) used instead of the
+// search-stage winner keyframe, for runs where the short search rollout doesn't show the final behaviour.
+export type ShowcaseRun = { slug: string; title: string; poster?: string };
+export const SHOWCASE_RUNS: ShowcaseRun[] = [
   { slug: "halfcheetah-backflips", title: "Cheetah backflips" }, // forge_f03f739ba546
   { slug: "hopper-hop-backwards", title: "Hopper hops backwards" }, // forge_002234cb1dfe
   { slug: "halfcheetah-front-leg-lift", title: "Cheetah front-leg lift" }, // forge_b29ca203afad
+  {
+    slug: "go1-trot-backwards-v2",
+    title: "Robot dog trots backwards",
+    poster: "forge-eval-9ba8e51d-e596-4fb3-94ff-ad0aa7673803-poster.jpg", // frame at 8 s of the validated rollout
+  }, // forge_e1bd5590bbd5 (MJX, Go1)
 ];
 export const DEFAULT_SHOWCASE_SLUG = SHOWCASE_RUNS[0].slug;
 /** Bundle used for the landing hero before/after clip. */
@@ -215,8 +223,10 @@ export function summarizeResult(d: ShowcaseData): ShowcaseResult | null {
   };
 }
 
-/** Mid-episode frame (not frame-0, which is the reset pose) of the winner rollout. */
-export function midFrame(d: ShowcaseData): string | undefined {
+/** Still for a run: the configured poster, else a mid-episode frame (not frame-0, the reset pose) of the winner rollout. */
+export function midFrame(d: ShowcaseData, slug?: string): string | undefined {
+  const poster = slug ? SHOWCASE_RUNS.find((r) => r.slug === slug)?.poster : undefined;
+  if (poster) return poster;
   const k = d.candidates.find((c) => c.isWinner)?.keyframes ?? [];
   return k[2] ?? k[3] ?? k[1] ?? k[0];
 }

@@ -2,7 +2,7 @@
 
 > **Describe a behavior in natural language. Get a verified reinforcement learning policy.**
 
-[![CI](https://github.com/preetham/rl-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/preetham/rl-studio/actions/workflows/ci.yml)
+[![CI](https://github.com/EnergeticQuanta17/rl-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/EnergeticQuanta17/rl-studio/actions/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.2-blue.svg)](https://www.typescriptlang.org/)
 [![Python](https://img.shields.io/badge/Python-3.11-green.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.104-teal.svg)](https://fastapi.tiangolo.com/)
@@ -82,7 +82,7 @@ Prior empirical research study on humanoid balance:
 ### 1. Automated Setup via Makefile
 ```bash
 # Clone the repository
-git clone https://github.com/preetham/rl-studio.git
+git clone https://github.com/EnergeticQuanta17/rl-studio.git
 cd rl-studio
 
 # Start all services with Docker Compose (backend, frontend, Redis, RQ worker)

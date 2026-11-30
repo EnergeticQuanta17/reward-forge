@@ -41,7 +41,7 @@ test.describe("static showcase-only site", () => {
   });
 
   test("every media file referenced by a listed showcase resolves", async ({ page, request }) => {
-    for (const slug of ["halfcheetah-backflips", "hopper-hop-backwards", "halfcheetah-front-leg-lift"]) {
+    for (const slug of ["halfcheetah-backflips", "hopper-hop-backwards", "halfcheetah-front-leg-lift", "go1-trot-backwards-v2"]) {
       const res = await request.get(url(`showcase/${slug}/report.json`));
       expect(res.ok(), slug).toBeTruthy();
       expect((await res.json()).forge_id).toMatch(/^forge_/);

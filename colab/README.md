@@ -2,14 +2,14 @@
 
 `rl_studio_colab.ipynb` runs the project's GPU training path (Brax PPO on MJX / MuJoCo Playground, the `backend/gpu_worker` subprocess) on a Colab T4/L4/A100: pick a catalog env, train with its default reward, write a custom reward expression with named state, compare, and optionally run a small Reward Forge with Claude as designer and judge.
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/YOUR-ORG/rl-studio/blob/feat/reward-forge/colab/rl_studio_colab.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/EnergeticQuanta17/rl-studio/blob/feat/reward-forge/colab/rl_studio_colab.ipynb)
 
-Badge template (replace `YOUR-ORG`, repo and branch once the repo is public):
+The badge and `REPO_URL` work once the GitHub repo is public; switch the branch in the link to `main` after merging. Template:
 `https://colab.research.google.com/github/<org>/<repo>/blob/<branch>/colab/rl_studio_colab.ipynb`
 
 ## Use
 1. Open the notebook, **Runtime > Change runtime type > T4 GPU**.
-2. Parameters cell: set `REPO_URL` (placeholder until the repo is public) **or** `USE_UPLOAD = True` and upload a zip of the repo root (`git archive -o rl-studio.zip HEAD`).
+2. Parameters cell: keep `REPO_URL` (needs the repo to be public) **or** `USE_UPLOAD = True` and upload a zip of the repo root (`git archive -o rl-studio.zip HEAD`).
 3. Forge (section d): add a Colab secret `ANTHROPIC_API_KEY` (left sidebar key icon, enable notebook access). Without a key the cell skips itself. Never paste a key into a cell.
 
 Files: `rls_colab.py` (setup, worker runner with live progress, plots), `forge_lite.py` (mini forge), `requirements-colab.txt` (pins mirroring `backend/requirements-jax.txt`).

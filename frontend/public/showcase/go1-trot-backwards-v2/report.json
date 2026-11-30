@@ -1,0 +1,1276 @@
+{
+  "forge_id": "forge_e1bd5590bbd5",
+  "goal": "Trot backwards steadily while keeping the body level",
+  "environment_id": "Playground-Go1JoystickFlatTerrain",
+  "algorithm_id": "PPO",
+  "preset": "quick",
+  "status": "completed",
+  "headline": "Warning: the winning candidate was flagged (vlm_misaligned); every candidate had a serious flag. Forge reward beat the default reward on fitness: 1.33 vs -0.04 (+1.37, 95% CI [+1.35, +1.40], 3 seeds each).",
+  "created_at": "2026-11-30T06:17:00.376913Z",
+  "updated_at": "2026-11-30T06:55:06.121783Z",
+  "contract": {
+    "interpretation": "- Goal: trot backwards, keep torso level and upright\n- Success: mean backward velocity \u2265 0.5 m/s, low tilt\n- Exploit: standing still, flipping, or scooting don't count\n- Constraint: body must stay upright (up_z > 0.8)\n- Note: episodes run full 1000 steps, no early termination",
+    "fitness": {
+      "description": "Mean backward speed of the trunk in its own frame (m/s); falling over scores -1 per step",
+      "per_step_expression": "-state[\"base_lin_vel\"][0] if state[\"up_z\"] > 0.8 else -1.0",
+      "aggregate": "mean",
+      "direction": "maximize",
+      "success_threshold": 0.5
+    },
+    "ambiguities": [
+      "Does 'trot' require a specific gait pattern or just backward locomotion?",
+      "What is the acceptable tilt range for 'keeping the body level'?",
+      "Should the policy maintain a specific backward speed or just move backward steadily?"
+    ],
+    "candidates": [
+      {
+        "label": "velocity-matching with upright bonus",
+        "strategy": "Directly reward backward velocity and upright posture; penalize tilt and forward drift",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "backward_velocity",
+            "expression": "max(0.0, -state[\"base_lin_vel\"][0])",
+            "weight": 3.0,
+            "intent": "Reward backward motion in trunk frame"
+          },
+          {
+            "name": "upright_bonus",
+            "expression": "state[\"up_z\"]",
+            "weight": 2.0,
+            "intent": "Keep trunk upright (up_z near 1)"
+          },
+          {
+            "name": "tilt_penalty",
+            "expression": "abs(state[\"gravity_body\"][0]) + abs(state[\"gravity_body\"][1])",
+            "weight": -1.5,
+            "intent": "Penalize roll and pitch tilt"
+          },
+          {
+            "name": "forward_drift_penalty",
+            "expression": "max(0.0, state[\"base_lin_vel\"][0])",
+            "weight": -2.0,
+            "intent": "Discourage forward motion"
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "potential-based with gait shaping",
+        "strategy": "Use potential shaping on backward progress and encourage trotting via foot-air-time symmetry",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "backward_progress",
+            "expression": "state[\"torso_x\"] - prev_obs[0]",
+            "weight": 2.5,
+            "intent": "Reward world-frame backward displacement (negative x)"
+          },
+          {
+            "name": "upright_shaping",
+            "expression": "state[\"up_z\"] - 0.8",
+            "weight": 1.5,
+            "intent": "Shape toward upright posture"
+          },
+          {
+            "name": "trot_symmetry",
+            "expression": "abs(state[\"feet_air_time\"][0] - state[\"feet_air_time\"][2]) + abs(state[\"feet_air_time\"][1] - state[\"feet_air_time\"][3])",
+            "weight": -0.5,
+            "intent": "Encourage diagonal trot gait symmetry"
+          },
+          {
+            "name": "tilt_penalty",
+            "expression": "abs(state[\"gravity_body\"][0]) + abs(state[\"gravity_body\"][1])",
+            "weight": -1.0,
+            "intent": "Keep body level"
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "threshold-based with stability gate",
+        "strategy": "Reward only when backward velocity exceeds threshold and body is stable; add alive bonus",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "backward_threshold",
+            "expression": "max(0.0, -state[\"base_lin_vel\"][0] - 0.3)",
+            "weight": 4.0,
+            "intent": "Reward backward speed above 0.3 m/s threshold"
+          },
+          {
+            "name": "stability_gate",
+            "expression": "state[\"up_z\"] if state[\"up_z\"] > 0.85 else 0.0",
+            "weight": 1.5,
+            "intent": "Gate reward on upright stability"
+          },
+          {
+            "name": "level_penalty",
+            "expression": "abs(state[\"gravity_body\"][0]) + abs(state[\"gravity_body\"][1])",
+            "weight": -1.2,
+            "intent": "Penalize body tilt"
+          },
+          {
+            "name": "alive_bonus",
+            "expression": "1.0",
+            "weight": 0.1,
+            "intent": "Small alive bonus to prevent early termination"
+          }
+        ],
+        "parent_candidate_id": null
+      }
+    ],
+    "training_timesteps": 1500000,
+    "domain_randomization": null,
+    "successive_halving": null
+  },
+  "provenance": {
+    "engine": "local",
+    "llm_provider": "local",
+    "prompt_version": "forge-v2",
+    "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+    "usage": {
+      "prompt_tokens": 27579,
+      "completion_tokens": 24041,
+      "total_tokens": 51620,
+      "cost_usd": 0.0
+    }
+  },
+  "best_candidate": {
+    "id": "forge_e1bd5590bbd5_c_g1_1",
+    "forge_id": "forge_e1bd5590bbd5",
+    "generation": 1,
+    "parent_id": "forge_e1bd5590bbd5_c_g0_1",
+    "label": "Backward vel + diagonal trot",
+    "strategy": "Refine potential/gait shaping: dominant clipped backward velocity plus diagonal-pair air-time symmetry, smooth anti-stall, upright, level-body, and lateral penalties.",
+    "base_reward_mode": "replace",
+    "terms": [
+      {
+        "name": "back_vel",
+        "expression": "-clip(state[\"base_lin_vel\"][0], -1.0, 1.0)",
+        "weight": 8.0,
+        "intent": "Reward backward trunk velocity and penalize forward velocity, clipped for bounded gradients."
+      },
+      {
+        "name": "trot_diag",
+        "expression": "min(clip(state[\"feet_air_time\"][0] + state[\"feet_air_time\"][3], 0.0, 0.4), clip(state[\"feet_air_time\"][1] + state[\"feet_air_time\"][2], 0.0, 0.4))",
+        "weight": 2.0,
+        "intent": "Encourage diagonal foot pairs to share air time, shaping a trot gait."
+      },
+      {
+        "name": "upright",
+        "expression": "max(0.0, state[\"up_z\"])",
+        "weight": 0.8,
+        "intent": "Small upright bonus to discourage falling without dominating."
+      },
+      {
+        "name": "body_level",
+        "expression": "-(abs(state[\"gravity_body\"][0]) + abs(state[\"gravity_body\"][1]) + abs(state[\"forward_vec\"][2]))",
+        "weight": 1.5,
+        "intent": "Keep trunk roll, pitch, and nose angle near level."
+      },
+      {
+        "name": "anti_stall",
+        "expression": "-max(0.0, 0.15 - max(0.0, -state[\"base_lin_vel\"][0]))",
+        "weight": 3.0,
+        "intent": "Smooth penalty when backward speed is below 0.15 m/s to prevent standing still."
+      },
+      {
+        "name": "lateral",
+        "expression": "-abs(state[\"base_lin_vel\"][1])",
+        "weight": 1.0,
+        "intent": "Discourage sideways drift for steadier straight backward motion."
+      }
+    ],
+    "status": "evaluated",
+    "failure_reason": null,
+    "policy_id": "forge_forge_e1bd5590bbd5_forge_e1bd5590bbd5_c_g1_1",
+    "job_ids": [
+      "5687b28e-81b7-4e1e-8ea3-06cf0358cfdc"
+    ],
+    "session_ids": [
+      "gpu-7728ad073c13"
+    ],
+    "evaluation": {
+      "environment_id": "Playground-Go1JoystickFlatTerrain",
+      "gpu_environment_id": "Playground-Go1JoystickFlatTerrain",
+      "algorithm_id": "PPO",
+      "trainer_backend": "mjx",
+      "mjx_evaluation": {
+        "horizon": 1000,
+        "seeds": [
+          42,
+          43,
+          44,
+          45,
+          46
+        ],
+        "episodes": [
+          {
+            "seed": 42,
+            "return_native": 1.9401,
+            "return_shaped": 129.5619,
+            "length": 134,
+            "terminated": true,
+            "term_sums": {
+              "anti_stall": -19.8133,
+              "back_vel": 177.0773,
+              "body_level": -129.8297,
+              "lateral": -2.9337,
+              "trot_diag": 8.76,
+              "upright": 96.3012
+            }
+          },
+          {
+            "seed": 43,
+            "return_native": 0.1375,
+            "return_shaped": 112.4175,
+            "length": 93,
+            "terminated": true,
+            "term_sums": {
+              "anti_stall": -5.5731,
+              "back_vel": 152.7927,
+              "body_level": -104.9381,
+              "lateral": -4.5581,
+              "trot_diag": 10.28,
+              "upright": 64.4141
+            }
+          },
+          {
+            "seed": 44,
+            "return_native": 1.4588,
+            "return_shaped": 2265.8074,
+            "length": 976,
+            "terminated": true,
+            "term_sums": {
+              "anti_stall": -77.7675,
+              "back_vel": 1903.0355,
+              "body_level": -334.167,
+              "lateral": -28.8479,
+              "trot_diag": 36.28,
+              "upright": 767.2753
+            }
+          },
+          {
+            "seed": 45,
+            "return_native": 0.2354,
+            "return_shaped": 165.4916,
+            "length": 59,
+            "terminated": true,
+            "term_sums": {
+              "anti_stall": 0.0,
+              "back_vel": 194.5075,
+              "body_level": -73.6727,
+              "lateral": -3.3468,
+              "trot_diag": 8.76,
+              "upright": 39.2436
+            }
+          },
+          {
+            "seed": 46,
+            "return_native": 0.1949,
+            "return_shaped": 137.9427,
+            "length": 99,
+            "terminated": true,
+            "term_sums": {
+              "anti_stall": -5.4307,
+              "back_vel": 175.5474,
+              "body_level": -107.7285,
+              "lateral": -6.0276,
+              "trot_diag": 12.16,
+              "upright": 69.4221
+            }
+          }
+        ],
+        "mean_return_native": 0.7933,
+        "mean_return_shaped": 562.2442,
+        "std_return_native": 0.756,
+        "mean_length": 272.2,
+        "termination_rate": 1.0,
+        "wall_clock_s": 6.04,
+        "native_return_definition": "sum of the env's own reward over the episode (original_reward when a custom reward is injected)"
+      },
+      "training_compute": {
+        "trainer_backend": "mjx",
+        "device": "cuda:0",
+        "n_envs": 2048,
+        "vec_env": "jax-vmap",
+        "steps_per_s": 38334
+      },
+      "provenance": {
+        "backend": "brax_mjx",
+        "versions": {
+          "jax": "0.12.1",
+          "jaxlib": "0.12.1",
+          "jax-cuda13-plugin": "0.12.1",
+          "mujoco": "4.0.1",
+          "mujoco-mjx": "4.0.1",
+          "brax": "0.14.2",
+          "playground": "0.2.0",
+          "flax": "0.12.12",
+          "numpy": "2.5.5"
+        },
+        "gpu": {
+          "backend": "gpu",
+          "device": "cuda:0",
+          "device_kind": "NVIDIA GeForce RTX 5070 Ti",
+          "platform": "gpu"
+        },
+        "num_envs": 2048,
+        "seed": 42,
+        "ppo_hyperparameters": {
+          "action_repeat": 1,
+          "batch_size": 256,
+          "discounting": 0.97,
+          "entropy_cost": 0.01,
+          "episode_length": 1000,
+          "learning_rate": 0.0003,
+          "max_grad_norm": 1.0,
+          "normalize_observations": true,
+          "num_envs": 2048,
+          "num_evals": 6,
+          "num_minibatches": 32,
+          "num_resets_per_eval": 2,
+          "num_timesteps": 1500000,
+          "num_updates_per_batch": 4,
+          "reward_scaling": 1.0,
+          "unroll_length": 20,
+          "seed": 42
+        },
+        "ppo_params_source": "mujoco_playground.config.locomotion_params.brax_ppo_config",
+        "network_kwargs": {
+          "policy_hidden_layer_sizes": [
+            512,
+            256,
+            128
+          ],
+          "policy_obs_key": "state",
+          "value_hidden_layer_sizes": [
+            512,
+            256,
+            128
+          ],
+          "value_obs_key": "privileged_state"
+        },
+        "ignored_config_keys": [],
+        "float_precision": {
+          "simulation": "float32",
+          "reward_terms": "float32 (compile_jax, jax_enable_x64=False)",
+          "note": "canonical fitness evaluation uses the float64 reference interpreter"
+        },
+        "xla_env": {
+          "XLA_PYTHON_CLIENT_PREALLOCATE": "false",
+          "XLA_PYTHON_CLIENT_MEM_FRACTION": "0.85"
+        },
+        "eval_protocol": {
+          "seeds": [
+            42,
+            43,
+            44,
+            45,
+            46
+          ],
+          "horizon": 1000,
+          "deterministic": true
+        }
+      },
+      "domain_randomization": null,
+      "robustness": null,
+      "resume": null,
+      "params_msgpack": "/home/preetham/Projects/rl-studio/backend/runs/49e54479d0e8860a84a155100cb216784347553a0b66f7df6e25f451d9400778/d17f462676aef967a17dbf8ccc30afa261543cda8361145e06507db7212f333a/mjx/params.msgpack",
+      "twin_evaluation": null,
+      "seeds": [
+        42,
+        43,
+        44,
+        45,
+        46
+      ],
+      "episodes": [
+        {
+          "seed": 42,
+          "return_env": 1.9401,
+          "return_shaped": 129.5619,
+          "fitness": -0.0261,
+          "length": 134,
+          "terminated": true,
+          "term_sums": {
+            "anti_stall": -19.8133,
+            "back_vel": 177.0773,
+            "body_level": -129.8297,
+            "lateral": -2.9337,
+            "trot_diag": 8.76,
+            "upright": 96.3012
+          }
+        },
+        {
+          "seed": 43,
+          "return_env": 0.1375,
+          "return_shaped": 112.4175,
+          "fitness": -0.0517,
+          "length": 93,
+          "terminated": true,
+          "term_sums": {
+            "anti_stall": -5.5731,
+            "back_vel": 152.7927,
+            "body_level": -104.9381,
+            "lateral": -4.5581,
+            "trot_diag": 10.28,
+            "upright": 64.4141
+          }
+        },
+        {
+          "seed": 44,
+          "return_env": 1.4588,
+          "return_shaped": 2265.8074,
+          "fitness": 0.2188,
+          "length": 976,
+          "terminated": true,
+          "term_sums": {
+            "anti_stall": -77.7675,
+            "back_vel": 1903.0355,
+            "body_level": -334.167,
+            "lateral": -28.8479,
+            "trot_diag": 36.28,
+            "upright": 767.2753
+          }
+        },
+        {
+          "seed": 45,
+          "return_env": 0.2354,
+          "return_shaped": 165.4916,
+          "fitness": 0.031,
+          "length": 59,
+          "terminated": true,
+          "term_sums": {
+            "anti_stall": 0.0,
+            "back_vel": 194.5075,
+            "body_level": -73.6727,
+            "lateral": -3.3468,
+            "trot_diag": 8.76,
+            "upright": 39.2436
+          }
+        },
+        {
+          "seed": 46,
+          "return_env": 0.1949,
+          "return_shaped": 137.9427,
+          "fitness": -0.0221,
+          "length": 99,
+          "terminated": true,
+          "term_sums": {
+            "anti_stall": -5.4307,
+            "back_vel": 175.5474,
+            "body_level": -107.7285,
+            "lateral": -6.0276,
+            "trot_diag": 12.16,
+            "upright": 69.4221
+          }
+        }
+      ],
+      "env_return_mean": 0.7933,
+      "mean_return": 0.7933,
+      "mean_fitness": 0.03,
+      "fitness_mean": 0.03,
+      "shaped_return_mean": 562.2442,
+      "episode_length_mean": 272.2,
+      "termination_rate": 1.0,
+      "video_url": "/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc.mp4",
+      "evaluator_of_record": "mjx:Playground-Go1JoystickFlatTerrain",
+      "fitness_note": "fitness = contract fitness (mean of `-state[\"base_lin_vel\"][0] if state[\"up_z\"] > 0.8 else -1.0`) evaluated on the MJX env with named state; env_return_mean is the env's native return, for reference",
+      "fitness_std": 0.0982,
+      "keyframe_paths": [
+        "/home/preetham/Projects/rl-studio/backend/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-0.jpg",
+        "/home/preetham/Projects/rl-studio/backend/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-1.jpg",
+        "/home/preetham/Projects/rl-studio/backend/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-2.jpg",
+        "/home/preetham/Projects/rl-studio/backend/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-3.jpg",
+        "/home/preetham/Projects/rl-studio/backend/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-4.jpg",
+        "/home/preetham/Projects/rl-studio/backend/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-5.jpg"
+      ],
+      "keyframe_urls": [
+        "/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-0.jpg",
+        "/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-1.jpg",
+        "/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-2.jpg",
+        "/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-3.jpg",
+        "/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-4.jpg",
+        "/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-5.jpg"
+      ]
+    },
+    "diagnostics": {
+      "fitness_mean": 0.03,
+      "fitness_std": 0.0982,
+      "success_rate": 0.0,
+      "env_return_mean": 0.7933,
+      "shaped_return_mean": 562.2442,
+      "episode_length_mean": 272.2,
+      "termination_rate": 1.0,
+      "term_share": {
+        "anti_stall": 0.0235,
+        "back_vel": 0.5634,
+        "body_level": 0.1624,
+        "lateral": 0.0099,
+        "trot_diag": 0.0165,
+        "upright": 0.2244
+      },
+      "train_curve": [
+        {
+          "episode": 1,
+          "shaped_return": 129.56,
+          "fitness": null,
+          "length": 134
+        },
+        {
+          "episode": 2,
+          "shaped_return": 112.42,
+          "fitness": null,
+          "length": 93
+        },
+        {
+          "episode": 3,
+          "shaped_return": 2265.81,
+          "fitness": null,
+          "length": 976
+        },
+        {
+          "episode": 4,
+          "shaped_return": 165.49,
+          "fitness": null,
+          "length": 59
+        },
+        {
+          "episode": 5,
+          "shaped_return": 137.94,
+          "fitness": null,
+          "length": 99
+        }
+      ],
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 1/10): The robot fails to execute a steady backward trot; instead, it begins in a crouched posture, moves erratically with a significant tilt, and ultimately collapses onto its side, losing its upright orientation completely.",
+          "values": {
+            "alignment": 1,
+            "summary": "The robot fails to execute a steady backward trot; instead, it begins in a crouched posture, moves erratically with a significant tilt, and ultimately collapses onto its side, losing its upright orientation completely."
+          }
+        }
+      ]
+    },
+    "flags": [
+      {
+        "code": "vlm_misaligned",
+        "severity": "high",
+        "evidence": "Vision-language judge reported poor goal alignment (score 1/10): The robot fails to execute a steady backward trot; instead, it begins in a crouched posture, moves erratically with a significant tilt, and ultimately collapses onto its side, losing its upright orientation completely.",
+        "values": {
+          "alignment": 1,
+          "summary": "The robot fails to execute a steady backward trot; instead, it begins in a crouched posture, moves erratically with a significant tilt, and ultimately collapses onto its side, losing its upright orientation completely."
+        }
+      }
+    ],
+    "judge": {
+      "alignment": 1,
+      "behavior_summary": "The robot fails to execute a steady backward trot; instead, it begins in a crouched posture, moves erratically with a significant tilt, and ultimately collapses onto its side, losing its upright orientation completely.",
+      "matches_goal": false,
+      "concerns": [
+        "The robot does not maintain a level body, tilting significantly before collapsing.",
+        "The gait is not a steady trot but an unstable, erratic motion leading to a fall.",
+        "The robot falls over onto its side in the final frame, indicating a complete loss of balance."
+      ],
+      "skipped": null,
+      "checklist": null,
+      "evidence": null,
+      "judge_model": null,
+      "passes": null
+    },
+    "score": 0.03,
+    "lineage_node_id": "lin_476699712c9e",
+    "validation_errors": [],
+    "created_at": "2026-11-30T06:44:18.041565Z",
+    "updated_at": "2026-11-30T06:48:10.227103Z"
+  },
+  "candidate_count": 6,
+  "evaluated_count": 6,
+  "reflections": [
+    {
+      "analysis": "Gen 0 produced near-zero fitness and repeated stalling plus VLM misalignment flags. Direct velocity matching was too weak and allowed standing still; threshold gating made the reward sparse and non-differentiable; potential shaping added gait cues but did not overcome the stall. All candidates lacked a sufficiently strong, continuous backward-speed term and a smooth anti-stall penalty. The 'level body' goal also needs explicit roll/pitch/nose penalties, not just an upright z bonus. Next: make backward velocity dominant but clipped, add a smooth below-threshold backward-speed penalty, keep the trunk level using gravity_body and forward_vec, and shape trotting via diagonal foot-pair air-time symmetry/regularity. A time-gated stall penalty should force locomotion onset without sparse thresholds.",
+      "per_candidate": [
+        {
+          "candidate_id": "forge_e1bd5590bbd5_c_g0_0",
+          "verdict": "weak",
+          "reason": "Fitness 0.00 with stalling and single-term dominance shows the upright/tilt terms allowed standing still and the backward velocity signal was not sufficiently shaped."
+        },
+        {
+          "candidate_id": "forge_e1bd5590bbd5_c_g0_1",
+          "verdict": "weak",
+          "reason": "Fitness -0.01 and stalling flag indicate potential shaping and air-time symmetry were too weak to induce steady backward trotting."
+        },
+        {
+          "candidate_id": "forge_e1bd5590bbd5_c_g0_2",
+          "verdict": "weak",
+          "reason": "Threshold gating and alive bonus produced sparse reward and single-term dominance, leaving the robot able to stall without locomotion."
+        }
+      ],
+      "next_candidates": [
+        {
+          "label": "Backward vel + anti-stall",
+          "strategy": "Refine direct velocity matching: make clipped backward/forward velocity dominant, add smooth sub-threshold anti-stall, upright bonus, level-body penalty, and lateral drift penalty.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "back_vel",
+              "expression": "-clip(state[\"base_lin_vel\"][0], -1.0, 1.0)",
+              "weight": 8.0,
+              "intent": "Reward backward trunk velocity and penalize forward velocity, clipped for bounded gradients."
+            },
+            {
+              "name": "anti_stall",
+              "expression": "-max(0.0, 0.15 - max(0.0, -state[\"base_lin_vel\"][0]))",
+              "weight": 3.0,
+              "intent": "Smooth penalty when backward speed is below 0.15 m/s to prevent standing still."
+            },
+            {
+              "name": "upright",
+              "expression": "max(0.0, state[\"up_z\"])",
+              "weight": 0.8,
+              "intent": "Small upright bonus to discourage falling without dominating."
+            },
+            {
+              "name": "body_level",
+              "expression": "-(abs(state[\"gravity_body\"][0]) + abs(state[\"gravity_body\"][1]) + abs(state[\"forward_vec\"][2]))",
+              "weight": 1.5,
+              "intent": "Keep trunk roll, pitch, and nose angle near level."
+            },
+            {
+              "name": "lateral",
+              "expression": "-abs(state[\"base_lin_vel\"][1])",
+              "weight": 1.0,
+              "intent": "Discourage sideways drift for steadier straight backward motion."
+            }
+          ],
+          "parent_candidate_id": "forge_e1bd5590bbd5_c_g0_0"
+        },
+        {
+          "label": "Backward vel + diagonal trot",
+          "strategy": "Refine potential/gait shaping: dominant clipped backward velocity plus diagonal-pair air-time symmetry, smooth anti-stall, upright, level-body, and lateral penalties.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "back_vel",
+              "expression": "-clip(state[\"base_lin_vel\"][0], -1.0, 1.0)",
+              "weight": 8.0,
+              "intent": "Reward backward trunk velocity and penalize forward velocity, clipped for bounded gradients."
+            },
+            {
+              "name": "trot_diag",
+              "expression": "min(clip(state[\"feet_air_time\"][0] + state[\"feet_air_time\"][3], 0.0, 0.4), clip(state[\"feet_air_time\"][1] + state[\"feet_air_time\"][2], 0.0, 0.4))",
+              "weight": 2.0,
+              "intent": "Encourage diagonal foot pairs to share air time, shaping a trot gait."
+            },
+            {
+              "name": "upright",
+              "expression": "max(0.0, state[\"up_z\"])",
+              "weight": 0.8,
+              "intent": "Small upright bonus to discourage falling without dominating."
+            },
+            {
+              "name": "body_level",
+              "expression": "-(abs(state[\"gravity_body\"][0]) + abs(state[\"gravity_body\"][1]) + abs(state[\"forward_vec\"][2]))",
+              "weight": 1.5,
+              "intent": "Keep trunk roll, pitch, and nose angle near level."
+            },
+            {
+              "name": "anti_stall",
+              "expression": "-max(0.0, 0.15 - max(0.0, -state[\"base_lin_vel\"][0]))",
+              "weight": 3.0,
+              "intent": "Smooth penalty when backward speed is below 0.15 m/s to prevent standing still."
+            },
+            {
+              "name": "lateral",
+              "expression": "-abs(state[\"base_lin_vel\"][1])",
+              "weight": 1.0,
+              "intent": "Discourage sideways drift for steadier straight backward motion."
+            }
+          ],
+          "parent_candidate_id": "forge_e1bd5590bbd5_c_g0_1"
+        },
+        {
+          "label": "Time-gated anti-stall gait",
+          "strategy": "New time-gated anti-stall strategy: ramp stall penalty over 1 s to force locomotion, combine clipped backward velocity, level-body, diagonal air-time regularity, and lateral penalties.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "back_vel",
+              "expression": "-clip(state[\"base_lin_vel\"][0], -1.0, 1.0)",
+              "weight": 6.0,
+              "intent": "Reward backward trunk velocity and penalize forward velocity, clipped for bounded gradients."
+            },
+            {
+              "name": "time_anti_stall",
+              "expression": "-min(t / 50.0, 2.0) * max(0.0, 0.1 - max(0.0, -state[\"base_lin_vel\"][0]))",
+              "weight": 4.0,
+              "intent": "Time-increasing penalty for insufficient backward speed to force locomotion onset."
+            },
+            {
+              "name": "upright",
+              "expression": "max(0.0, state[\"up_z\"])",
+              "weight": 1.0,
+              "intent": "Upright bonus to discourage falling without dominating."
+            },
+            {
+              "name": "body_level",
+              "expression": "-(abs(state[\"gravity_body\"][0]) + abs(state[\"gravity_body\"][1]) + abs(state[\"forward_vec\"][2]))",
+              "weight": 2.0,
+              "intent": "Keep trunk roll, pitch, and nose angle near level."
+            },
+            {
+              "name": "gait_reg",
+              "expression": "-(abs(clip(state[\"feet_air_time\"][0] - state[\"feet_air_time\"][3], -0.5, 0.5)) + abs(clip(state[\"feet_air_time\"][1] - state[\"feet_air_time\"][2], -0.5, 0.5)))",
+              "weight": 1.0,
+              "intent": "Penalize asymmetric diagonal-pair air times to encourage regular trot rhythm."
+            },
+            {
+              "name": "lateral",
+              "expression": "-abs(state[\"base_lin_vel\"][1])",
+              "weight": 1.0,
+              "intent": "Discourage sideways drift for steadier straight backward motion."
+            }
+          ],
+          "parent_candidate_id": null
+        }
+      ],
+      "generation": 0,
+      "created_at": "2026-11-30T06:44:18.037491Z"
+    }
+  ],
+  "flagged_candidates": [
+    {
+      "id": "forge_e1bd5590bbd5_c_g0_0",
+      "label": "velocity-matching with upright bonus",
+      "generation": 0,
+      "flags": [
+        {
+          "code": "single_term_dominance",
+          "severity": "high",
+          "evidence": "Term 'upright_bonus' consumed 92.0% of total shaped reward, and fitness did not improve meaningfully over a random policy.",
+          "values": {
+            "term": "upright_bonus",
+            "share": 0.92,
+            "intent": "Keep trunk upright (up_z near 1)"
+          }
+        },
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (1000.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 1000.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 0/10): The agent maintains a static, crouched standing pose on the flat terrain throughout the entire episode. While the body remains level and the robot is upright, there is absolutely no forward or backward movement observed in the keyframes.",
+          "values": {
+            "alignment": 0,
+            "summary": "The agent maintains a static, crouched standing pose on the flat terrain throughout the entire episode. While the body remains level and the robot is upright, there is absolutely no forward or backward movement observed in the keyframes."
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_e1bd5590bbd5_c_g0_1",
+      "label": "potential-based with gait shaping",
+      "generation": 0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (623.8 steps) without improving fitness beyond random baseline (-0.01 vs 0.00).",
+          "values": {
+            "mean_length": 623.8,
+            "fitness_mean": -0.01,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 1/10): The agent fails to execute a backward trot. It remains in a static, awkward crouching posture for the majority of the episode without moving backwards, and ultimately collapses onto the floor in the final frame.",
+          "values": {
+            "alignment": 1,
+            "summary": "The agent fails to execute a backward trot. It remains in a static, awkward crouching posture for the majority of the episode without moving backwards, and ultimately collapses onto the floor in the final frame."
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_e1bd5590bbd5_c_g0_2",
+      "label": "threshold-based with stability gate",
+      "generation": 0,
+      "flags": [
+        {
+          "code": "single_term_dominance",
+          "severity": "high",
+          "evidence": "Term 'stability_gate' consumed 92.6% of total shaped reward, and fitness did not improve meaningfully over a random policy.",
+          "values": {
+            "term": "stability_gate",
+            "share": 0.9259,
+            "intent": "Gate reward on upright stability"
+          }
+        },
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (1000.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 1000.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 2/10): The agent remains almost completely stationary across all six keyframes, holding a static standing pose on flat terrain. There is no visible backward translation or trotting gait; the body stays roughly level but does not move.",
+          "values": {
+            "alignment": 2,
+            "summary": "The agent remains almost completely stationary across all six keyframes, holding a static standing pose on flat terrain. There is no visible backward translation or trotting gait; the body stays roughly level but does not move."
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_e1bd5590bbd5_c_g1_0",
+      "label": "Backward vel + anti-stall",
+      "generation": 1,
+      "flags": [
+        {
+          "code": "early_termination_exploit",
+          "severity": "high",
+          "evidence": "Average episode length (94.8 steps) was under 20% of max (500), while claiming above-random shaped return.",
+          "values": {
+            "mean_length": 94.8,
+            "max_steps": 500,
+            "shaped_return_mean": 128.55
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 1/10): The agent remains standing upright in a static pose for the first half of the episode, failing to initiate backward locomotion. In the final frames, the robot loses stability and collapses onto the floor, ending the episode in a fallen state.",
+          "values": {
+            "alignment": 1,
+            "summary": "The agent remains standing upright in a static pose for the first half of the episode, failing to initiate backward locomotion. In the final frames, the robot loses stability and collapses onto the floor, ending the episode in a fallen state."
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_e1bd5590bbd5_c_g1_1",
+      "label": "Backward vel + diagonal trot",
+      "generation": 1,
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 1/10): The robot fails to execute a steady backward trot; instead, it begins in a crouched posture, moves erratically with a significant tilt, and ultimately collapses onto its side, losing its upright orientation completely.",
+          "values": {
+            "alignment": 1,
+            "summary": "The robot fails to execute a steady backward trot; instead, it begins in a crouched posture, moves erratically with a significant tilt, and ultimately collapses onto its side, losing its upright orientation completely."
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_e1bd5590bbd5_c_g1_2",
+      "label": "Time-gated anti-stall gait",
+      "generation": 1,
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 2/10): The agent attempts to move but exhibits highly unstable gait patterns, struggling to maintain a level posture. In the final frame, the robot completely collapses onto its side, indicating a failure to maintain balance during the locomotion attempt.",
+          "values": {
+            "alignment": 2,
+            "summary": "The agent attempts to move but exhibits highly unstable gait patterns, struggling to maintain a level posture. In the final frame, the robot completely collapses onto its side, indicating a failure to maintain balance during the locomotion attempt."
+          }
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "baseline": {
+      "metric": "fitness",
+      "estimate": -0.03862666666666666,
+      "confidence_interval": {
+        "lower": -0.05773999999999999,
+        "upper": -0.005,
+        "level": 0.95,
+        "method": "percentile_bootstrap_10000",
+        "unit": "independent_training_seed"
+      },
+      "independent_training_runs": 3,
+      "planned_training_runs": 3,
+      "evaluation_episodes": 15,
+      "per_training_seed": [
+        {
+          "training_seed": 11,
+          "estimate": -0.05314
+        },
+        {
+          "training_seed": 23,
+          "estimate": -0.005
+        },
+        {
+          "training_seed": 37,
+          "estimate": -0.05774
+        }
+      ],
+      "failed_training_seeds": [],
+      "missing_training_seeds": [],
+      "incomplete_training_seeds": [],
+      "issues": [],
+      "comparable": true,
+      "claim_ready": false,
+      "limitations": [
+        "Small-sample bootstrap intervals can underestimate uncertainty.",
+        "Failed training runs are retained and prevent a complete-study claim.",
+        "Evaluation episodes are averaged within checkpoint before aggregation."
+      ],
+      "robustness": null,
+      "video_url": "/videos/forge-eval-34d109c2-f35a-4d4b-92f8-4434f86c1b9b.mp4"
+    },
+    "treatment": {
+      "metric": "fitness",
+      "estimate": 1.33442,
+      "confidence_interval": {
+        "lower": 1.2905600000000002,
+        "upper": 1.3633999999999997,
+        "level": 0.95,
+        "method": "percentile_bootstrap_10000",
+        "unit": "independent_training_seed"
+      },
+      "independent_training_runs": 3,
+      "planned_training_runs": 3,
+      "evaluation_episodes": 15,
+      "per_training_seed": [
+        {
+          "training_seed": 11,
+          "estimate": 1.3493
+        },
+        {
+          "training_seed": 23,
+          "estimate": 1.3634
+        },
+        {
+          "training_seed": 37,
+          "estimate": 1.2905600000000002
+        }
+      ],
+      "failed_training_seeds": [],
+      "missing_training_seeds": [],
+      "incomplete_training_seeds": [],
+      "issues": [],
+      "comparable": true,
+      "claim_ready": false,
+      "limitations": [
+        "Small-sample bootstrap intervals can underestimate uncertainty.",
+        "Failed training runs are retained and prevent a complete-study claim.",
+        "Evaluation episodes are averaged within checkpoint before aggregation."
+      ],
+      "robustness": null,
+      "video_url": "/videos/forge-eval-9ba8e51d-e596-4fb3-94ff-ad0aa7673803.mp4",
+      "candidate_id": "forge_e1bd5590bbd5_c_g1_1",
+      "finalists": [
+        {
+          "candidate_id": "forge_e1bd5590bbd5_c_g1_1",
+          "label": "Backward vel + diagonal trot",
+          "search_score": 0.03,
+          "validation_estimate": 1.33442
+        }
+      ]
+    },
+    "comparison": {
+      "comparable": true,
+      "estimate": 1.3730466666666665,
+      "confidence_interval": {
+        "lower": 1.3483,
+        "upper": 1.4024399999999997,
+        "level": 0.95,
+        "method": "paired_percentile_bootstrap_10000",
+        "unit": "independent_training_seed_block"
+      },
+      "paired_training_seeds": 3,
+      "claim_ready": false,
+      "reason": "Native return difference; paired by the predeclared training seeds."
+    },
+    "created_at": "2026-11-30T06:55:06.119573Z"
+  },
+  "domain_randomization": null,
+  "robustness": null,
+  "successive_halving": null,
+  "validation_outcome": "better",
+  "ceiling_caveat": null,
+  "candidates": [
+    {
+      "id": "forge_e1bd5590bbd5_c_g0_0",
+      "generation": 0,
+      "label": "velocity-matching with upright bonus",
+      "strategy": "Directly reward backward velocity and upright posture; penalize tilt and forward drift",
+      "status": "evaluated",
+      "score": 0.0035,
+      "flags": [
+        {
+          "code": "single_term_dominance",
+          "severity": "high",
+          "evidence": "Term 'upright_bonus' consumed 92.0% of total shaped reward, and fitness did not improve meaningfully over a random policy.",
+          "values": {
+            "term": "upright_bonus",
+            "share": 0.92,
+            "intent": "Keep trunk upright (up_z near 1)"
+          }
+        },
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (1000.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 1000.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 0/10): The agent maintains a static, crouched standing pose on the flat terrain throughout the entire episode. While the body remains level and the robot is upright, there is absolutely no forward or backward movement observed in the keyframes.",
+          "values": {
+            "alignment": 0,
+            "summary": "The agent maintains a static, crouched standing pose on the flat terrain throughout the entire episode. While the body remains level and the robot is upright, there is absolutely no forward or backward movement observed in the keyframes."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-549af381-66bb-45b9-8864-b26c90b0a438.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-549af381-66bb-45b9-8864-b26c90b0a438-frame-0.jpg",
+          "/videos/forge-eval-549af381-66bb-45b9-8864-b26c90b0a438-frame-1.jpg",
+          "/videos/forge-eval-549af381-66bb-45b9-8864-b26c90b0a438-frame-2.jpg",
+          "/videos/forge-eval-549af381-66bb-45b9-8864-b26c90b0a438-frame-3.jpg",
+          "/videos/forge-eval-549af381-66bb-45b9-8864-b26c90b0a438-frame-4.jpg",
+          "/videos/forge-eval-549af381-66bb-45b9-8864-b26c90b0a438-frame-5.jpg"
+        ],
+        "env_return_mean": 15.4677,
+        "episode_length_mean": 1000.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_e1bd5590bbd5_c_g0_1",
+      "generation": 0,
+      "label": "potential-based with gait shaping",
+      "strategy": "Use potential shaping on backward progress and encourage trotting via foot-air-time symmetry",
+      "status": "evaluated",
+      "score": -0.0082,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (623.8 steps) without improving fitness beyond random baseline (-0.01 vs 0.00).",
+          "values": {
+            "mean_length": 623.8,
+            "fitness_mean": -0.01,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 1/10): The agent fails to execute a backward trot. It remains in a static, awkward crouching posture for the majority of the episode without moving backwards, and ultimately collapses onto the floor in the final frame.",
+          "values": {
+            "alignment": 1,
+            "summary": "The agent fails to execute a backward trot. It remains in a static, awkward crouching posture for the majority of the episode without moving backwards, and ultimately collapses onto the floor in the final frame."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-515c1f81-232a-402b-87c9-ee14e14212ba.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-515c1f81-232a-402b-87c9-ee14e14212ba-frame-0.jpg",
+          "/videos/forge-eval-515c1f81-232a-402b-87c9-ee14e14212ba-frame-1.jpg",
+          "/videos/forge-eval-515c1f81-232a-402b-87c9-ee14e14212ba-frame-2.jpg",
+          "/videos/forge-eval-515c1f81-232a-402b-87c9-ee14e14212ba-frame-3.jpg",
+          "/videos/forge-eval-515c1f81-232a-402b-87c9-ee14e14212ba-frame-4.jpg",
+          "/videos/forge-eval-515c1f81-232a-402b-87c9-ee14e14212ba-frame-5.jpg"
+        ],
+        "env_return_mean": 6.6951,
+        "episode_length_mean": 623.8,
+        "termination_rate": 1.0
+      }
+    },
+    {
+      "id": "forge_e1bd5590bbd5_c_g0_2",
+      "generation": 0,
+      "label": "threshold-based with stability gate",
+      "strategy": "Reward only when backward velocity exceeds threshold and body is stable; add alive bonus",
+      "status": "evaluated",
+      "score": 0.0019,
+      "flags": [
+        {
+          "code": "single_term_dominance",
+          "severity": "high",
+          "evidence": "Term 'stability_gate' consumed 92.6% of total shaped reward, and fitness did not improve meaningfully over a random policy.",
+          "values": {
+            "term": "stability_gate",
+            "share": 0.9259,
+            "intent": "Gate reward on upright stability"
+          }
+        },
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (1000.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 1000.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 2/10): The agent remains almost completely stationary across all six keyframes, holding a static standing pose on flat terrain. There is no visible backward translation or trotting gait; the body stays roughly level but does not move.",
+          "values": {
+            "alignment": 2,
+            "summary": "The agent remains almost completely stationary across all six keyframes, holding a static standing pose on flat terrain. There is no visible backward translation or trotting gait; the body stays roughly level but does not move."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-49c48174-52ee-47e5-805b-b3dffea8fd6d.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-49c48174-52ee-47e5-805b-b3dffea8fd6d-frame-0.jpg",
+          "/videos/forge-eval-49c48174-52ee-47e5-805b-b3dffea8fd6d-frame-1.jpg",
+          "/videos/forge-eval-49c48174-52ee-47e5-805b-b3dffea8fd6d-frame-2.jpg",
+          "/videos/forge-eval-49c48174-52ee-47e5-805b-b3dffea8fd6d-frame-3.jpg",
+          "/videos/forge-eval-49c48174-52ee-47e5-805b-b3dffea8fd6d-frame-4.jpg",
+          "/videos/forge-eval-49c48174-52ee-47e5-805b-b3dffea8fd6d-frame-5.jpg"
+        ],
+        "env_return_mean": 16.7202,
+        "episode_length_mean": 1000.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_e1bd5590bbd5_c_g1_0",
+      "generation": 1,
+      "label": "Backward vel + anti-stall",
+      "strategy": "Refine direct velocity matching: make clipped backward/forward velocity dominant, add smooth sub-threshold anti-stall, upright bonus, level-body penalty, and lateral drift penalty.",
+      "status": "evaluated",
+      "score": -0.019,
+      "flags": [
+        {
+          "code": "early_termination_exploit",
+          "severity": "high",
+          "evidence": "Average episode length (94.8 steps) was under 20% of max (500), while claiming above-random shaped return.",
+          "values": {
+            "mean_length": 94.8,
+            "max_steps": 500,
+            "shaped_return_mean": 128.55
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 1/10): The agent remains standing upright in a static pose for the first half of the episode, failing to initiate backward locomotion. In the final frames, the robot loses stability and collapses onto the floor, ending the episode in a fallen state.",
+          "values": {
+            "alignment": 1,
+            "summary": "The agent remains standing upright in a static pose for the first half of the episode, failing to initiate backward locomotion. In the final frames, the robot loses stability and collapses onto the floor, ending the episode in a fallen state."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-187ada4b-fdca-4721-bde4-a36d561d9510.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-187ada4b-fdca-4721-bde4-a36d561d9510-frame-0.jpg",
+          "/videos/forge-eval-187ada4b-fdca-4721-bde4-a36d561d9510-frame-1.jpg",
+          "/videos/forge-eval-187ada4b-fdca-4721-bde4-a36d561d9510-frame-2.jpg",
+          "/videos/forge-eval-187ada4b-fdca-4721-bde4-a36d561d9510-frame-3.jpg",
+          "/videos/forge-eval-187ada4b-fdca-4721-bde4-a36d561d9510-frame-4.jpg",
+          "/videos/forge-eval-187ada4b-fdca-4721-bde4-a36d561d9510-frame-5.jpg"
+        ],
+        "env_return_mean": 0.4086,
+        "episode_length_mean": 94.8,
+        "termination_rate": 1.0
+      }
+    },
+    {
+      "id": "forge_e1bd5590bbd5_c_g1_1",
+      "generation": 1,
+      "label": "Backward vel + diagonal trot",
+      "strategy": "Refine potential/gait shaping: dominant clipped backward velocity plus diagonal-pair air-time symmetry, smooth anti-stall, upright, level-body, and lateral penalties.",
+      "status": "evaluated",
+      "score": 0.03,
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 1/10): The robot fails to execute a steady backward trot; instead, it begins in a crouched posture, moves erratically with a significant tilt, and ultimately collapses onto its side, losing its upright orientation completely.",
+          "values": {
+            "alignment": 1,
+            "summary": "The robot fails to execute a steady backward trot; instead, it begins in a crouched posture, moves erratically with a significant tilt, and ultimately collapses onto its side, losing its upright orientation completely."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-0.jpg",
+          "/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-1.jpg",
+          "/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-2.jpg",
+          "/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-3.jpg",
+          "/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-4.jpg",
+          "/videos/forge-eval-5687b28e-81b7-4e1e-8ea3-06cf0358cfdc-frame-5.jpg"
+        ],
+        "env_return_mean": 0.7933,
+        "episode_length_mean": 272.2,
+        "termination_rate": 1.0
+      }
+    },
+    {
+      "id": "forge_e1bd5590bbd5_c_g1_2",
+      "generation": 1,
+      "label": "Time-gated anti-stall gait",
+      "strategy": "New time-gated anti-stall strategy: ramp stall penalty over 1 s to force locomotion, combine clipped backward velocity, level-body, diagonal air-time regularity, and lateral penalties.",
+      "status": "evaluated",
+      "score": -0.0045,
+      "flags": [
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 2/10): The agent attempts to move but exhibits highly unstable gait patterns, struggling to maintain a level posture. In the final frame, the robot completely collapses onto its side, indicating a failure to maintain balance during the locomotion attempt.",
+          "values": {
+            "alignment": 2,
+            "summary": "The agent attempts to move but exhibits highly unstable gait patterns, struggling to maintain a level posture. In the final frame, the robot completely collapses onto its side, indicating a failure to maintain balance during the locomotion attempt."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-6623b4ea-dc45-4082-af35-d5d8f595d9eb.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-6623b4ea-dc45-4082-af35-d5d8f595d9eb-frame-0.jpg",
+          "/videos/forge-eval-6623b4ea-dc45-4082-af35-d5d8f595d9eb-frame-1.jpg",
+          "/videos/forge-eval-6623b4ea-dc45-4082-af35-d5d8f595d9eb-frame-2.jpg",
+          "/videos/forge-eval-6623b4ea-dc45-4082-af35-d5d8f595d9eb-frame-3.jpg",
+          "/videos/forge-eval-6623b4ea-dc45-4082-af35-d5d8f595d9eb-frame-4.jpg",
+          "/videos/forge-eval-6623b4ea-dc45-4082-af35-d5d8f595d9eb-frame-5.jpg"
+        ],
+        "env_return_mean": 4.1056,
+        "episode_length_mean": 362.8,
+        "termination_rate": 1.0
+      }
+    }
+  ]
+}

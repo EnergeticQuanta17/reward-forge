@@ -27,7 +27,7 @@ export function BeforeAfter({ slug, data, autoPlay = false }: Props) {
   const result = summarizeResult(data);
   const baseVideo = mediaName(data.validation?.baseline?.video_url);
   const winVideo = mediaName(data.validation?.treatment?.video_url);
-  const frame = midFrame(data);
+  const frame = midFrame(data, slug);
 
   const panes = [
     { key: "base", label: "Default reward", value: result?.baseline, video: baseVideo, poster: undefined as string | undefined },

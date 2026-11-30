@@ -55,9 +55,9 @@ function Gallery() {
             Each one began as a sentence. Open a run to see every reward Forge tried, what it caught, and the fair test at the end.
           </p>
         </div>
-        <ul className="grid gap-5 md:grid-cols-3">
+        <ul className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
           {items.map(({ slug, data }) => {
-            const frame = midFrame(data);
+            const frame = midFrame(data, slug);
             const result = summarizeResult(data);
             return (
               <li key={slug}>
