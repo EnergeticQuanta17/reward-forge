@@ -10,7 +10,9 @@ MODE="${1:-all}"
 if [ "$MODE" != smoke ]; then
 for f in Qwen3.8-27B-UD-IQ4_XS.gguf mmproj-F16.gguf; do
   for attempt in 1 2 3 4 5; do
-    if p=$(hf download "$REPO" "$f" 2>/dev/null | tail -1) && [ -s "$p" ]; then break; fi
+    # hf >= 1.x prints "path=<file>" instead of a bare path; strip the prefix. Keep stderr in the
+    # job log (progress bars off) so a failure says why.
+    if p=$(HF_HUB_DISABLE_PROGRESS_BARS=1 hf download "$REPO" "$f" | tail -1 | sed -E 's/^path=//') && [ -s "$p" ]; then break; fi
     echo "download $f attempt $attempt failed; retrying in 60s"; sleep 60; p=""
   done
   [ -n "$p" ] || { echo "FAIL could not download $f"; exit 1; }
