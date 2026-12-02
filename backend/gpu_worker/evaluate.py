@@ -100,19 +100,68 @@ def aggregate_fitness(values, aggregate: str) -> float:
     return float(v.mean())
 
 
+def termination_fill_value(observed, fit_spec: Dict[str, Any]) -> float:
+    """Per-step fitness assigned to every step after the episode terminated: the spec's optional
+    ``termination_value``, else ``min(min observed per-step value in this episode, 0.0)`` so dying never pays."""
+    import numpy as np
+    tv = fit_spec.get("termination_value")
+    if tv is not None:
+        return float(tv)
+    v = np.asarray(observed, np.float64)
+    return float(min(float(v.min()) if v.size else 0.0, 0.0))
+
+
+def aggregate_fitness_full_horizon(observed, horizon: int, terminated: bool, aggregate: str,
+                                   fit_spec: Optional[Dict[str, Any]] = None) -> float:
+    """Aggregate one episode over the FULL ``horizon``. ``observed`` = per-step values up to and including the
+    terminating step; the remaining ``horizon - len(observed)`` steps take the termination fill value, so an early
+    fall can no longer score like a survivor.
+
+    mean / sum : over the padded horizon-length series.
+    final      : the fill value if the episode terminated, else the last observed value.
+    max / min  : over the OBSERVED steps only (padding with a value <= 0 would not change ``max`` of a series that is
+                 positive, and would arbitrarily dominate ``min``); falling is therefore not penalised by these two,
+                 prefer mean / sum / final for goals where survival matters.
+    """
+    import numpy as np
+    v = np.asarray(observed, np.float64)
+    fit_spec = fit_spec or {}
+    if v.size == 0:
+        return 0.0
+    fill = termination_fill_value(v, fit_spec)
+    n_pad = max(0, int(horizon) - int(v.size)) if terminated else 0
+    if aggregate == "sum":
+        return float(v.sum() + n_pad * fill)
+    if aggregate == "max":
+        return float(v.max())
+    if aggregate == "min":
+        return float(v.min())
+    if aggregate == "final":
+        return float(fill if terminated else v[-1])
+    return float((v.sum() + n_pad * fill) / (v.size + n_pad))
+
+
 def run_fitness_eval(fitness_env, make_policy, params, seeds: List[int], horizon: int, policy_obs_key: Optional[str],
                      fit_spec: Dict[str, Any]) -> Dict[str, Any]:
     """Contract fitness on the GPU env. ``fitness_env`` is the env with a reward injector in ``replace`` mode whose
     single term is the fitness expression, so ``reward`` is the per-step fitness value. Same seeds / horizon /
-    deterministic policy as ``run_eval``; episodes end at the terminating step like every other number."""
+    deterministic policy as ``run_eval``. The fitness is evaluated over the FULL horizon: steps after termination
+    take the termination fill value (see ``aggregate_fitness_full_horizon``), so ``mean`` / ``sum`` / ``final`` no
+    longer reward falling early."""
     import numpy as np
     ev = run_eval(fitness_env, make_policy, params, seeds, horizon, policy_obs_key, ["fitness"])
     agg = fit_spec.get("aggregate", "mean")
     per_seed = []
     for i, seed in enumerate(seeds):
         n = max(1, int(ev["length"][i]))
-        per_seed.append({"seed": int(seed), "fitness": round(aggregate_fitness(ev["reward"][:n, i], agg), 4),
-                         "length": int(ev["length"][i]), "terminated": bool(ev["terminated"][i])})
+        obs_vals = ev["reward"][:n, i]
+        term = bool(ev["terminated"][i])
+        per_seed.append({"seed": int(seed),
+                         "fitness": round(aggregate_fitness_full_horizon(obs_vals, horizon, term, agg, fit_spec), 4),
+                         "fitness_observed_only": round(aggregate_fitness(obs_vals, agg), 4),
+                         "termination_fill": round(termination_fill_value(obs_vals, fit_spec), 4) if term else None,
+                         "length": int(ev["length"][i]), "terminated": term})
     vals = [e["fitness"] for e in per_seed]
-    return {"per_step_expression": fit_spec["per_step_expression"], "aggregate": agg, "episodes": per_seed,
+    return {"per_step_expression": fit_spec["per_step_expression"], "aggregate": agg, "horizon": int(horizon),
+            "protocol": "full_horizon_with_termination_fill", "episodes": per_seed,
             "mean": round(float(np.mean(vals)), 4), "std": round(float(np.std(vals)), 4)}

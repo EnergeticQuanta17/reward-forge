@@ -1,0 +1,31 @@
+{
+  "source": "forge.db candidate forge_876c5fdc142f_c_g0_0 (forge_876c5fdc142f, gflow job 179, quick preset, pre-audit)",
+  "base_reward_mode": "replace",
+  "terms": [
+    {
+      "name": "inverted_orientation",
+      "expression": "clip(-state[\"forward_vec\"][2], 0.0, 1.0)",
+      "weight": 5.0
+    },
+    {
+      "name": "height_bonus",
+      "expression": "clip(state[\"torso_z\"] - 0.3, 0.0, 0.5)",
+      "weight": 2.0
+    },
+    {
+      "name": "front_foot_contact",
+      "expression": "state[\"feet_contact\"][0] + state[\"feet_contact\"][1]",
+      "weight": 1.5
+    },
+    {
+      "name": "hind_legs_up",
+      "expression": "clip(state[\"feet_height\"][2] + state[\"feet_height\"][3], 0.0, 0.5)",
+      "weight": 1.0
+    },
+    {
+      "name": "tilt_penalty",
+      "expression": "-abs(state[\"gravity_body\"][0]) - abs(state[\"gravity_body\"][1])",
+      "weight": 1.0
+    }
+  ]
+}

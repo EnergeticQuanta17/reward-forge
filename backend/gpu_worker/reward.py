@@ -6,8 +6,20 @@ and replaces / augments the reward with compiled reward-expression terms, mirror
 
     contribution_i = weight_i * term_i(obs, prev_obs, action, t, original_reward, state, info)
     custom         = sum_i contribution_i            (a term that errors / is non-finite contributes 0.0)
+    custom        *= scale_factor                    (reward_spec["scale"], see below; applied before combining)
     reward         = custom                          if base_reward_mode == "replace"
                    = original_reward + custom        if base_reward_mode == "add"
+
+Reward scale (``reward_spec["scale"]``): Playground locomotion/manipulation envs return
+``clip(sum(weighted native terms) * ctrl_dt, 0, 1e4)`` (Go1 joystick: ctrl_dt = 0.02), i.e. per-second rates times
+dt, and their PPO hyper-parameters are tuned for that magnitude. Brax envs (Hopper etc.) do NOT multiply by dt
+(``forward_reward_weight * x_velocity + healthy_reward - ctrl_cost``). A raw LLM weighted sum is 20-50x larger than the
+Playground native reward. ``scale``:
+    "dt"   : custom *= env ctrl dt (both add and replace mode)
+    "none" : custom unchanged (legacy behaviour)
+    "auto" : "dt" on Playground envs, "none" on Brax envs (default when the key is absent)
+``term/<name>`` metrics and ``custom_reward`` report the SCALED contributions (what the optimiser sees);
+``scale_factor`` is recorded in the injector (``.scale_factor``). The Playground clip to >= 0 is NOT applied.
 
 Expression context (same names as the interpreter):
     obs / prev_obs : flat policy observation (dict observations use ``policy_obs_key``)
@@ -60,6 +72,13 @@ def make_reward_injector(env, *, env_id: str, mj_model, dt: float, reward_spec: 
     if schema is None:
         raise ValueError(f"{env_id} has no mjx state schema; reward expressions can only use obs[i]/action[i]/t/"
                          "original_reward there. Register one in rewards/state_schema_mjx.py.")
+    scale = reward_spec.get("scale", "auto")
+    if scale not in ("dt", "none", "auto"):
+        raise ValueError(f"reward.scale must be 'dt', 'none' or 'auto', got {scale!r}")
+    if scale == "auto":
+        from .envs import parse_env_id
+        scale = "dt" if parse_env_id(env_id)[0] == "playground" else "none"
+    scale_factor = float(dt) if scale == "dt" else 1.0
     mode = reward_spec.get("mode", "add")
     if mode not in ("add", "replace"):
         raise ValueError(f"reward.mode must be 'add' or 'replace', got {mode!r}")
@@ -79,6 +98,7 @@ def make_reward_injector(env, *, env_id: str, mj_model, dt: float, reward_spec: 
 
     class RewardInjector(Wrapper):
         reward_terms = [t["name"] for t in terms]
+        reward_scale = scale
 
         def reset(self, rng):
             state = self.env.reset(rng)
@@ -113,7 +133,7 @@ def make_reward_injector(env, *, env_id: str, mj_model, dt: float, reward_spec: 
             metrics = dict(nstate.metrics)
             for term in terms:
                 c = term["weight"] * term["fn"](ctx)
-                c = jnp.where(jnp.isfinite(c), c, 0.0)
+                c = jnp.where(jnp.isfinite(c), c, 0.0) * scale_factor
                 custom = custom + c
                 metrics[f"term/{term['name']}"] = c
             total = custom if mode == "replace" else original + custom
@@ -124,4 +144,6 @@ def make_reward_injector(env, *, env_id: str, mj_model, dt: float, reward_spec: 
             info["_rs_t"] = t
             return nstate.replace(reward=total, metrics=metrics, info=info)
 
-    return RewardInjector(env)
+    inj = RewardInjector(env)
+    inj.scale_factor = scale_factor
+    return inj

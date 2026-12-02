@@ -1,0 +1,35 @@
+{
+  "base_reward_mode": "replace",
+  "terms": [
+    {
+      "name": "back_vel",
+      "expression": "-clip(state[\"base_lin_vel\"][0], -1.0, 1.0)",
+      "weight": 8.0
+    },
+    {
+      "name": "trot_diag",
+      "expression": "min(clip(state[\"feet_air_time\"][0] + state[\"feet_air_time\"][3], 0.0, 0.4), clip(state[\"feet_air_time\"][1] + state[\"feet_air_time\"][2], 0.0, 0.4))",
+      "weight": 2.0
+    },
+    {
+      "name": "upright",
+      "expression": "max(0.0, state[\"up_z\"])",
+      "weight": 0.8
+    },
+    {
+      "name": "body_level",
+      "expression": "-(abs(state[\"gravity_body\"][0]) + abs(state[\"gravity_body\"][1]) + abs(state[\"forward_vec\"][2]))",
+      "weight": 1.5
+    },
+    {
+      "name": "anti_stall",
+      "expression": "-max(0.0, 0.15 - max(0.0, -state[\"base_lin_vel\"][0]))",
+      "weight": 3.0
+    },
+    {
+      "name": "lateral",
+      "expression": "-abs(state[\"base_lin_vel\"][1])",
+      "weight": 1.0
+    }
+  ]
+}

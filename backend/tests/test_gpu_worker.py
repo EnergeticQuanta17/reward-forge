@@ -106,7 +106,7 @@ def test_extractor_and_reward_for_every_env(env_id, request):
             f'state["{scal[0]}"] + 0.01 * action[0]' if scal else f'state["{vec[0][0]}"][0] - 0.001 * t')
     if len(vec) > 1:
         expr += f' + 0.05 * state["{vec[-1][0]}"][{vec[-1][1].shape[0] - 1}]'
-    spec = {"mode": "add", "terms": [{"name": "t1", "expression": expr, "weight": 2.0},
+    spec = {"mode": "add", "scale": "none", "terms": [{"name": "t1", "expression": expr, "weight": 2.0},
                                       {"name": "t2", "expression": f'abs(state["{(scal or [vec[0][0]])[0]}"][0])'
                                        if not scal else f'abs(state["{scal[-1]}"])', "weight": 1.0}]}
     w = make_reward_injector(env, env_id=env_id, mj_model=m, dt=dt, reward_spec=spec)
@@ -491,3 +491,96 @@ def test_contact_buffer_scaled_to_num_envs_and_warn_overflow_silenced():
     assert env2._config.naconmax == 4096
     assert env.mjx_model.opt._impl.warn_overflow == 0
     assert E.silence_warp_overflow(object()) is False
+
+
+# ---------------------------------------------------------------- full-horizon fitness / reward scale / command override
+def test_fitness_full_horizon_penalises_early_termination():
+    from gpu_worker.evaluate import aggregate_fitness_full_horizon as agg, termination_fill_value
+    spec = {}
+    # survivor: 10 steps of 1.0; faller: dies after 2 steps of 1.0 (horizon 10)
+    assert agg([1.0] * 10, 10, False, "mean", spec) == pytest.approx(1.0)
+    assert agg([1.0, 1.0], 10, True, "mean", spec) == pytest.approx(0.2)       # fill = min(1, 0) = 0
+    assert agg([1.0, 1.0], 10, True, "sum", spec) == pytest.approx(2.0)
+    # fill = min observed, capped at 0: falling steps scored -1 earlier continue at -1
+    assert termination_fill_value([0.5, -1.0], spec) == -1.0
+    assert agg([0.5, -1.0], 4, True, "mean", spec) == pytest.approx((0.5 - 1.0 - 2.0) / 4)
+    assert agg([1.0, 1.0], 10, True, "mean", {"termination_value": -2.0}) == pytest.approx((2 - 16) / 10)
+    assert agg([1.0, 3.0], 10, True, "final", spec) == 0.0 and agg([1.0, 3.0], 2, False, "final", spec) == 3.0
+    assert agg([1.0, 3.0], 10, True, "max", spec) == 3.0 and agg([1.0, 3.0], 10, True, "min", spec) == 1.0
+
+
+def test_reward_scale_dt_multiplies_custom_sum_in_add_and_replace():
+    from gpu_worker.reward import make_reward_injector
+    env, m, dt, _, _ = E.load_base_env("Brax-Hopper")
+    terms = [{"name": "c", "expression": "3.0 + 0.0 * t", "weight": 2.0}]
+    a = jnp_zeros = None
+    import jax.numpy as jnp
+    a = jnp.zeros(3)
+    base = float(env.step(env.reset(jax.random.PRNGKey(0)), a).reward)
+    for mode in ("add", "replace"):
+        for scale, f in (("none", 1.0), ("dt", 0.5), ("auto", 1.0)):     # Brax: auto == none
+            w = make_reward_injector(env, env_id="Brax-Hopper", mj_model=m, dt=0.5,
+                                     reward_spec={"mode": mode, "scale": scale, "terms": terms})
+            s1 = w.step(w.reset(jax.random.PRNGKey(0)), a)
+            assert float(s1.metrics["term/c"]) == pytest.approx(6.0 * f)          # scaled contributions reported
+            assert float(s1.metrics["custom_reward"]) == pytest.approx(6.0 * f)
+            assert float(s1.reward) == pytest.approx(6.0 * f + (base if mode == "add" else 0.0), abs=1e-4)
+    with pytest.raises(ValueError, match="scale"):
+        make_reward_injector(env, env_id="Brax-Hopper", mj_model=m, dt=dt,
+                             reward_spec={"scale": "bogus", "terms": terms})
+
+
+def test_reward_scale_auto_is_dt_on_playground():
+    from gpu_worker.reward import make_reward_injector
+    env, m, dt, _, _ = E.load_base_env("Playground-Go1JoystickFlatTerrain")
+    w = make_reward_injector(env, env_id="Playground-Go1JoystickFlatTerrain", mj_model=m, dt=dt,
+                             reward_spec={"mode": "replace", "terms": [{"name": "c", "expression": "1.0 + 0.0 * t"}]})
+    assert w.scale_factor == pytest.approx(0.02)
+    w2 = make_reward_injector(env, env_id="Playground-Go1JoystickFlatTerrain", mj_model=m, dt=dt,
+                              reward_spec={"mode": "replace", "scale": "none",
+                                           "terms": [{"name": "c", "expression": "1.0 + 0.0 * t"}]})
+    assert w2.scale_factor == 1.0
+
+
+def test_command_override_is_constant_for_whole_episode():
+    import jax.numpy as jnp
+    from gpu_worker.command import apply_command_override
+    env, m, dt, _, _ = E.load_base_env("Playground-Go1JoystickFlatTerrain")
+    cmd = [-1.0, 0.0, 0.0]
+    apply_command_override(env, cmd, "Playground-Go1JoystickFlatTerrain")
+    reset, step = jax.jit(env.reset), jax.jit(env.step)
+    for seed in (0, 1):
+        st = reset(jax.random.PRNGKey(seed))
+        assert np.allclose(st.info["command"], cmd)
+        assert np.allclose(np.asarray(st.obs["state"])[-3:], cmd)           # policy obs carries the override
+        st = st.replace(info={**st.info, "steps_until_next_cmd": jnp.asarray(1)})   # force a resample next step
+        for _ in range(4):
+            st = step(st, jnp.zeros(env.action_size))
+            assert np.allclose(st.info["command"], cmd)
+            assert np.allclose(np.asarray(st.obs["state"])[-3:], cmd)
+
+
+def test_command_override_rejects_unsupported_envs():
+    from gpu_worker.command import apply_command_override, parse_command_override
+    env, *_ = E.load_base_env("Brax-Hopper")
+    with pytest.raises(ValueError, match="only supported for Playground joystick"):
+        apply_command_override(env, [1, 0, 0], "Brax-Hopper")
+    with pytest.raises(ValueError, match="3 entries"):
+        parse_command_override([1, 2])
+    assert parse_command_override(None) is None
+
+
+def test_fitness_injector_is_never_dt_scaled_and_reports_full_horizon(tmp_path):
+    spec = _spec(tmp_path, reward=None, eval={"seeds": [1, 2], "horizon": 30, "video": False},
+                 fitness={"per_step_expression": '1.0 + 0.0 * state["torso_z"]', "aggregate": "mean"})
+    proc = _run_worker(tmp_path, spec)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    fit = json.loads((tmp_path / "out" / "result.json").read_text())["fitness"]
+    assert fit["protocol"] == "full_horizon_with_termination_fill" and fit["horizon"] == 30
+    for e in fit["episodes"]:                                              # 1.0 per live step, 0 afterwards
+        assert e["fitness"] == pytest.approx(e["length"] / 30, abs=1e-3)
+
+
+def test_worker_rejects_command_override_on_brax(tmp_path):
+    proc = _run_worker(tmp_path, _spec(tmp_path, command_override=[1, 0, 0]))
+    assert proc.returncode == 2

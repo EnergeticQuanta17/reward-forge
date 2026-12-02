@@ -9,7 +9,9 @@ Spec (JSON)::
    "ppo": {...brax ppo.train overrides...},          # optional; defaults from gpu_worker.envs.default_ppo
    "num_evals": 10,                                  # progress/eval points during training
    "env_config": {...},                              # optional Playground config overrides (e.g. naconmax)
-   "reward": null | {"mode": "add"|"replace", "terms": [{"name","expression","weight"}]},
+   "command_override": null | [vx, vy, wz],          # Playground joystick envs: constant command (train + eval)
+   "reward": null | {"mode": "add"|"replace", "scale": "auto"|"dt"|"none",
+                     "terms": [{"name","expression","weight"}]},   # scale: see gpu_worker/reward.py
    "eval": {"seeds": [42, 43, 44], "horizon": 1000, "video": true, "video_seed_index": 0,
             "width": 480, "height": 360},
    "domain_randomization": null | {"friction": [lo, hi], "mass_scale": [lo, hi],
@@ -99,11 +101,19 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
     randomizer = R.training_randomizer(env_name, dr)
     push_cfg = R.push_overrides(dr)
 
+    from .command import apply_command_override, parse_command_override
+    cmd_override = parse_command_override(spec.get("command_override"))
+    if cmd_override is not None and suite != "playground":
+        emit("error", message="command_override is only supported for Playground joystick envs", code="bad_spec")
+        sys.exit(EXIT_ERROR)
+
     def build_env(extra_overrides=None, with_push=True):
         """``with_push``: training / in-training-eval env carry the contract's push; the final nominal evaluation does not."""
         cfg = R.merge_overrides(spec.get("env_config"), push_cfg if with_push else {})
         cfg = R.merge_overrides(cfg, extra_overrides or {})
         env, mj_model, dt, _, _ = E.load_base_env(env_id, num_envs=int(kw["num_envs"]), config_overrides=cfg)
+        if cmd_override is not None:
+            apply_command_override(env, cmd_override, env_id)
         if reward_spec and reward_spec.get("terms"):
             env = make_reward_injector(env, env_id=env_id, mj_model=mj_model, dt=dt, reward_spec=reward_spec,
                                        policy_obs_key=policy_obs_key)
@@ -179,8 +189,11 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
         from .evaluate import run_fitness_eval
         fcfg = R.merge_overrides(spec.get("env_config"), {})
         fenv, fmj, fdt, _, _ = E.load_base_env(env_id, num_envs=int(kw["num_envs"]), config_overrides=fcfg)
+        if cmd_override is not None:
+            apply_command_override(fenv, cmd_override, env_id)
+        # scale "none": fitness values are the raw per-step expression (never dt-scaled)
         fenv = make_reward_injector(fenv, env_id=env_id, mj_model=fmj, dt=fdt, policy_obs_key=policy_obs_key,
-                                    reward_spec={"mode": "replace", "terms": [
+                                    reward_spec={"mode": "replace", "scale": "none", "terms": [
                                         {"name": "fitness", "expression": fit_spec["per_step_expression"], "weight": 1.0}]})
         fitness_eval = run_fitness_eval(fenv, make_policy, params, seeds, horizon, policy_obs_key, fit_spec)
     robustness = None
@@ -227,7 +240,9 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
     total_wall = time.time() - t_train0
     result = {
         "ok": True, "env_id": env_id, "suite": suite, "output_dir": out_dir,
+        "command_override": cmd_override,
         "reward": ({"mode": reward_spec.get("mode", "add"), "terms": reward_spec["terms"],
+                    "scale": reward_spec.get("scale", "auto"), "scale_factor": getattr(env, "scale_factor", 1.0),
                     "term_names": reward_terms} if reward_terms else {"mode": "default_env_reward", "terms": []}),
         "training": {"timesteps_requested": requested_steps, "timesteps_planned": planned_steps,
                      "timesteps_done": int(final_step), "step_budget": budget,
