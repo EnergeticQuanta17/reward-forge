@@ -1,0 +1,7 @@
+{
+  "description": "Fraction of the episode spent in a real handstand: trunk nose pointing down (>= 0.8) AND trunk at least 0.30 m high (standing on the head does not count). Same rule as experiments/go1_handstand/analyze.py 'hold'.",
+  "per_step_expression": "1.0 if (-state[\"forward_vec\"][2] >= 0.8 and state[\"torso_z\"] >= 0.30) else 0.0",
+  "aggregate": "mean",
+  "direction": "maximize",
+  "success_threshold": 0.5
+}
