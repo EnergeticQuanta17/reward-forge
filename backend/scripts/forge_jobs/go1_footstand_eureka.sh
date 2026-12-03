@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Preemptible-safe (resumes the same forge after a gflow requeue; see run_gpu_forge_local.sh). Submit with:
+#   --preemptible --preempt-grace 5m
 # Go1 footstand (stand on hind legs), eureka preset, search 50M -> validation 100M (Playground's tuned budget).
 # Fitness = 'hold' (nose-up AND height >= 0.30 m). The forge's 'default' arm is Playground's expert reward.
 # v2 (2026-12-03): v1 (jobs 239/241) silently trained at 1M/0.5M because the LLM contract's training_timesteps beat

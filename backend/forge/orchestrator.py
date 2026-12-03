@@ -2,6 +2,7 @@ import asyncio
 import copy
 import json
 import logging
+import os
 import random
 from pathlib import Path
 from typing import Dict, Any, List, Optional
@@ -314,6 +315,35 @@ class ForgeOrchestrator:
             forge.status = "cancelled"
             self._broadcast("forge_updated", forge.model_dump())
 
+    def _preempting(self) -> bool:
+        """True when this process is going away on purpose (server shutdown or a gflow preemption request).
+
+        While preempting, anything that fails because its dependency is being torn down (llama-server, RQ worker
+        killed) must neither be recorded against a candidate/seed nor flip the forge to failed: the step is redone
+        after the restart.
+        """
+        if self._shutting_down:
+            return True
+        pf = os.getenv("GFLOW_PREEMPT_FILE")
+        return bool(pf and os.path.exists(pf))
+
+    async def _llm_thread(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
+        """``asyncio.to_thread`` for designer/judge calls: a result produced while preempting is discarded.
+
+        The judge swallows provider errors into fallback verdicts, and a killed llama-server makes every call
+        fail, so a verdict obtained during preemption may be such a fallback. Raising CancelledError leaves the
+        forge ``running`` and the step is re-asked on resume.
+        """
+        try:
+            result = await asyncio.to_thread(fn, *args, **kwargs)
+        except Exception as e:
+            if self._preempting():
+                raise asyncio.CancelledError() from e
+            raise
+        if self._preempting():
+            raise asyncio.CancelledError()
+        return result
+
     async def shutdown(self) -> None:
         """Stop forge loops so the process can exit promptly (server shutdown / hot reload).
 
@@ -434,6 +464,10 @@ class ForgeOrchestrator:
             if rq_status in ("failed", "stopped", "canceled"):
                 exc = (rq_job.exc_info or "").strip()
                 reason = exc.splitlines()[-1] if exc else f"RQ job marked {rq_status}"
+                if self._preempting() and rq_status == "failed" and is_infra_crash(reason):
+                    # Killed because the whole job is being preempted: not a training failure. Leave it
+                    # non-terminal; the restarted stack re-enqueues it (JobQueueManager requeue_orphans).
+                    return None
                 # A work-horse killed by a signal (OOM, macOS fork-safety abort, worker restart)
                 # is an infrastructure failure, not a bad reward: retry it on another worker
                 # instead of discarding the candidate.
@@ -901,7 +935,7 @@ class ForgeOrchestrator:
                     "note": "The validation runs produced no keyframes to judge."}
         ev = run["_eval"]
         try:
-            verdict, usage = await asyncio.to_thread(
+            verdict, usage = await self._llm_thread(
                 evaluate_visual_alignment,
                 goal=forge.goal,
                 environment_id=forge.environment_id,
@@ -1037,7 +1071,7 @@ class ForgeOrchestrator:
                         repair_round = 0
                         while static_errs and repair_round < MAX_REPAIR_ROUNDS:
                             try:
-                                draft, usage = await asyncio.to_thread(
+                                draft, usage = await self._llm_thread(
                                     repair, draft, static_errs, forge.environment_id, provider=provider
                                 )
                                 forge.usage.prompt_tokens += usage.prompt_tokens
@@ -1250,7 +1284,7 @@ class ForgeOrchestrator:
                         }
                         for c in completed_cands
                     ]
-                    batch_verdict, judge_usage = await asyncio.to_thread(
+                    batch_verdict, judge_usage = await self._llm_thread(
                         evaluate_visual_alignment_batch,
                         goal=forge.goal,
                         environment_id=forge.environment_id,
@@ -1279,7 +1313,7 @@ class ForgeOrchestrator:
                             judge_verdict = judge_map[cand.id]
                         else:
                             keyframe_paths = eval_data.get("keyframe_paths", [])
-                            judge_verdict, judge_usage = await asyncio.to_thread(
+                            judge_verdict, judge_usage = await self._llm_thread(
                                 evaluate_visual_alignment,
                                 goal=forge.goal,
                                 environment_id=forge.environment_id,
@@ -1367,7 +1401,7 @@ class ForgeOrchestrator:
 
                     reflection_draft = None
                     try:
-                        reflection_draft, usage = await asyncio.to_thread(
+                        reflection_draft, usage = await self._llm_thread(
                             reflect_and_propose,
                             goal=forge.goal,
                             environment_id=forge.environment_id,
@@ -1383,7 +1417,7 @@ class ForgeOrchestrator:
                         if usage.cost_usd is not None:
                             forge.usage.cost_usd = (forge.usage.cost_usd or 0.0) + usage.cost_usd
                     except Exception as e:
-                        if self._shutting_down:
+                        if self._preempting():
                             # The agent task was cancelled because this process is exiting;
                             # the restarted server redoes the reflection for real.
                             raise asyncio.CancelledError() from e
@@ -1465,6 +1499,9 @@ class ForgeOrchestrator:
         except asyncio.CancelledError:
             logger.info(f"Forge {forge_id} task was cancelled")
         except Exception as e:
+            if self._preempting():
+                logger.warning(f"Forge {forge_id} step interrupted by preemption/shutdown ({e!r}); stays running for resume")
+                return
             logger.error(f"Forge {forge_id} encountered fatal error: {e}", exc_info=True)
             self.forge_store.update_forge_status(forge_id, "failed", error=str(e))
             forge = self.forge_store.get_forge(forge_id, include_children=False)

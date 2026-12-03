@@ -36,7 +36,8 @@ quat_to_rot, holm, tests = _bw.quat_to_rot, _bw.holm, _bw.tests
 TASK = os.getenv("GO1_TASK", "handstand")
 NOSE_SIGN = -1.0 if TASK == "handstand" else 1.0
 NOSE_DOWN_MIN = 0.8
-HEIGHT_MIN = 0.30
+# footstand: 0.45 m (keyframe 0.54 m); at 0.30 m knee-walking with an upright trunk (0.34-0.40 m, job 249) counted.
+HEIGHT_MIN = 0.30 if TASK == "handstand" else 0.45
 SUCCESS_HOLD = 0.5
 METRICS = [("fitness", "contract fitness (full horizon)"), ("hold", "fraction of 10 s inverted"),
            ("success", "success rate"), ("fall_rate", "fall rate"), ("nose_down", "mean nose-down (live steps)")]

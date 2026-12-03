@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Preemptible-safe (resumes the same forge after a gflow requeue; see run_gpu_forge_local.sh). Submit with:
+#   --preemptible --preempt-grace 5m
 # Handstand phase 2: eureka preset (8 rewards x 4 rounds, successive halving, 2 finalists x 5 seeds).
 # Search 50M steps per candidate -> validation 100M (2x), matching the phase-1 arms (jobs 226-228).
 # Fitness = 'hold' (nose-down AND height >= 0.30 m), so a headstand cannot win the search (job 227 lesson).

@@ -14,6 +14,7 @@ import asyncio
 import dataclasses
 import json
 import logging
+import os
 import time
 import uuid
 from typing import Dict, Any, Optional, List, Set, Callable
@@ -60,7 +61,8 @@ class JobQueueManager:
         rl_manager,
         redis_conn: Redis,
         max_concurrent: int = 3,
-        broadcast_callback: Optional[Callable] = None
+        broadcast_callback: Optional[Callable] = None,
+        requeue_orphans: Optional[bool] = None,
     ):
         """
         Initialize Job Queue Manager.
@@ -75,6 +77,11 @@ class JobQueueManager:
         self.redis = redis_conn
         self.max_concurrent = max_concurrent
         self.broadcast_callback = broadcast_callback
+        # When True, forge-tagged jobs that RQ still shows as "started" (or failed because their worker/work-horse
+        # died) are put back on their queue at startup instead of being waited on / failed. Only safe when no
+        # RQ worker from the previous process survives, so it is opt-in: scripts/run_gpu_forge_local.sh sets
+        # FORGE_REQUEUE_ORPHANS=1 on a gflow restart (GFLOW_RESTART_COUNT > 0), where the whole stack was killed.
+        self.requeue_orphans = (os.getenv("FORGE_REQUEUE_ORPHANS") == "1") if requeue_orphans is None else requeue_orphans
 
         # RQ Priority Queues (workers process in order: high, normal, low)
         self.high_queue = Queue('high', connection=redis_conn)
@@ -1108,6 +1115,13 @@ class JobQueueManager:
             logger.warning(f"Could not check RQ status for job {job.id} on startup: {e}")
             return
 
+        if self.requeue_orphans and (job.tags or {}).get("forge_id"):
+            from forge.orchestrator import is_infra_crash
+            last_exc_line = str(rq_job.exc_info or "").strip().splitlines()[-1:] or [""]
+            if rq_status == "started" or (rq_status == "failed" and is_infra_crash(last_exc_line[0])):
+                self._requeue_orphan(job, rq_job, f"rq status {rq_status}")
+                return
+
         if rq_status == "finished":
             # The worker function returned normally; it writes COMPLETED itself, so a
             # non-terminal record here only means that final write was lost.
@@ -1122,6 +1136,34 @@ class JobQueueManager:
             self.redis.hset('job_queue:jobs', job.id, job.to_json())
         else:
             logger.info(f"Job {job.id} is still {rq_status} in RQ; keeping it {job.status.value} across restart")
+
+    def _requeue_orphan(self, job: Job, rq_job: RQJob, why: str) -> bool:
+        """Re-enqueue a job whose worker died with the process (preemption / reboot): same spec and seed, from scratch.
+
+        Not a training failure: the job goes back to QUEUED, so the forge never records a failed seed for it.
+        """
+        from rq.registry import StartedJobRegistry, FailedJobRegistry
+        try:
+            queue = Queue(rq_job.origin, connection=self.redis)
+            for reg in (StartedJobRegistry(queue=queue), FailedJobRegistry(queue=queue)):
+                try:
+                    reg.remove(rq_job, delete_job=False)
+                except Exception:  # noqa: BLE001  not in that registry
+                    pass
+            queue.enqueue_job(rq_job)
+        except Exception:
+            logger.exception(f"Could not requeue orphaned job {job.id}; leaving it for the normal reconcile")
+            return False
+        logger.warning(f"Job {job.id} ({job.name}) lost its worker ({why}); re-enqueued from scratch")
+        job.status = JobStatus.QUEUED
+        job.errorMessage = None
+        job.startedAt = None
+        job.completedAt = None
+        try:
+            self.redis.hset('job_queue:jobs', job.id, job.to_json())
+        except Exception as e:
+            logger.error(f"Error saving requeued job {job.id} to Redis: {e}")
+        return True
 
     def _fail_on_startup(self, job: Job, reason: str):
         logger.warning(f"Job {job.id} ({job.status.value}) reconciled to FAILED on startup: {reason}")
