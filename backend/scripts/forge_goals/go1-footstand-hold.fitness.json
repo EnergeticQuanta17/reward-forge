@@ -1,0 +1,7 @@
+{
+  "description": "Fraction of the episode spent standing up on the hind FEET: trunk nose pointing up (forward_vec z >= 0.8) AND trunk at least 0.45 m high. Playground's footstand keyframe has the trunk at 0.54 m; walking on the hind knees with the trunk upright sits at 0.34-0.40 m (fitness_direct, jobs 249) and must not count, nor lying on the back with the nose up.",
+  "per_step_expression": "1.0 if (state[\"forward_vec\"][2] >= 0.8 and state[\"torso_z\"] >= 0.45) else 0.0",
+  "aggregate": "mean",
+  "direction": "maximize",
+  "success_threshold": 0.5
+}
