@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +31,10 @@ _bw = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_bw)
 quat_to_rot, holm, tests = _bw.quat_to_rot, _bw.holm, _bw.tests
 
+# GO1_TASK=footstand: the same metric with the nose pointing UP (stand on the hind legs); "nose_down" then means
+# "nose toward the goal direction".
+TASK = os.getenv("GO1_TASK", "handstand")
+NOSE_SIGN = -1.0 if TASK == "handstand" else 1.0
 NOSE_DOWN_MIN = 0.8
 HEIGHT_MIN = 0.30
 SUCCESS_HOLD = 0.5
@@ -45,7 +50,7 @@ def episode_metrics(trace) -> list:
     for k in range(qpos.shape[1]):
         n = int(length[k])
         R = quat_to_rot(qpos[1:n + 1, k, 3:7])
-        nose_down = -R[:, 2, 0]
+        nose_down = NOSE_SIGN * R[:, 2, 0]
         inv = (nose_down >= NOSE_DOWN_MIN) & (qpos[1:n + 1, k, 2] >= HEIGHT_MIN)
         hold = float(inv.sum() / H)
         fell = bool(term[k])
@@ -69,7 +74,7 @@ def load_run(d: Path) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default=str(HERE.parents[1] / "runs" / "fair" / "go1_handstand"))
+    ap.add_argument("--root", default=str(HERE.parents[1] / "runs" / "fair" / f"go1_{TASK}"))
     ap.add_argument("--ref", default="expert_default")
     args = ap.parse_args()
     root = Path(args.root)

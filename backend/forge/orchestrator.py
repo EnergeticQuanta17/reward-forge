@@ -116,6 +116,10 @@ def choose_validated_winner(results: List[tuple], direction: str) -> tuple:
 
 def search_timesteps_for(forge) -> int:
     """Per-candidate PPO budget: the contract's goal-specific budget, else the env default."""
+    from .config import GPU_SEARCH_TIMESTEPS_OPERATOR_SET
+    from .env_facts import is_gpu_env_id
+    if GPU_SEARCH_TIMESTEPS_OPERATOR_SET and is_gpu_env_id(forge.environment_id) and forge.environment_id in SEARCH_TIMESTEPS:
+        return SEARCH_TIMESTEPS[forge.environment_id]  # the operator's FORGE_GPU_SEARCH_TIMESTEPS wins
     contract = getattr(forge, "contract", None)
     custom = getattr(contract, "training_timesteps", None) if contract else None
     return int(custom) if custom else SEARCH_TIMESTEPS.get(forge.environment_id, 30_000)

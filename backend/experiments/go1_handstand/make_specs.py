@@ -21,17 +21,22 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 BACKEND = HERE.parents[1]
-ENV_ID = "Playground-Go1Handstand"
+# GO1_TASK=footstand reuses this study for Playground-Go1Footstand (stand on the hind legs, nose up); outputs then go
+# to runs/fair/go1_footstand and fitness_direct trains on the forge's 'hold' fitness.
+TASK = os.getenv("GO1_TASK", "handstand")
+ENV_ID = {"handstand": "Playground-Go1Handstand", "footstand": "Playground-Go1Footstand"}[TASK]
 TRAIN_SEEDS = [11, 23, 37, 53, 71]
 EVAL_SEEDS = [11, 23, 37, 41, 59]
 HORIZON = 500
 NUM_ENVS = 8192   # Playground's tuned brax_ppo_config value for Go1Handstand
-FITNESS_FILE = BACKEND / "scripts" / "forge_goals" / "go1-handstand.fitness.json"
-DEFAULT_ARMS = ["expert_default", "fitness_direct", "forge_v4_scaled"]
+FITNESS_FILE = BACKEND / "scripts" / "forge_goals" / (
+    "go1-handstand.fitness.json" if TASK == "handstand" else "go1-footstand-hold.fitness.json")
+DEFAULT_ARMS = ["expert_default", "fitness_direct"] + (["forge_v4_scaled"] if TASK == "handstand" else [])
 
 
 def load_fitness() -> dict:
@@ -49,8 +54,9 @@ def arms(extra: dict | None = None) -> dict:
         "expert_default": None,
         "fitness_direct": {"mode": "replace", "scale": "dt",
                            "terms": [{"name": "fitness", "expression": fit["per_step_expression"], "weight": 1.0}]},
-        "forge_v4_scaled": winner_reward(HERE / "forge_v4_winner.json"),
     }
+    if TASK == "handstand":
+        out["forge_v4_scaled"] = winner_reward(HERE / "forge_v4_winner.json")
     out.update(extra or {})
     return out
 
@@ -66,7 +72,7 @@ def build_spec(arm: str, reward, seed: int, out_root: Path, timesteps: int, vide
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(BACKEND / "runs" / "fair" / "go1_handstand"))
+    ap.add_argument("--out", default=str(BACKEND / "runs" / "fair" / f"go1_{TASK}"))
     ap.add_argument("--timesteps", type=int, default=100_000_000)
     ap.add_argument("--arms", default=",".join(DEFAULT_ARMS))
     ap.add_argument("--winner", default="", help="winner json (base_reward_mode + terms) for an extra arm")

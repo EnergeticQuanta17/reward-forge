@@ -36,3 +36,17 @@ def test_budget_bounds():
         _contract(training_timesteps=1_000)
     with pytest.raises(ValidationError):
         _contract(training_timesteps=10_000_000)
+
+
+def test_operator_gpu_budget_beats_contract(monkeypatch):
+    """FORGE_GPU_SEARCH_TIMESTEPS wins over the LLM's training_timesteps on GPU envs (forge 239 ran at 1M, not 50M)."""
+    import forge.config as cfg
+    env = "Playground-Go1Handstand"
+    monkeypatch.setattr(cfg, "GPU_SEARCH_TIMESTEPS_OPERATOR_SET", True)
+    monkeypatch.setitem(SEARCH_TIMESTEPS, env, 50_000_000)
+    monkeypatch.setitem(VALIDATION_TIMESTEPS, env, 100_000_000)
+    forge = SimpleNamespace(environment_id=env, contract=_contract(training_timesteps=1_000_000))
+    assert search_timesteps_for(forge) == 50_000_000
+    assert validation_timesteps_for(forge) == 100_000_000
+    monkeypatch.setattr(cfg, "GPU_SEARCH_TIMESTEPS_OPERATOR_SET", False)
+    assert search_timesteps_for(forge) == 1_000_000

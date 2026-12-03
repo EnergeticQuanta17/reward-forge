@@ -97,6 +97,9 @@ LLM_PRICING: Dict[str, Dict[str, float]] = {
 # Per-candidate Brax PPO budget when the contract sets none (the contract field is capped at 2M; this default
 # applies only to it). Validation runs use 2x. Override per run with FORGE_GPU_SEARCH_TIMESTEPS (recorded in the
 # forge settings via the job's totalTimesteps, so the report shows what was actually used).
+import os as _os
+
+
 def _gpu_search_default() -> int:
     import os
     try:
@@ -107,6 +110,14 @@ def _gpu_search_default() -> int:
 
 
 GPU_SEARCH_TIMESTEPS_DEFAULT = _gpu_search_default()
+# Set when the operator passed FORGE_GPU_SEARCH_TIMESTEPS: on GPU envs that budget then beats the LLM contract's
+# training_timesteps (capped at 2M for the CPU envs), which otherwise silently shrank 50M runs to 1M (forge 239/241).
+GPU_SEARCH_TIMESTEPS_OPERATOR_SET = bool(_os.getenv("FORGE_GPU_SEARCH_TIMESTEPS"))
+
+
+# GPU envs whose native reward is the hand-tuned expert reward FOR THE TASK itself (e.g. Playground Go1Handstand):
+# their `default` arm is a fair baseline, not a reference. Marked by "forge.nativeRewardIsTaskExpert" in the config.
+TASK_EXPERT_ENVS: set = set()
 
 
 def _gpu_forge_envs() -> list:
@@ -123,6 +134,8 @@ def _gpu_forge_envs() -> list:
             continue
         if (d.get("forge") or {}).get("supported"):
             out.append(d.get("id") or p.stem)
+            if (d.get("forge") or {}).get("nativeRewardIsTaskExpert"):
+                TASK_EXPERT_ENVS.add(d.get("id") or p.stem)
     return out
 
 

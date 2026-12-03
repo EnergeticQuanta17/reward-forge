@@ -6,7 +6,9 @@ Arms (all trained with the treatment's timesteps, seeds, PPO config and scored w
                          designed reward add anything over just optimising the metric?
 * ``default_targeted`` - the env's native reward with the joystick command fixed to the goal (Playground joystick
                          envs only; the command comes from the contract's ``native_command``).
-* ``default``          - the untargeted native reward. REFERENCE ONLY: it optimises a different objective.
+* ``default``          - the untargeted native reward. REFERENCE ONLY: it optimises a different objective -- except on
+                         envs whose native reward IS the task's expert reward (config TASK_EXPERT_ENVS, e.g.
+                         Playground Go1Handstand), where it is the fair "expert" arm.
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ ARM_LABELS: Dict[str, str] = {
     "default_targeted": "Default reward, command fixed to the goal",
     "default": "Default reward (reference only: optimises a different objective)",
 }
+EXPERT_DEFAULT_LABEL = "Expert reward (the environment's hand-tuned reward for this task)"
 
 # Playground joystick command sampling ranges [vx, vy, wz], from the installed Playground configs
 # (Go1 samples |cmd| <= command_config.a = [1.5, 0.8, 1.2]). Envs not listed here get no targeted arm.
@@ -117,6 +120,8 @@ def plan_baseline_arms(forge: Any) -> List[Dict[str, Any]]:
         arms.append({"arm": "default_targeted", "label": ARM_LABELS["default_targeted"], "fair": True, "skipped": True,
                      "reason": "not a Playground joystick env (the native reward has no goal-command knob)",
                      "extra_hp": {}, "draft": None})
-    arms.append({"arm": "default", "label": ARM_LABELS["default"], "fair": False, "skipped": False, "reason": None,
-                 "extra_hp": {}, "draft": None})
+    from .config import TASK_EXPERT_ENVS
+    expert = env in TASK_EXPERT_ENVS
+    arms.append({"arm": "default", "label": EXPERT_DEFAULT_LABEL if expert else ARM_LABELS["default"], "fair": expert,
+                 "skipped": False, "reason": None, "extra_hp": {}, "draft": None})
     return arms

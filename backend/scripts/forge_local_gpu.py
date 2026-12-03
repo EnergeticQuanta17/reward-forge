@@ -71,8 +71,25 @@ class GpuMonitor(threading.Thread):
                 self.stop.wait(self.period)
 
 
-def wait_status(base, fid, want, timeout, mon=None, every=10.0):
+def recorded_search_budget(fid):
+    """Per-candidate search budget the orchestrator actually used (forge.db halving log), or None if not yet known."""
+    try:
+        sys.path.insert(0, str(BACKEND))
+        from core.config import FORGE_DB_PATH
+        con = sqlite3.connect(str(FORGE_DB_PATH))
+        row = con.execute("select settings_json from forges where id=?", (fid,)).fetchone()
+        con.close()
+        gens = ((json.loads(row[0] or "{}") if row else {}).get("halving_log") or {}).get("generations") or []
+        return gens[0].get("full_budget_steps") if gens else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def wait_status(base, fid, want, timeout, mon=None, every=10.0, expect_budget=None):
+    """Poll until the forge reaches a wanted status. With expect_budget, cancel the forge as soon as the recorded
+    search budget differs from it (forge 239/241 silently trained at 1M instead of the requested 50M)."""
     t0 = time.time()
+    budget_checked = expect_budget is None
     f = {}
     last = None
     while time.time() - t0 < timeout:
@@ -88,6 +105,15 @@ def wait_status(base, fid, want, timeout, mon=None, every=10.0):
             print(f"[forge] {fid} status={f.get('status')} gen={f.get('current_generation')}/"
                   f"{f.get('total_generations')} (+{time.time() - t0:.0f}s)", flush=True)
             last = st
+        if not budget_checked:
+            got = recorded_search_budget(fid)
+            if got is not None:
+                budget_checked = True
+                if not check("search budget == FORGE_GPU_SEARCH_TIMESTEPS", int(got) == int(expect_budget),
+                             f"recorded {got}, requested {expect_budget}"):
+                    requests.post(f"{base}/api/forge/{fid}/cancel", timeout=60)
+                    f["status"] = "cancelled"
+                    return f
         if f.get("status") in want or f.get("status") in ("failed", "cancelled"):
             return f
         time.sleep(every)
@@ -146,7 +172,9 @@ def main():
         t_run = time.time()
         r = requests.post(f"{base}/api/forge/{fid}/start", timeout=300)
         check("POST /start", r.status_code == 200, r.text[:300])
-        f = wait_status(base, fid, ("completed",), a.run_timeout, mon)
+        req = os.getenv("FORGE_GPU_SEARCH_TIMESTEPS")
+        f = wait_status(base, fid, ("completed",), a.run_timeout, mon,
+                        expect_budget=int(float(req)) if req and a.env.startswith(("Brax-", "Playground-")) else None)
         summary["search_and_validation_s"] = round(time.time() - t_run, 1)
         summary["status"] = f.get("status")
         summary["error"] = f.get("error")

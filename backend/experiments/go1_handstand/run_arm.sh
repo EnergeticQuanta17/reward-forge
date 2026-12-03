@@ -7,7 +7,7 @@ set -u
 ARM="${1:?usage: run_arm.sh <arm> [out_root] [seeds]}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BACKEND="$(cd "$HERE/../.." && pwd)"
-OUT="${2:-$BACKEND/runs/fair/go1_handstand}"
+OUT="${2:-$BACKEND/runs/fair/go1_${GO1_TASK:-handstand}}"   # GO1_TASK=footstand for Go1Footstand
 SEEDS="${3:-11 23 37 53 71}"
 cd "$BACKEND"
 [ -f "$OUT/$ARM/s11/spec.json" ] || venv-jax/bin/python "$HERE/make_specs.py" --out "$OUT"

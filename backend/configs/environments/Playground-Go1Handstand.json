@@ -95,6 +95,7 @@
   },
   "forge": {
     "supported": true,
+    "nativeRewardIsTaskExpert": true,
     "stateSchema": "mjx",
     "stateVariables": [
       {

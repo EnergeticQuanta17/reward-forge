@@ -48,3 +48,10 @@ def test_targeted_arm_skipped_without_command_or_off_joystick():
 def test_native_command_prompt_only_for_joystick():
     assert "native_command" in native_command_prompt("Playground-Go1JoystickFlatTerrain")
     assert native_command_prompt("Hopper-v5") == "" and not is_joystick_env("Playground-Go1Handstand")
+
+
+def test_default_arm_is_fair_expert_on_task_expert_envs():
+    arms = {a["arm"]: a for a in plan_baseline_arms(_forge("Playground-Go1Handstand"))}
+    assert arms["default"]["fair"] is True and arms["default"]["label"].startswith("Expert reward")
+    arms = {a["arm"]: a for a in plan_baseline_arms(_forge("Playground-Go1JoystickFlatTerrain"))}
+    assert arms["default"]["fair"] is False
