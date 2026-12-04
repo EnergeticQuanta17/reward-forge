@@ -1,0 +1,7 @@
+{
+  "description": "Fraction of the episode balanced on one leg: pelvis upright (up_z >= 0.8) and at least 0.6 m high (standing height 0.785 m), one foot on the floor and the other foot at least 10 cm above it.",
+  "per_step_expression": "1.0 if (state[\"up_z\"] >= 0.8 and state[\"torso_z\"] >= 0.6 and ((state[\"feet_height\"][0] >= 0.10 and state[\"feet_contact\"][1] > 0.5) or (state[\"feet_height\"][1] >= 0.10 and state[\"feet_contact\"][0] > 0.5))) else 0.0",
+  "aggregate": "mean",
+  "direction": "maximize",
+  "success_threshold": 0.5
+}

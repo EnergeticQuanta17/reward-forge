@@ -1,0 +1,7 @@
+{
+  "description": "Fraction of the episode in a handstand: pelvis inverted (up_z <= -0.8), both feet at least 1.0 m up, head at least 0.1 m off the floor, no foot on the floor (only the hands, shins excluded by height, can then carry the body).",
+  "per_step_expression": "1.0 if (state[\"up_z\"] <= -0.8 and state[\"feet_height\"][0] >= 1.0 and state[\"feet_height\"][1] >= 1.0 and state[\"head_z\"] >= 0.1 and state[\"feet_contact\"][0] < 0.5 and state[\"feet_contact\"][1] < 0.5) else 0.0",
+  "aggregate": "mean",
+  "direction": "maximize",
+  "success_threshold": 0.5
+}

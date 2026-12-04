@@ -216,6 +216,17 @@ register("Playground-G1JoystickFlatTerrain", Legged(**_G1),
 register("Playground-G1JoystickRoughTerrain", Legged(**{**_G1, "notes": _G1["notes"] + _ROUGH}),
          "Default reward tracks `command` with a gait clock (gait_phase).")
 
+_G1_HS = dict(base_body="pelvis", base_name="pelvis", joints=_G1_J, feet=("left", "right"),
+              foot_sites=("left_foot", "right_foot"), foot_contact=("left_foot_floor_found", "right_foot_floor_found"),
+              head_site="head",
+              notes="Unitree G1 humanoid (29 actuated joints: legs, waist, arms), feet ordered [left, right]; our own env "
+                    "(gpu_worker/custom_envs) with hand and shin floor contacts and stronger wrists. Control step 20 ms.")
+register("Playground-G1HandstandHold", Legged(**_G1_HS),
+         "Starts upside down on straight arms (hands on the floor); episode 500 steps. Default reward: inverted pelvis, "
+         "feet high, hands on the floor.")
+register("Playground-G1Handstand", Legged(**_G1_HS),
+         "Starts standing; must kick up onto its hands; episode 750 steps.")
+
 _H1_J = ("left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle",
          "right_hip_yaw", "right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle", "torso",
          "left_shoulder_pitch", "left_shoulder_roll", "left_shoulder_yaw", "left_elbow",

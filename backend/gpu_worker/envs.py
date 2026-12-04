@@ -70,6 +70,8 @@ def parse_env_id(env_id: str) -> Tuple[str, str]:
 
 def playground_group(name: str) -> str:
     from mujoco_playground import registry
+    from .custom_envs import ensure_registered
+    ensure_registered()
     for group in ("locomotion", "manipulation", "dm_control_suite"):
         if name in getattr(registry, group).ALL_ENVS:
             return group
@@ -140,7 +142,14 @@ def default_ppo(env_id: str) -> Dict[str, Any]:
     group = playground_group(name)
     mod = {"locomotion": locomotion_params, "dm_control_suite": dm_control_suite_params,
            "manipulation": manipulation_params}[group]
-    raw = mod.brax_ppo_config(name).to_dict()
+    from .custom_envs import PPO as CUSTOM_PPO
+    if name in CUSTOM_PPO:  # our own envs: a stock env's tuned config + overrides, our episode length
+        custom = dict(CUSTOM_PPO[name])
+        raw = mod.brax_ppo_config(custom.pop("base")).to_dict()
+        raw.update({k: (dict(v) if isinstance(v, dict) else v) for k, v in custom.items()})
+        raw["episode_length"] = int(registry.get_default_config(name).episode_length)
+    else:
+        raw = mod.brax_ppo_config(name).to_dict()
     nf = dict(raw.pop("network_factory", {}) or {})
     raw["network_kwargs"] = nf
     raw["source"] = f"mujoco_playground.config.{mod.__name__.rsplit('.', 1)[-1]}.brax_ppo_config"

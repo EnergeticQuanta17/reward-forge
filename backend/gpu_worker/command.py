@@ -41,17 +41,29 @@ def apply_command_override(env, command: Sequence[float], env_id: str = ""):
     fixed = jnp.asarray(cmd, jnp.float32)
     orig_reset = env.reset
 
+    # Envs whose reset() draws the command via self.sample_command (G1, H1, T1, Spot, Op3, ...) already get the fixed
+    # command (and observations built from it) through the patched sample_command below. Go1/Apollo sample inline in
+    # reset(), so their info['command'] is overwritten and the observation rebuilt (their _get_obs takes (data, info);
+    # G1's needs a contact argument, which is why this rebuild must not run for it).
+    import inspect
+    try:
+        reset_draws_command = "sample_command" in inspect.getsource(type(env).reset)
+    except (OSError, TypeError):
+        reset_draws_command = False
+
     def reset(rng):
         state = orig_reset(rng)
         if "command" not in state.info or state.info["command"].shape != fixed.shape:
             raise ValueError(f"command_override needs a 3-vector info['command']; {env_id or type(env).__name__} "
                              "has none")
+        if reset_draws_command:
+            return state
         info = dict(state.info)
         info["command"] = fixed
         obs = env._get_obs(state.data, info)
         return state.replace(obs=obs, info=info)
 
     env.reset = reset
-    env.sample_command = lambda rng, x_k: fixed
+    env.sample_command = lambda *_a, **_k: fixed   # Go1/Apollo: (rng, x_k); G1/H1/T1/Spot/...: (rng)
     env.command_override = cmd
     return env
