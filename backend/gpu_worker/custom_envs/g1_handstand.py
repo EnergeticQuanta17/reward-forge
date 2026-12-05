@@ -18,6 +18,11 @@ Reward (per step, each term times its scale, summed, x ctrl_dt, clipped at 0 lik
     ang_vel       squared pelvis angular velocity (cost)
     pose          squared leg + waist deviation from the straight-legged handstand pose (cost)
     action_rate, dof_pos_limits (costs)
+    arm_vel       squared arm joint velocities (cost; V2 configs only)
+
+V2 variants (``G1HandstandHoldV2``, ``G1HandstandV2``) fix the "glitching hands" of jobs 298/299: box hand contact
+fitted to the visual hand mesh (no fingers sinking into the floor; wrist roll now changes the contact), wrist joint
+damping 2.0 (as the elbow), and an arm_vel cost against 50 Hz chatter. See g1_model.py.
 """
 from __future__ import annotations
 
@@ -76,10 +81,27 @@ def default_config() -> config_dict.ConfigDict:
                 dof_pos_limits=-0.5,
             ),
         ),
+        hand_geom="capsule",      # "capsule" (Playground's) | "box" (fitted to the hand mesh; V2)
+        wrist_damping=None,       # None = Playground's 0.2 (V2: 2.0)
         impl="warp",
         naconmax=24 * 8192,
         njmax=29 * 2 + 24 * 4,
     )
+
+
+def _v2(cfg: config_dict.ConfigDict) -> config_dict.ConfigDict:
+    cfg.hand_geom = "box"
+    cfg.wrist_damping = 2.0
+    cfg.reward_config.scales.arm_vel = -1e-3
+    return cfg
+
+
+def default_config_v2() -> config_dict.ConfigDict:
+    return _v2(default_config())
+
+
+def kickup_config_v2() -> config_dict.ConfigDict:
+    return _v2(kickup_config())
 
 
 def kickup_config() -> config_dict.ConfigDict:
@@ -98,7 +120,7 @@ class G1Handstand(g1_base.G1Env):
                  config_overrides: Optional[Dict[str, Union[str, int, list[Any]]]] = None):
         # Same as G1Env.__init__ but with the patched model (hand/shin floor contacts, head site, wrists).
         mjx_env.MjxEnv.__init__(self, config, config_overrides)
-        self._mj_model = load_mj_model()
+        self._mj_model = load_mj_model(self._config.hand_geom, self._config.wrist_damping)
         self._mj_model.opt.timestep = self.sim_dt
         self._mj_model.vis.global_.offwidth = 3840
         self._mj_model.vis.global_.offheight = 2160
@@ -108,7 +130,10 @@ class G1Handstand(g1_base.G1Env):
 
     def _post_init(self) -> None:
         m = self._mj_model
-        self._inv_q = jp.array(INVERTED_QPOS)
+        inv = INVERTED_QPOS.copy()
+        if self._config.hand_geom == "box":
+            inv[2] += self._box_hand_lift(m, inv)
+        self._inv_q = jp.array(inv)
         self._stand_q = jp.array(m.keyframe("knees_bent").qpos)
         self._ref_pose = jp.array(INVERTED_QPOS[7:])
         self._lowers, self._uppers = m.jnt_range[1:].T
@@ -121,12 +146,28 @@ class G1Handstand(g1_base.G1Env):
         self._head_site = m.site("head").id
         self._feet_sites = np.array([m.site(n).id for n in consts.FEET_SITES])
         self._pose_ids = jp.arange(15)  # legs (12) + waist (3)
+        self._arm_dof = jp.arange(6 + 15, 6 + 29)  # qvel indices of the 14 arm joints
 
         def adr(name):
             return int(m.sensor_adr[m.sensor(name).id])
         self._hand_adr = np.array([adr("left_hand_floor_found"), adr("right_hand_floor_found")])
         self._foot_adr = np.array([adr("left_foot_floor_found"), adr("right_foot_floor_found")])
         self._shin_adr = np.array([adr("left_shin_floor_found"), adr("right_shin_floor_found")])
+
+    @staticmethod
+    def _box_hand_lift(m, qpos) -> float:
+        """Height change that puts the lowest corner of the box hands exactly on the floor in the inverted pose."""
+        import mujoco
+        d = mujoco.MjData(m)
+        d.qpos[:] = qpos
+        mujoco.mj_forward(m, d)
+        low = np.inf
+        signs = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], float)
+        for side in ("left", "right"):
+            g = m.geom(f"{side}_hand_box").id
+            corners = d.geom_xpos[g] + (signs * m.geom_size[g]) @ d.geom_xmat[g].reshape(3, 3).T
+            low = min(low, corners[:, 2].min())
+        return float(-low)
 
     # ------------------------------------------------------------------ helpers
     def _contacts(self, data):
@@ -246,7 +287,7 @@ class G1Handstand(g1_base.G1Env):
         feet_z = jp.mean(data.site_xpos[self._feet_sites][:, 2])
         q = data.qpos[7:]
         out_of_limits = -jp.clip(q - self._soft_lowers, None, 0.0) + jp.clip(q - self._soft_uppers, 0.0, None)
-        return {
+        terms = {
             "orientation": jp.square(0.5 * (1.0 - up_z)),
             "height": jp.exp(-jp.maximum(self._config.feet_z_des - feet_z, 0.0) / 0.4),
             "hands": jp.mean(hands),
@@ -256,7 +297,21 @@ class G1Handstand(g1_base.G1Env):
             "pose": jp.sum(jp.square(q[self._pose_ids] - self._ref_pose[self._pose_ids])),
             "action_rate": jp.sum(jp.square(action - info["last_act"])),
             "dof_pos_limits": jp.sum(out_of_limits),
+            "arm_vel": jp.sum(jp.square(data.qvel[self._arm_dof])),
         }
+        return {k: v for k, v in terms.items() if k in self._config.reward_config.scales}
+
+
+class G1HandstandHoldV2(G1Handstand):
+    def __init__(self, config: config_dict.ConfigDict = default_config_v2(),
+                 config_overrides: Optional[Dict[str, Union[str, int, list[Any]]]] = None):
+        super().__init__(config=config, config_overrides=config_overrides)
+
+
+class G1HandstandKickupV2(G1Handstand):
+    def __init__(self, config: config_dict.ConfigDict = kickup_config_v2(),
+                 config_overrides: Optional[Dict[str, Union[str, int, list[Any]]]] = None):
+        super().__init__(config=config, config_overrides=config_overrides)
 
 
 class G1HandstandKickup(G1Handstand):

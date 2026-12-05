@@ -137,11 +137,11 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
         emit("error", message="command_override is only supported for Playground joystick envs", code="bad_spec")
         sys.exit(EXIT_ERROR)
 
-    def build_env(extra_overrides=None, with_push=True):
+    def build_env(extra_overrides=None, with_push=True, num_envs=None):
         """``with_push``: training / in-training-eval env carry the contract's push; the final nominal evaluation does not."""
         cfg = R.merge_overrides(spec.get("env_config"), push_cfg if with_push else {})
         cfg = R.merge_overrides(cfg, extra_overrides or {})
-        env, mj_model, dt, _, _ = E.load_base_env(env_id, num_envs=int(kw["num_envs"]), config_overrides=cfg)
+        env, mj_model, dt, _, _ = E.load_base_env(env_id, num_envs=int(num_envs or kw["num_envs"]), config_overrides=cfg)
         if cmd_override is not None:
             apply_command_override(env, cmd_override, env_id)
         if reward_spec and reward_spec.get("terms"):
@@ -179,7 +179,10 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
     train_kwargs = dict(kw)
     train_kwargs.pop("network_kwargs", None)
     if suite == "playground":
-        eval_env, _, _ = build_env()
+        # The in-training eval runs num_eval_envs (Brax default 128) worlds: size its Warp contact buffer for that
+        # batch, not for the 8192 training worlds. With the full-size buffer every eval unroll allocated ~99 MB
+        # (G1 handstand, naconmax 24*8192) and the 16th eval died with a Warp OOM (jobs 276/277/298).
+        eval_env, _, _ = build_env(num_envs=int(kw.get("num_eval_envs") or 128))
         train_kwargs.update(wrap_env_fn=R.wrap_for_training, eval_env=eval_env)
         if randomizer is not None:
             train_kwargs["randomization_fn"] = randomizer

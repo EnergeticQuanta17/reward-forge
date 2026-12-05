@@ -19,6 +19,8 @@ _G1_PPO = dict(base="G1JoystickFlatTerrain", num_timesteps=200_000_000, num_eval
                                     policy_obs_key="state", value_obs_key="privileged_state"))
 PPO["G1HandstandHold"] = dict(_G1_PPO, num_timesteps=100_000_000)
 PPO["G1Handstand"] = dict(_G1_PPO)
+PPO["G1HandstandHoldV2"] = dict(_G1_PPO, num_timesteps=100_000_000)
+PPO["G1HandstandV2"] = dict(_G1_PPO)
 
 
 def ensure_registered() -> None:
@@ -29,4 +31,6 @@ def ensure_registered() -> None:
     from . import g1_handstand as h
     locomotion.register_environment("G1HandstandHold", h.G1Handstand, h.default_config)
     locomotion.register_environment("G1Handstand", h.G1HandstandKickup, h.kickup_config)
+    locomotion.register_environment("G1HandstandHoldV2", h.G1HandstandHoldV2, h.default_config_v2)
+    locomotion.register_environment("G1HandstandV2", h.G1HandstandKickupV2, h.kickup_config_v2)
     _DONE = True

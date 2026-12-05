@@ -3,7 +3,7 @@
 # Skips seeds whose result.json exists (safe to requeue).
 # usage: experiments/g1_handstand/run.sh <G1HandstandHold|G1Handstand> [seeds] [timesteps]
 set -u
-NAME="${1:?usage: run.sh <G1HandstandHold|G1Handstand> [seeds] [timesteps]}"
+NAME="${1:?usage: run.sh <G1HandstandHold|G1Handstand|G1HandstandHoldV2|G1HandstandV2> [seeds] [timesteps]}"
 SEEDS="${2:-11 23 37}"
 STEPS="${3:-0}"   # 0 = the env's PPO default (Hold 100M, kick-up 200M)
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -20,7 +20,7 @@ import json, sys
 from pathlib import Path
 name, seed, steps, d = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), Path(sys.argv[4])
 fit = json.loads(Path("scripts/forge_goals/g1-handstand-hold.fitness.json").read_text())
-horizon = {"G1HandstandHold": 500, "G1Handstand": 750}[name]
+horizon = {"G1HandstandHold": 500, "G1Handstand": 750, "G1HandstandHoldV2": 500, "G1HandstandV2": 750}[name]
 spec = {"env_id": f"Playground-{name}", "output_dir": str(d.resolve()), "seed": seed, "num_envs": 8192, "reward": None,
         "fitness": {"per_step_expression": fit["per_step_expression"], "aggregate": fit["aggregate"]},
         "eval": {"seeds": [11, 23, 37, 41, 59], "horizon": horizon, "video": True}, "require_gpu": True,
@@ -30,9 +30,9 @@ if steps:
 (d / "spec.json").write_text(json.dumps(spec, indent=2))
 PY
   echo "[g1hs] $NAME s$SEED start $(date -Is)"; t0=$(date +%s)
-  # a crash (e.g. the Warp OOM of jobs 276/277) is retried once: the worker auto-resumes from ckpt/latest.json
+  # a crash (e.g. the Warp OOM of jobs 276/277/299) is retried up to twice: the worker auto-resumes from ckpt/latest.json
   ok=0
-  for attempt in 1 2; do
+  for attempt in 1 2 3; do
     PYTHONPATH="$BACKEND" venv-jax/bin/python -m gpu_worker "$D/spec.json" >> "$D/worker.stdout.log" 2>> "$D/worker.stderr.log" \
       && { ok=1; break; }
     echo "[g1hs] $NAME s$SEED attempt $attempt FAILED (see $D/worker.stderr.log)"

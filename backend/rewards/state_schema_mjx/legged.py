@@ -226,6 +226,11 @@ register("Playground-G1HandstandHold", Legged(**_G1_HS),
          "feet high, hands on the floor.")
 register("Playground-G1Handstand", Legged(**_G1_HS),
          "Starts standing; must kick up onto its hands; episode 750 steps.")
+register("Playground-G1HandstandHoldV2", Legged(**_G1_HS),
+         "As G1HandstandHold with box hands fitted to the hand mesh, wrist damping 2.0 and an arm-velocity cost; "
+         "episode 500 steps.")
+register("Playground-G1HandstandV2", Legged(**_G1_HS),
+         "As G1Handstand (kick-up from standing) with the V2 hands, wrist damping and arm-velocity cost; 750 steps.")
 
 _H1_J = ("left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle",
          "right_hip_yaw", "right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle", "torso",
