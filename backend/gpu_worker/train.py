@@ -17,11 +17,13 @@ Spec (JSON)::
    "domain_randomization": null | {"friction": [lo, hi], "mass_scale": [lo, hi],
                                    "push": {"magnitude_range": [lo, hi], "interval_range_s": [lo, hi]},
                                    "robustness_eval": true},   # Playground locomotion envs only (gpu_worker/randomize.py)
+   "checkpoint": true, "keep_checkpoints": 3, "auto_resume": true,   # params after every epoch -> output_dir/ckpt/;
+                                                     # a rerun of the same spec resumes from ckpt/latest.json
    "resume": null | {"params_path": "<params.msgpack of an earlier rung>", "steps_before": N},   # successive halving
    "robustness": true,       # run the robustness scenarios when domain_randomization is set (default true)
    "require_gpu": true}
 
-Stdout protocol: lines ``RLS_EVENT {json}`` with types ``start``, ``progress``, ``phase``, ``result``, ``error``.
+Stdout protocol: lines ``RLS_EVENT {json}`` with types ``start``, ``progress``, ``checkpoint``, ``phase``, ``result``, ``error``.
 Artifacts in ``output_dir``: result.json, params.msgpack, policy_numpy.npz, eval_trace.npz, eval.mp4, worker.log.
 Exit code 0 on success, 2 on error (an ``error`` event is emitted first), 3 when a GPU was required but missing.
 """
@@ -81,6 +83,34 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
     kw = E.ppo_train_kwargs(cfg, spec.get("ppo"), spec.get("total_timesteps"), spec.get("num_envs"), seed,
                             num_evals=spec.get("num_evals"))
     meta = kw.pop("_meta")
+    # ---- checkpoints: params saved after every training epoch (before each in-training eval) to
+    # <output_dir>/ckpt/, so a crash late in training keeps a policy. On a rerun of the same spec (crash, requeue,
+    # preemption) training resumes from ckpt/latest.json with the remaining steps (network + normalizer restored;
+    # optimizer state restarts, as with "resume"). Disable with "checkpoint": false / "auto_resume": false.
+    ckpt_dir = os.path.join(out_dir, "ckpt")
+    want_ckpt = spec.get("checkpoint", True) is not False
+    resume = spec.get("resume") or None
+    steps_before = 0
+    latest_path = os.path.join(ckpt_dir, "latest.json")
+    keep_ckpts = int(spec.get("keep_checkpoints", 3))     # 0 = keep every checkpoint
+    import hashlib
+    spec_hash = hashlib.sha256(json.dumps({k: v for k, v in spec.items() if k not in ("output_dir",)},
+                                          sort_keys=True, default=str).encode()).hexdigest()[:16]
+    if want_ckpt and resume is None and spec.get("auto_resume", True) is not False and os.path.exists(latest_path):
+        with open(latest_path) as f:
+            latest = json.load(f)
+        done = int(latest["step"])
+        if latest.get("spec_hash") != spec_hash:
+            emit("phase", name="auto_resume_skipped", reason="ckpt/latest.json was written by a different spec")
+        elif done > 0 and done < int(meta["step_budget"]["planned"]):
+            steps_before = done
+            resume = {"params_path": latest["params_path"], "steps_before": done, "auto": True}
+            remaining = int(meta["step_budget"]["requested"]) - done
+            kw = E.ppo_train_kwargs(cfg, spec.get("ppo"), max(remaining, 1), spec.get("num_envs"), seed,
+                                    num_evals=spec.get("num_evals"))
+            meta = kw.pop("_meta")
+            emit("phase", name="auto_resume", from_step=done, remaining_requested=remaining,
+                 params_path=latest["params_path"])
     budget = meta["step_budget"]
     requested_steps = int(kw["num_timesteps"])
     planned_steps = int(budget["planned"])      # what Brax will really run (>= requested, see fit_step_budget)
@@ -124,7 +154,7 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
     emit("start", env_id=env_id, suite=suite, device=dev, num_envs=kw["num_envs"], num_timesteps=requested_steps,
          planned_timesteps=planned_steps, step_budget=budget,
          episode_length=kw.get("episode_length"), reward_terms=reward_terms, domain_randomization=dr,
-         resume=spec.get("resume"))
+         resume=resume)
 
     t_train0 = time.time()
     curve: List[Dict[str, Any]] = []
@@ -137,10 +167,12 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
                 row[k] = fv
         curve.append(row)
         elapsed = time.time() - t_train0
-        total = planned_steps
+        step = int(step) + steps_before
+        row["step"] = step
+        total = planned_steps + steps_before
         frac = min(1.0, step / total) if total else 0.0
         emit("progress", step=int(step), total_steps=int(total), progress=round(frac, 4), elapsed_s=round(elapsed, 2),
-             eta_s=round(elapsed * (1 - frac) / frac, 1) if frac > 0 else None,
+             eta_s=(round(elapsed * (total - step) / (step - steps_before), 1) if step > steps_before else None),
              eval_reward=row.get("eval/episode_reward"), eval_length=row.get("eval/avg_episode_length"),
              sps=row.get("training/sps"), metrics=row)
 
@@ -151,14 +183,35 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
         train_kwargs.update(wrap_env_fn=R.wrap_for_training, eval_env=eval_env)
         if randomizer is not None:
             train_kwargs["randomization_fn"] = randomizer
-    resume = spec.get("resume") or None
     if resume:
         train_kwargs["restore_params"] = load_params(resume["params_path"])
+    if want_ckpt:
+        os.makedirs(ckpt_dir, exist_ok=True)
+
+        def policy_params_fn(step, _make_policy, p):
+            step = int(step) + steps_before
+            if step <= steps_before:      # the initial call (untrained or just-restored params)
+                return
+            path = os.path.join(ckpt_dir, f"params_step{step:012d}.msgpack")
+            tmp = save_params(p, ckpt_dir)["params_msgpack"]      # writes ckpt/params.msgpack
+            os.replace(tmp, path)
+            meta_tmp = latest_path + ".tmp"
+            with open(meta_tmp, "w") as f:
+                json.dump({"step": step, "params_path": path, "spec_hash": spec_hash,
+                           "t": round(time.time() - t_train0, 2)}, f)
+            os.replace(meta_tmp, latest_path)
+            if keep_ckpts > 0:
+                old = sorted(n for n in os.listdir(ckpt_dir) if n.startswith("params_step"))[:-keep_ckpts]
+                for n in old:
+                    os.remove(os.path.join(ckpt_dir, n))
+            emit("checkpoint", step=step, path=path)
+
+        train_kwargs["policy_params_fn"] = policy_params_fn
     make_policy, params, _metrics = ppo.train(environment=env, progress_fn=progress, **train_kwargs)
     jax.block_until_ready(jax.tree_util.tree_leaves(params)[0])
     train_wall = time.time() - t_train0
     peak_train_mb = _peak_mem_mb(jax)
-    final_step = curve[-1]["step"] if curve else requested_steps
+    final_step = curve[-1]["step"] if curve else requested_steps + steps_before
     emit("phase", name="trained", train_wall_s=round(train_wall, 2), peak_vram_mb=peak_train_mb)
 
     artifacts: Dict[str, str] = {}
@@ -246,6 +299,7 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
                     "term_names": reward_terms} if reward_terms else {"mode": "default_env_reward", "terms": []}),
         "training": {"timesteps_requested": requested_steps, "timesteps_planned": planned_steps,
                      "timesteps_done": int(final_step), "step_budget": budget,
+                     "resumed_from_step": steps_before, "checkpoints_dir": ckpt_dir if want_ckpt else None,
                      "wall_clock_s": round(train_wall, 2),
                      "steps_per_s": round(final_step / train_wall) if train_wall > 0 else None,
                      "brax_last_sps": curve[-1].get("training/sps") if curve else None,

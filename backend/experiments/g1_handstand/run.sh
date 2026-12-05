@@ -23,14 +23,22 @@ fit = json.loads(Path("scripts/forge_goals/g1-handstand-hold.fitness.json").read
 horizon = {"G1HandstandHold": 500, "G1Handstand": 750}[name]
 spec = {"env_id": f"Playground-{name}", "output_dir": str(d.resolve()), "seed": seed, "num_envs": 8192, "reward": None,
         "fitness": {"per_step_expression": fit["per_step_expression"], "aggregate": fit["aggregate"]},
-        "eval": {"seeds": [11, 23, 37, 41, 59], "horizon": horizon, "video": True}, "require_gpu": True}
+        "eval": {"seeds": [11, 23, 37, 41, 59], "horizon": horizon, "video": True}, "require_gpu": True,
+        "keep_checkpoints": 0}   # every epoch checkpoint kept (ckpt/), auto-resume on rerun
 if steps:
     spec["total_timesteps"] = steps
 (d / "spec.json").write_text(json.dumps(spec, indent=2))
 PY
   echo "[g1hs] $NAME s$SEED start $(date -Is)"; t0=$(date +%s)
-  PYTHONPATH="$BACKEND" venv-jax/bin/python -m gpu_worker "$D/spec.json" > "$D/worker.stdout.log" 2> "$D/worker.stderr.log" \
-    || { echo "[g1hs] $NAME s$SEED FAILED (see $D/worker.stderr.log)"; rc=1; }
+  # a crash (e.g. the Warp OOM of jobs 276/277) is retried once: the worker auto-resumes from ckpt/latest.json
+  ok=0
+  for attempt in 1 2; do
+    PYTHONPATH="$BACKEND" venv-jax/bin/python -m gpu_worker "$D/spec.json" >> "$D/worker.stdout.log" 2>> "$D/worker.stderr.log" \
+      && { ok=1; break; }
+    echo "[g1hs] $NAME s$SEED attempt $attempt FAILED (see $D/worker.stderr.log)"
+    [ -f "$D/ckpt/latest.json" ] || break
+  done
+  [ $ok -eq 1 ] || rc=1
   echo "[g1hs] $NAME s$SEED end, $(( $(date +%s) - t0 ))s"
   [ -f "$D/result.json" ] && venv-jax/bin/python -c "import json,sys;r=json.load(open(sys.argv[1]));print('GFLOW_METRIC hold=%s seed=$SEED'%(r.get('fitness') or {}).get('mean'))" "$D/result.json"
   i=$((i+1))

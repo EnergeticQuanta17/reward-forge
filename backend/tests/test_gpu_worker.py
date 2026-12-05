@@ -584,3 +584,32 @@ def test_fitness_injector_is_never_dt_scaled_and_reports_full_horizon(tmp_path):
 def test_worker_rejects_command_override_on_brax(tmp_path):
     proc = _run_worker(tmp_path, _spec(tmp_path, command_override=[1, 0, 0]))
     assert proc.returncode == 2
+
+
+def test_worker_checkpoints_every_epoch_and_auto_resumes(tmp_path):
+    spec = _spec(tmp_path, num_evals=4, total_timesteps=6000, keep_checkpoints=0,
+                 eval={"seeds": [1], "horizon": 20, "video": False})
+    proc = _run_worker(tmp_path, spec)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    ck = tmp_path / "out" / "ckpt"
+    saved = sorted(ck.glob("params_step*.msgpack"))
+    assert len(saved) == 3 and len([e for e in _events(proc) if e["type"] == "checkpoint"]) == 3
+    latest = json.loads((ck / "latest.json").read_text())
+    assert latest["params_path"] == str(saved[-1])
+    # simulate a crash after the first epoch: point latest.json at the first checkpoint and rerun the same spec
+    first = int(saved[0].stem.replace("params_step", ""))
+    (ck / "latest.json").write_text(json.dumps({**latest, "step": first, "params_path": str(saved[0])}))
+    (tmp_path / "out" / "result.json").unlink()
+    proc2 = _run_worker(tmp_path, spec)
+    assert proc2.returncode == 0, proc2.stderr[-2000:]
+    ev = _events(proc2)
+    assert any(e["type"] == "phase" and e.get("name") == "auto_resume" and e["from_step"] == first for e in ev)
+    prog = [e for e in ev if e["type"] == "progress"]
+    assert prog[0]["step"] == first and prog[-1]["step"] >= 6000
+    r = json.loads((tmp_path / "out" / "result.json").read_text())
+    assert r["training"]["resumed_from_step"] == first and r["training"]["timesteps_done"] >= 6000
+    assert r["resume"]["auto"] is True
+    # a different spec in the same dir must not resume from these checkpoints
+    proc3 = _run_worker(tmp_path, {**spec, "seed": 1})
+    assert proc3.returncode == 0, proc3.stderr[-2000:]
+    assert any(e.get("name") == "auto_resume_skipped" for e in _events(proc3))
