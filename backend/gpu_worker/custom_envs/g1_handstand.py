@@ -83,6 +83,8 @@ def default_config() -> config_dict.ConfigDict:
         ),
         hand_geom="capsule",      # "capsule" (Playground's) | "box" (fitted to the hand mesh; V2)
         wrist_damping=None,       # None = Playground's 0.2 (V2: 2.0)
+        arm_vel_gate=False,       # True: arm_vel cost x orientation term (0 upright, 1 inverted), so kick-up arm swings
+                                  # are free while handstand chatter is still penalised (G1HandstandV2)
         impl="warp",
         naconmax=24 * 8192,
         njmax=29 * 2 + 24 * 4,
@@ -101,7 +103,12 @@ def default_config_v2() -> config_dict.ConfigDict:
 
 
 def kickup_config_v2() -> config_dict.ConfigDict:
-    return _v2(kickup_config())
+    # Job 308 (ungated arm_vel, commit dd80af3) never left the standing phase: arm_vel + feet_contact made every step's
+    # reward negative, Playground-style clipping at 0 then gave a flat 0 reward (eval reward 0.0 for 200M steps), and the
+    # policy just fell over backwards in ~1 s. Gate the cost by inversion instead.
+    cfg = _v2(kickup_config())
+    cfg.arm_vel_gate = True
+    return cfg
 
 
 def kickup_config() -> config_dict.ConfigDict:
@@ -297,7 +304,8 @@ class G1Handstand(g1_base.G1Env):
             "pose": jp.sum(jp.square(q[self._pose_ids] - self._ref_pose[self._pose_ids])),
             "action_rate": jp.sum(jp.square(action - info["last_act"])),
             "dof_pos_limits": jp.sum(out_of_limits),
-            "arm_vel": jp.sum(jp.square(data.qvel[self._arm_dof])),
+            "arm_vel": jp.sum(jp.square(data.qvel[self._arm_dof]))
+                       * (jp.square(0.5 * (1.0 - up_z)) if self._config.arm_vel_gate else 1.0),
         }
         return {k: v for k, v in terms.items() if k in self._config.reward_config.scales}
 
