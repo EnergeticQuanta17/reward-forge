@@ -6,7 +6,7 @@
 <title>Handstands From One Sentence</title>
 <meta name="claude:search" content="An animated 3D tour of a robot dog learning to stand up from one sentence. Scroll, or press Play the tour, to follow the loop: an AI coach writes scorecards, eight dogs practise, half are cut, the coach learns and tries again. Includes robots that cheat and a humanoid handstand. Bright colour-field studio scenes; Reward Forge, reinforcement learning explainer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Figtree:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap">
 <style>
 /* VOICE occasion: a playful guided tour, for anyone
    IDEA a toy robot-dog training school on seamless coloured photo-studio paper; first and last rooms are the author's cream notebook paper
@@ -57,16 +57,54 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var
 .row{display:flex;flex-wrap:wrap;gap:8px}
 #load{font-size:15px;font-weight:600;margin:14px 0 0;min-height:1.5em}
 #load progress{width:140px;accent-color:var(--ink);vertical-align:middle;margin-right:8px}
-.rounds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:end;margin:6px 0 14px}
-.rounds button{background:none;box-shadow:none;border-radius:12px;padding:6px 2px;display:grid;gap:6px;justify-items:center;font-size:14px;color:var(--ink)}
-.rounds i{display:flex;width:100%;height:110px;align-items:end;background:#ffffff70;border-radius:10px;overflow:hidden}
-.rounds i b{display:block;width:100%;background:#fff}
-.rounds [aria-pressed=true] i b{background:var(--ink)}
-.rounds span{font-size:17px}
+.rounds{display:grid;gap:6px;margin:6px 0 12px}
+.rounds button.rb{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"n c t" "bar bar bar";gap:5px 10px;align-items:baseline;text-align:left;border-radius:14px;padding:9px 12px;min-height:0;font-size:14px;line-height:1.3;background:#ffffffa0;box-shadow:none;color:var(--ink)}
+.rb .n{grid-area:n;font-weight:700}.rb .chg{grid-area:c;font-weight:500}.rb .t{grid-area:t;font-weight:700;font-size:16px;font-variant-numeric:tabular-nums}
+.rb i{grid-area:bar;display:block;height:6px;border-radius:6px;background:#25123d1a;overflow:hidden}.rb i b{display:block;height:100%;background:var(--ink)}
+.rounds [aria-pressed=true]{background:var(--ink);color:#fff}.rounds [aria-pressed=true] i{background:#ffffff40}.rounds [aria-pressed=true] i b{background:#fff}
+.cards{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 2px 8px;margin:0 0 6px;scrollbar-width:none}
+.cards::-webkit-scrollbar{display:none}
+.card{flex:0 0 100%;min-width:0;scroll-snap-align:start;background:#fff;border-radius:16px;padding:12px 14px;box-shadow:inset 0 0 0 1.5px #25123d1f}
+.card h3{display:flex;align-items:center;gap:8px;font:700 16px/1.2 Figtree,sans-serif;margin:0 0 8px}
+.card h3 i{width:14px;height:14px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1.5px #25123d40}
+.pt{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:8px;font-size:14.5px;padding:4px 0;border-top:1.5px solid #25123d14}
+.pt b{text-align:right;font-variant-numeric:tabular-nums}
+.res{font-size:14px;margin:8px 0 0;font-weight:600}
+.cnav{display:flex;gap:8px;align-items:center}.cnav span{min-width:4.5em;text-align:center;font-variant-numeric:tabular-nums}
+.btnl{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:99px;background:#fff;color:var(--ink);font:700 16px/1 Figtree,sans-serif;text-decoration:none;box-shadow:inset 0 0 0 1.5px #25123d26}
+.btnl:hover{background:#efeaf4}
+.skip{display:inline-block;margin-top:10px;color:var(--ink);font-weight:600;font-size:15px}
+#tech{position:relative;z-index:3;background:var(--bg);color:var(--ink);padding-block:72px 110px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));border-top:3px solid var(--ink)}
+.doc{max-width:780px;margin:0 auto;display:grid;gap:16px}
+.doc>*{margin:0;min-width:0}
+.doc h2{font-size:clamp(30px,3.4vw,46px);margin:0}
+.doc h3{font:700 21px/1.25 Figtree,sans-serif;margin:26px 0 0}
+.doc p,.doc li{max-width:68ch}
+.doc ul{padding-left:20px;display:grid;gap:6px}
+.eyebrow{font:600 13px/1 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:#c22a16}
+.doc code,.doc pre{font-family:"IBM Plex Mono",ui-monospace,monospace}
+.doc code{font-size:.88em;background:#fff;border-radius:6px;padding:1px 5px}
+.doc pre{font-size:13px;line-height:1.6;background:#fff;border-radius:14px;padding:14px 16px;overflow-x:auto}
+.tbl{overflow-x:auto;background:#fff;border-radius:14px;padding:6px 8px}
+.tbl table{border-collapse:collapse;width:100%;min-width:620px;font-size:14.5px;font-variant-numeric:tabular-nums}
+.tbl th,.tbl td{text-align:left;padding:9px 10px;border-bottom:1.5px solid #25123d14;vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl th{font-size:13px;font-weight:700}
+.tbl small{display:block;font-size:12.5px;opacity:.7}
+.doc figure{margin:0}
+.doc figure svg{width:100%;height:auto;display:block;background:#fff;border-radius:18px;color:var(--ink)}
+.doc figcaption{font-size:14px;margin-top:8px;max-width:68ch}
+.tree{display:grid;grid-template-columns:repeat(4,minmax(172px,1fr));gap:10px;overflow-x:auto;background:#fff;border-radius:18px;padding:14px}
+.tree h4{margin:0 0 6px;font:700 14px/1.2 Figtree,sans-serif}
+.tree ol{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.tree li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start;font:12px/1.35 "IBM Plex Mono",ui-monospace,monospace;padding:5px 8px;overflow-wrap:anywhere;border-radius:7px;background:#f3eff8;max-width:none}
+.tree li.b{background:#ffe1dc}.tree li.w{background:var(--ink);color:#fff}
+.tree li span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
+.key{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13.5px}.key span{display:inline-flex;align-items:center;gap:6px}.key i{width:12px;height:12px;border-radius:3px;display:inline-block;box-shadow:inset 0 0 0 1px #25123d40}
+body.intech #bar,body.intech #dots{display:none}
 .two{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 14px;align-items:baseline;margin:0 0 14px}
 .two b{font:400 34px/1.15 "Dela Gothic One",Impact,sans-serif;text-align:right}
 .sm{font-size:14.5px}
-.clip{display:block;width:100%;border-radius:14px;margin:4px 0 10px;background:#ddd;aspect-ratio:4/3;object-fit:cover}
 .ask{display:grid;gap:4px;margin:16px 0 0;min-height:118px;background:#fff;border-radius:20px;padding:14px 18px}
 .ask b{font-size:19px;line-height:1.25}
 .road{list-style:none;margin:0 0 16px;padding:0}
@@ -96,8 +134,8 @@ body{font-size:16px}
 .wish{padding:0;font-size:17px;margin-bottom:12px}
 .txt button:not(.main):not(.rb){background:#efeaf4}
 .txt button[aria-pressed=true]:not(.rb){background:var(--ink)}
-.rounds i{height:64px;background:#efeaf4}
-.rounds i b{background:#b9aecb}
+.rounds button.rb{background:#efeaf4}
+.card{background:#f7f4fa}
 .ask{padding:0;min-height:96px;margin-top:12px}
 #dots{display:none}
 #bar{top:10px;bottom:auto;right:10px}
@@ -119,11 +157,14 @@ body{font-size:16px}
 <p>Nobody showed it how. An AI coach invented the training, kept what worked and tried again. Come and see the loop.</p>
 <button class="main" id="go">Play the tour</button>
 <p id="load"><progress id="pg" max="100" value="0"></progress><span id="pt">Bringing in the robots</span></p>
+<a class="skip" href="#tech">Skip to the technical notes</a>
 </div></section>
 <section id="write"><div class="txt">
 <h2>The coach writes eight scorecards</h2>
-<p>An AI model running on a home PC reads the sentence and writes eight different ways to hand out points. One pays for a raised nose. One pays for height. One punishes wobbling.</p>
-<p>Each scorecard goes to its own dog.</p>
+<p>A scorecard is a short formula that hands the dog points 50 times a second. The dog never hears the wish. It only learns to collect more points.</p>
+<p>From that one sentence, the coach (an AI model on a home PC) wrote eight different strategies. Here are the real ones from round one, and what each dog did with it.</p>
+<div class="cards" id="cards" tabindex="0" aria-label="Round one scorecards. Use the arrow keys to move between them."></div>
+<div class="cnav"><button id="cprev" aria-label="Previous scorecard">←</button><span id="cnum" class="sm">A of 8</span><button id="cnext" aria-label="Next scorecard">→</button></div>
 </div></section>
 <section id="practise"><div class="txt">
 <h2>Eight dogs chase the points</h2>
@@ -131,8 +172,9 @@ body{font-size:16px}
 <p>These are the dogs’ real moves from round four, replayed. Most rear up, then topple over.</p>
 </div></section>
 <section id="score"><div class="txt">
-<h2>Half the class gets cut, twice</h2>
-<p>A simple judge checks every dog: for what share of ten seconds are you really up on your hind feet?</p>
+<h2>The judge holds a stopwatch</h2>
+<p>Each dog gets a 10-second test. The judge counts the seconds it spends up on its hind feet: nose pointing up and trunk at least 45 cm off the floor.</p>
+<p>Early on, most dogs score 0 s. Next to their time we show what they did instead: sat up, knelt or fell over.</p>
 <p>The best four keep practising. Then the best two. Then one is left.</p>
 </div></section>
 <section id="learn"><div class="txt">
@@ -141,18 +183,16 @@ body{font-size:16px}
 </div></section>
 <section id="auto"><div class="txt">
 <h2>Then it all goes round again</h2>
-<p>Four laps, 32 dogs. Round two cracked it, and the last two rounds couldn’t beat it. Pick a lap to watch.</p>
-<p class="sm">In the first two laps most dogs tied at 0%, so a few stayed in by luck. We’ve since fixed that: ties now go to whoever got closest.</p>
+<p>Each round starts from the coach’s last edit. Round two found a dog that stands for almost the whole test, and two more rounds couldn’t beat it. Pick a round to watch.</p>
 <div class="rounds" id="rounds" role="group" aria-label="Choose a round"></div>
+<p class="sm">Time is the best dog of the round, out of 10 s. When most dogs tie at 0 s, some stay in by luck. Ties now go to whoever got closest.</p>
 <button id="speed" aria-pressed="false">Double speed</button>
 </div></section>
 <section id="exam"><div class="txt">
-<h2>The final exam: five fresh dogs, five passes</h2>
+<h2>The final exam: five fresh dogs</h2>
 <p>The winning scorecard had to work again from scratch, on five new dogs with twice the practice.</p>
-<div class="two"><b>97.4%</b><span>of the time standing, with the AI’s scorecard</span><b>0%</b><span>with the one experts wrote by hand. That dog just sits.</span></div>
-<p class="sm">Paying dogs by the judge’s own rule did slightly better, 98.3%, over four runs. On a second trick, the handstand, the AI tied the experts.</p>
-<p><b>Then a new wish: “Stand up tall like a meerkat.”</b> The coach cracked it in two rounds instead of four. Four fresh dogs stood 96.8% of the time. The experts’ scorecard: 0% again.</p>
-<video class="clip" src="media/go1-meerkat-forge.mp4" autoplay muted loop playsinline preload="metadata" aria-label="The meerkat dog standing upright on its hind legs"></video>
+<div class="two"><b>9.7 s</b><span>of the 10-second test spent standing, on average. All five dogs passed.</span><b>0 s</b><span>with the reward that ships with the simulator for this trick, trained the same way. That dog sits up and begs but never gets off its haunches.</span></div>
+<p class="sm">A reward written straight from the judge’s rule did a little better: 9.8 s. On a second trick, the handstand, all three tied. Details are in the technical notes.</p>
 </div></section>
 <section id="cheat"><div class="txt">
 <h2>Dogs cheat. A lot.</h2>
@@ -167,27 +207,95 @@ body{font-size:16px}
 <div class="ask"><b id="gt"></b><span id="gd"></span></div>
 </div></section>
 <section id="road"><div class="txt">
-<h2>Where we are now</h2>
-<ul class="road">
-<li class="d">The loop runs by itself on one gaming graphics card</li>
-<li class="d">Dog stands up, beating the experts’ scorecard</li>
-<li class="d">Dog does a handstand, tying the experts</li>
-<li class="d">Dog stands like a meerkat, found in two rounds</li>
-<li class="d">Humanoid holds a handstand</li>
-<li class="n"><span><b>Now:</b> training the coach itself, by letting the dogs grade its scorecards. On tricks it has never seen, it went from 4 to 31 out of 100. Hand-written ones get 88, so there’s a way to go.</span></li>
-<li><span><b>Next:</b> open it to everyone on the web</span></li>
-</ul>
-<div class="row"><button class="main" id="again">Back to the start</button></div>
-<details><summary>Where the numbers come from</summary><ul>
-<li>The loop and exam: forge_2b6718d14e67 (job 262). Coach: qwen3.8-27b, run locally. The search took 3 h 36 min. Round scores use one training run each; the exam uses five, and the experts’ and judge’s-rule scores four.</li>
-<li>Handstand: 98.6% vs 98.7% (jobs 391, 226)</li>
-<li>Meerkat: forge_959add87c7fb (job 404), 2 rounds, 2 h 46 min. 96.8% vs 98.3% when paid by the judge’s rule (p = 0.29) vs 0% for the experts’ scorecard; four runs each. The fifth run of each arm here, and of the experts’ and judge’s-rule arms in the stand-up exam, was cut off by a timer bug in our code (since fixed), not by a training failure.</li>
-<li>Cheats: jobs 227, 249, 319, 321, 347</li>
-<li>Humanoid: jobs 307, 308, 309</li>
-<li>Training the coach (Qwen3-4B): warm start job 389 (4 → 14), then reinforcement learning job 392, tested in job 393 (14 → 31; better on 9 of 12 tricks, p = 0.012). 12 unseen tricks, 8 scorecards each. The warm-start examples were written by an AI that knew the judging rules, so the fair comparison is 31 vs 14, not vs 4. We checked the best runs for cheats: the dogs really do crouch and limp, though some walk in circles, which our scoring allows. Hand-written score: one run per trick (job 325).</li>
-</ul></details>
+<h2>One sentence in, a standing robot out</h2>
+<p>Over four rounds the coach wrote 32 scorecards, the dogs tried every one, and each score shaped the next edit. Nobody wrote the winning reward by hand. We only wrote the 10-second test.</p>
+<div class="row"><a class="btnl" href="#tech">How it works</a><button class="main" id="again">Back to the start</button></div>
 </div></section>
 </main>
+<article id="tech" aria-labelledby="tech-h"><div class="doc">
+<p class="eyebrow">Technical notes</p>
+<h2 id="tech-h">How Reward Forge works</h2>
+<p>Reward Forge is an automated reward-design loop in the spirit of <a href="https://eureka-research.github.io/">Eureka</a>, built to run end to end on one consumer GPU (an RTX 5070 Ti with 16 GB). You give it a goal in one sentence and the test the robot will be graded on. It returns a reward function a person can read, a trained policy, and a statistical comparison against fair baselines.</p>
+<figure><svg viewBox="0 0 820 292" role="img" aria-label="The Reward Forge loop: the coach writes eight rewards, they are validated, eight dogs practise with them, a judge times them and cuts half twice, and a report goes back to the coach, which edits the rewards for the next round. The best reward then goes to a final exam.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#c22a16"/></marker></defs>
+<g font-family="Figtree,sans-serif" fill="currentColor">
+<text x="20" y="22" font-size="13" font-weight="600">goal sentence + 10-second test</text>
+<line x1="95" y1="30" x2="95" y2="94" stroke="currentColor" stroke-width="2" marker-end="url(#ah)"/>
+<text x="800" y="22" font-size="13" font-weight="600" text-anchor="end">best reward → final exam: 5 fresh dogs × 100M steps, vs 2 baselines</text>
+<line x1="725" y1="94" x2="725" y2="34" stroke="currentColor" stroke-width="2" marker-end="url(#ah)"/>
+<g stroke="currentColor" stroke-width="2" fill="#f6f4ee">
+<rect x="20" y="96" width="150" height="76" rx="12"/><rect x="230" y="96" width="150" height="76" rx="12"/><rect x="440" y="96" width="150" height="76" rx="12"/><rect x="650" y="96" width="150" height="76" rx="12"/></g>
+<g font-size="15" font-weight="700" text-anchor="middle"><text x="95" y="124">Coach (LLM)</text><text x="305" y="124">Validator</text><text x="515" y="124">Practice</text><text x="725" y="124">Judge</text></g>
+<g font-size="12" text-anchor="middle"><text x="95" y="143">Qwen 27B, local</text><text x="95" y="159">8 reward programs</text>
+<text x="305" y="143">syntax, known fields,</text><text x="305" y="159">term limits</text>
+<text x="515" y="143">PPO on MuJoCo MJX</text><text x="515" y="159">8,192 sims per dog</text>
+<text x="725" y="143">10-s test × 10 runs</text><text x="725" y="159">keeps 8 → 4 → 2</text></g>
+<g stroke="currentColor" stroke-width="2"><line x1="170" y1="134" x2="228" y2="134" marker-end="url(#ah)"/><line x1="380" y1="134" x2="438" y2="134" marker-end="url(#ah)"/><line x1="590" y1="134" x2="648" y2="134" marker-end="url(#ah)"/></g>
+<g font-size="11.5" text-anchor="middle"><text x="200" y="126">code</text><text x="410" y="126">valid</text><text x="620" y="126">dogs</text></g>
+<path d="M725 172V226H95V174" fill="none" stroke="#c22a16" stroke-width="2.5" marker-end="url(#ar)"/>
+<text x="410" y="250" font-size="13" font-weight="600" text-anchor="middle" fill="#c22a16">report: every dog’s time, how it failed, 6 frames each → the coach edits its scorecards</text>
+<text x="410" y="270" font-size="12" text-anchor="middle">one round = 8 scorecards; up to 4 rounds; the search stops early once a dog passes</text>
+</g></svg><figcaption>One forge run. The red edge is what makes it a loop: the coach reads a per-dog report and edits its scorecards before the next round. The winning reward is then retrained from scratch for the final exam.</figcaption></figure>
+
+<h3>What each part does</h3>
+<ul>
+<li><b>Coach.</b> A local Qwen 3.8 27B model (4-bit quantised) writes each reward as weighted terms over a typed robot state: <code>forward_vec</code>, <code>torso_z</code>, <code>feet_height</code>, <code>joint_pos</code>, <code>gravity_body</code>, <code>base_ang_vel</code> and more. The four-round stand-up search used 220k tokens, with no API cost.</li>
+<li><b>Validator.</b> Rejects bad syntax, unknown state fields and oversized scorecards before any GPU time is spent.</li>
+<li><b>Practice.</b> Brax PPO on MuJoCo Playground’s Go1 Footstand environment, 8,192 simulations in parallel per dog.</li>
+<li><b>Judge and successive halving.</b> Eight dogs train for 12.5M steps; the best four continue to 25M, the best two to 50M, resuming from their weights. The test is the share of a 10-second episode with <code>forward_vec.z ≥ 0.8</code> and <code>torso_z ≥ 0.45 m</code>, averaged over 10 episodes. An episode that ends early scores 0 for its remaining steps.</li>
+<li><b>Report.</b> For every dog, the coach gets its time, how its episodes ended, automatic exploit flags and a vision model’s reading of six frames.</li>
+</ul>
+
+<h3>The loop, as it actually ran</h3>
+<p>All 32 scorecards from the stand-up search, with each dog’s time at the last practice stage it reached. Scorecard B was the only one in round one that got off the floor. In round two the coach wrote four variations of B, and one of them won. Rounds three and four kept refining it and stopped improving.</p>
+<div class="tree" role="group" aria-label="All 32 scorecards by round"><div><h4>Round 1</h4><ol><li class=""><span>A · direct</span><span>0.0 s</span></li><li class="b"><span>B · potential-based</span><span>6.1 s</span></li><li class=""><span>C · velocity</span><span>0.0 s</span></li><li class=""><span>D · threshold</span><span>0.0 s</span></li><li class=""><span>E · joint</span><span>0.0 s</span></li><li class=""><span>F · penalty-heavy</span><span>0.0 s</span></li><li class=""><span>G · progress-based</span><span>0.0 s</span></li><li class=""><span>H · augmented</span><span>0.0 s</span></li></ol></div><div><h4>Round 2</h4><ol><li class="b"><span>B-height-bias</span><span>0.0 s</span></li><li class="w"><span>B-smooth-height-fixed</span><span>9.7 s</span></li><li class=""><span>A-height-fix</span><span>0.0 s</span></li><li class=""><span>G-height-fix</span><span>0.0 s</span></li><li class=""><span>H-height-fix</span><span>0.0 s</span></li><li class="b"><span>B-stability</span><span>0.0 s</span></li><li class="b"><span>B-joint-assist</span><span>0.0 s</span></li><li class=""><span>New-height-gate</span><span>0.0 s</span></li></ol></div><div><h4>Round 3</h4><ol><li class="b"><span>B-smooth-height-fixed</span><span>0.0 s</span></li><li class="b"><span>B-smooth-height-fixed</span><span>0.0 s</span></li><li class="b"><span>B-smooth-height-fixed</span><span>9.6 s</span></li><li class="b"><span>B-smooth-height-fixed</span><span>6.5 s</span></li><li class=""><span>New-height-gate</span><span>0.5 s</span></li><li class=""><span>New-height-gate</span><span>0.0 s</span></li><li class=""><span>New-height-gate</span><span>0.0 s</span></li><li class=""><span>New-height-gate</span><span>0.4 s</span></li></ol></div><div><h4>Round 4</h4><ol><li class="b"><span>B-curriculum-tight</span><span>0.8 s</span></li><li class="b"><span>B-curriculum-slow</span><span>1.3 s</span></li><li class="b"><span>B-curriculum-sym</span><span>0.7 s</span></li><li class="b"><span>B-curriculum-vel</span><span>9.6 s</span></li><li class=""><span>C-soft-gate</span><span>0.0 s</span></li><li class=""><span>D-pose-dominant</span><span>0.0 s</span></li><li class=""><span>E-feet-off-strong</span><span>0.9 s</span></li><li class=""><span>F-curriculum-wide</span><span>9.1 s</span></li></ol></div></div>
+<div class="key"><span><i style="background:#ffe1dc"></i>B and its descendants</span><span><i style="background:#25123d"></i>Overall winner</span><span><i style="background:#f3eff8"></i>Other lines</span></div>
+<p>The winning reward, exactly as the coach wrote it:</p>
+<pre><code>  1.0 × pose_potential = state[&quot;forward_vec&quot;][2] * 0.5 + min(state[&quot;feet_height&quot;][0], state[&quot;feet_height&quot;][1]) * 0.3
+  1.0 × height_smooth  = 1.5 * (1.0 - clip((state[&quot;torso_z&quot;] - 0.53) ** 2, 0.0, 0.02) / 0.02)
+  1.0 × tilt_penalty   = -0.5 * (state[&quot;gravity_body&quot;][0] ** 2 + state[&quot;gravity_body&quot;][1] ** 2)
+ 0.05 × alive          = 1.0</code></pre>
+
+<h3>The final exam</h3>
+<p>The winner is retrained from scratch at 100M steps on fresh seeds and tested for 20 episodes per seed. It is compared with two baselines trained the same way: PPO directly on the test itself (“judge’s rule”), and the reward the simulator ships for the task (“built-in”). Differences use Welch’s t-test with Holm correction.</p>
+<div class="tbl"><table>
+<thead><tr><th>Task</th><th>Forge reward</th><th>Judge’s rule</th><th>Built-in reward</th><th>Reading</th></tr></thead>
+<tbody>
+<tr><td>Stand up</td><td>0.974<small>[0.970, 0.978], n=5</small></td><td>0.983<small>[0.982, 0.983], n=4</small></td><td>0.000<small>n=4</small></td><td>Far above built-in (p&lt;10⁻¹⁰); 0.009 below the judge’s rule (p=0.003)</td></tr>
+<tr><td>Handstand</td><td>0.987<small>[0.983, 0.991], n=5</small></td><td>0.990<small>[0.990, 0.990], n=4</small></td><td>0.987<small>[0.987, 0.988], n=4</small></td><td>All three tie near the ceiling</td></tr>
+<tr><td>Meerkat</td><td>0.968<small>[0.929, 1.006], n=4</small></td><td>0.983<small>[0.982, 0.985], n=4</small></td><td>0.000<small>n=4</small></td><td>Repeats the stand-up result, found in 2 rounds instead of 4 (early stop, 2 h 46 min)</td></tr>
+</tbody></table></div>
+<p class="sm">Scores are the share of the test spent in the pose (1.0 = all 10 s). Brackets are 95% intervals over independent training seeds. The fifth seed of the baselines, and of every arm in the meerkat run, was cut off by a timeout in our harness, not by training. That bug is now fixed.</p>
+
+<h3>What these results do and don’t show</h3>
+<ul>
+<li>The forge does not beat a reward written directly from the test. What it shows is that a sentence plus the test is enough to get to the same place, with a shaped reward that a person can read and edit.</li>
+<li>The built-in reward’s 0 is narrow. Under our PPO settings and 100M steps it learns to sit up and beg (trunk at 23 cm against the 45 cm needed). Playground’s own training recipe may get further.</li>
+<li>These poses are near the ceiling for every method, so they can’t separate good methods from great ones. That needs harder tasks, where a working reward takes several rounds of repair.</li>
+<li>Scorecards are ranked on one training seed during the search, so a late bloomer can be cut early. Only the final exam uses several seeds.</li>
+</ul>
+
+<h3>Reward hacking we caught</h3>
+<ul>
+<li><b>Knee walk.</b> With a 30 cm height bar, PPO on the test itself learned to walk on its hind knees with the trunk upright. We raised the bar to 45 cm, which the simulator’s own reference pose clears at 54 cm.</li>
+<li><b>Headstand.</b> Asked for a handstand with the nose down, a dog stood on its head.</li>
+<li><b>Belly hop and face plant.</b> Asked to hop, a dog lay on its belly with all four paws in the air. When bellies were banned, it balanced on its face.</li>
+</ul>
+
+<h3>Training the coach</h3>
+<p>Separately, we trained a small model (Qwen3-4B) to write better rewards, with a dog’s physics score as its reward signal (GRPO). On 12 tricks it never saw in training, 8 rewards each:</p>
+<div class="tbl"><table>
+<thead><tr><th>Coach</th><th>Average score (0–1)</th></tr></thead>
+<tbody><tr><td>Base model</td><td>0.045</td></tr><tr><td>After a warm start on example rewards</td><td>0.138</td></tr><tr><td>After reinforcement learning</td><td>0.314<small>better than the warm start on 9 of 12 tricks, p=0.012</small></td></tr><tr><td>Rewards written by hand</td><td>0.877</td></tr></tbody></table></div>
+<p class="sm">The warm-start examples were written by an AI that knew the scoring rules, so the fair comparison is 0.314 against 0.138. We checked the best runs for cheats: the dogs really crouch and limp, though some walk in circles, which our scoring allows.</p>
+
+<h3>Where the numbers come from</h3>
+<p>Every time, score and replay on this page comes from a real training run on one home GPU, recorded in the project’s results database. Nothing is simulated for the page or edited by hand. The stand-up search ran for 3 h 36 min; during it each scorecard was tried on one dog, and the final exam retrained five.</p>
+<!-- Provenance (results-integrity rule): stand-up loop + exam = forge_2b6718d14e67 (gflow job 262); handstand row = forge_37f20a833e80 (job 250);
+     meerkat row = forge_959add87c7fb (job 404); cheat replays = jobs 227, 249, 319, 321, 347; humanoid = jobs 307, 308, 309;
+     coach training = jobs 389 (warm start), 392 (GRPO), 393 (test), 325 (hand-written reference). Details in LAB_NOTEBOOK.md. -->
+</div></article>
 <nav id="dots" aria-label="Chapters"></nav>
 <div id="bar"><button id="pause" aria-pressed="false">Pause</button><button id="tour" class="main">Play the tour</button></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
@@ -195,7 +303,7 @@ body{font-size:16px}
 {
 const $=s=>document.querySelector(s),cl=(x,a,b)=>Math.min(b,Math.max(a,x)),mix=(a,b,t)=>a+(b-a)*t,ease=t=>t*t*(3-2*t);
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const SECS=[...document.querySelectorAll('section')],NAMES={hero:'Start',write:'Write',practise:'Practise',score:'Score',learn:'Learn',auto:'All four rounds',exam:'Final exam',cheat:'Cheats',human:'Humanoid',road:'Where we are'};
+const SECS=[...document.querySelectorAll('section')],NAMES={hero:'Start',write:'Write',practise:'Practise',score:'Score',learn:'Learn',auto:'All four rounds',exam:'Final exam',cheat:'Cheats',human:'Humanoid',road:'The end'};
 const BG={hero:'#f6f4ee',write:'#8fd3ff',practise:'#8fd3ff',score:'#8fd3ff',learn:'#8fd3ff',auto:'#8fd3ff',exam:'#86e3b0',cheat:'#ff9a86',human:'#c9b6ff',road:'#f6f4ee'};
 $('#dots').innerHTML=SECS.map(s=>`<a href="#${s.id}" aria-label="${NAMES[s.id]}" title="${NAMES[s.id]}"></a>`).join('');
 let paused=RM,ch='',speed=1;
@@ -209,14 +317,35 @@ const R=[
 R.forEach(r=>r.win=r.k2.reduce((a,b)=>r.s3[a]>=r.s3[b]?a:b));
 /* what the coach changed: each round's best scorecard vs the next round's (real reward terms, simplified names) */
 const MIND=[
-{see:'Several dogs kneel instead of standing. They still collect points.',idea:'Pay far more for standing tall.',rows:[['Nose up','0.5'],['Front paws up','0.3'],['Standing tall','0.2','1.5'],['Leaning over','−0.5']],out:'Best in next round: 97%'},
-{see:'Standing works now. But can dogs get there more easily?',idea:'Start with a low target and raise it.',rows:[['Nose up','0.5'],['Front paws up','0.3','0.5'],['Standing tall','1.5'],['Target height','53 cm','45 → 53 cm']],out:'Best in next round: 96%. No gain.'},
-{see:'The rising target helps dogs get up.',idea:'Now discourage jerky moves.',rows:[['Nose up','0.5'],['Front paws up','0.5'],['Standing tall','1.5'],['Jerky moves','0','−0.1']],out:'Best in next round: 96%. No gain.'},
+{see:'Several dogs kneel instead of standing. They still collect points.',idea:'Pay far more for standing tall.',rows:[['Nose up','0.5'],['Front paws up','0.3'],['Standing tall','0.2','1.5'],['Leaning over','−0.5']],out:'Best in next round: 9.7 s'},
+{see:'Standing works now. But can dogs get there more easily?',idea:'Start with a low target and raise it.',rows:[['Nose up','0.5'],['Front paws up','0.3','0.5'],['Standing tall','1.5'],['Target height','53 cm','45 → 53 cm']],out:'Best in next round: 9.6 s. No gain.'},
+{see:'The rising target helps dogs get up.',idea:'Now discourage jerky moves.',rows:[['Nose up','0.5'],['Front paws up','0.5'],['Standing tall','1.5'],['Jerky moves','0','−0.1']],out:'Best in next round: 9.6 s. No gain.'},
 {see:'Four rounds done. Nothing beat round two.',idea:'Send round two’s scorecard to the final exam.',rows:[],out:''}];
-const pct=x=>x===0?'0%':x<.1?(x*100).toFixed(1)+'%':Math.round(x*100)+'%';
-$('#rounds').innerHTML=R.map((r,i)=>`<button class="rb" data-i="${i}" aria-pressed="false"><span>${pct(r.s3[r.win])}</span><i><b style="height:${r.s3[r.win]*100}%"></b></i>Round ${i+1}</button>`).join('');
+/* what each recorded run did when it wasn't standing (from its replayed trace: fell = episode ended early) */
+const LB={"g0_2_r1":"fell","g1_5_r1":"fell","g3_3_r3":"wobbled","g1_7_r1":"sat up","g2_3_r2":"fell","g2_3_r1":"fell","g1_6_r1":"on all fours","g0_4_r1":"fell","g1_2_r2":"sat up","g1_0_r1":"on all fours","g1_1_r2":"fell","g0_7_r1":"sat up","g1_2_r1":"sat up","g3_4_r1":"sat up","g1_1_r1":"fell","g0_0_r1":"fell","g0_3_r2":"sat up","g2_5_r1":"fell","g3_3_r2":"fell","g2_7_r2":"fell","g3_6_r1":"fell","g3_1_r2":"fell","g3_7_r1":"fell","g1_0_r3":"on all fours","g2_3_r3":"wobbled","g0_5_r1":"sat up","g3_7_r3":"fell","g2_4_r2":"fell","g3_3_r1":"fell","g1_3_r2":"sat up","g0_1_r3":"wobbled","g2_2_r1":"fell","g2_2_r2":"fell","g2_6_r1":"fell","g3_0_r2":"fell","g0_3_r1":"sat up","g2_1_r1":"fell","g3_7_r2":"wobbled","g1_3_r1":"sat up","g2_4_r1":"fell","g1_1_r3":"wobbled","g0_0_r3":"sat up","g0_1_r2":"knelt","g2_0_r1":"on all fours","g2_7_r1":"fell","g0_2_r2":"fell","g3_5_r1":"sat up","g0_1_r1":"knelt","g3_2_r1":"fell","g1_0_r2":"on all fours","g0_6_r1":"sat up","g3_0_r1":"fell","g2_2_r3":"wobbled","g1_4_r1":"fell","g3_1_r1":"fell","g0_0_r2":"fell"};
+const sec=x=>(x*10).toFixed(1)+' s',sl=(x,k)=>x*10>=.05?sec(x):'0 s, '+(LB[k]||'never stood');
+const CHG=['Eight fresh ideas','Pay far more for standing tall','Start with a low target height, then raise it','Discourage jerky moves'];
+$('#rounds').innerHTML=R.map((r,i)=>`<button class="rb" data-i="${i}" aria-pressed="false"><span class="n">Round ${i+1}</span><span class="chg">${CHG[i]}</span><span class="t">${sec(r.s3[r.win])}</span><i><b style="width:${r.s3[r.win]*100}%"></b></i></button>`).join('');
+/* round-one scorecards: real terms of forge_2b6718d14e67 g0_0..g0_7, weights as written, names in plain words */
+const SC=[['A','Pose shaping',[['+2.0','nose pointing up'],['+1.5','front paws off the floor'],['−1.0','trunk height away from 53 cm'],['+0.1','every moment it keeps going']],'Round one: 0 s. Made the final two, but only learned to sit up.'],
+['B','Smooth pull toward the pose',[['+1.0','nose up, paws up and trunk near 53 cm, blended'],['−0.5','trunk tipping over'],['+0.05','every moment it keeps going']],'Round one: 6.1 s, the best. The coach built the overall winner on it.'],
+['C','Hold still',[['+1.5','nose up, plus paws up'],['−0.3','spinning'],['−0.2','bobbing up and down'],['+0.05','every moment it keeps going']],'Round one: 0 s. Fell over at once.'],
+['D','Milestones',[['+1.0','once the nose points up'],['+1.5','once both front paws are 10 cm up'],['+0.5','once the trunk is near 53 cm'],['+0.05','every moment it keeps going']],'Round one: 0 s. Sat up.'],
+['E','Copy a pose',[['+1.5','nose pointing up'],['−0.5','front thighs off a set angle'],['−0.5','front shins off a set angle'],['+1.0','front paws off the floor']],'Round one: 0 s. Fell over at once.'],
+['F','Strict',[['+1.0','nose up, plus paws up'],['−1.0','trunk tipping over'],['−0.5','front paws under 5 cm'],['+0.1','every moment it keeps going']],'Round one: 0 s. Sat up.'],
+['G','Progress',[['+2.0','nose rising'],['+1.5','front paws rising above 5 cm'],['+1.0','trunk within 10 cm of 53 cm'],['+0.05','every moment it keeps going']],'Round one: 0 s. Sat up.'],
+['H','The built-in reward, plus',[['+1.5','nose pointing up'],['+1.0','front paws off the floor'],['+0.5','staying steady']],'Round one: 0 s. Sat up.']];
+const DOT=['#f2452f','#ffd02e','#12b886','#ffffff','#ff7ac6','#7950f2','#ff922b','#0b7fab'];
+const cardsEl=$('#cards');let cIdx=0;
+cardsEl.innerHTML=SC.map((c,i)=>`<div class="card" role="group" aria-label="Scorecard ${c[0]}"><h3><i style="background:${DOT[i]}"></i>${c[0]} · ${c[1]}</h3>${c[2].map(p=>`<div class="pt"><b>${p[0]}</b><span>${p[1]}</span></div>`).join('')}<p class="res">${c[3]}</p></div>`).join('');
+const cardX=i=>cardsEl.children[i].offsetLeft-cardsEl.children[0].offsetLeft;
+function showCard(i){cIdx=(i+SC.length)%SC.length;cardsEl.scrollTo({left:cardX(cIdx),behavior:RM?'auto':'smooth'});$('#cnum').textContent=`${SC[cIdx][0]} of 8`}
+cardsEl.addEventListener('scroll',()=>{const w=cardX(1)||1,k=Math.round(cardsEl.scrollLeft/w);if(k!==cIdx&&k>=0&&k<SC.length){cIdx=k;$('#cnum').textContent=`${SC[k][0]} of 8`}},{passive:true});
+$('#cprev').onclick=()=>showCard(cIdx-1);$('#cnext').onclick=()=>showCard(cIdx+1);
+cardsEl.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();e.stopPropagation();showCard(cIdx+(e.key==='ArrowRight'?1:-1))}});
+new IntersectionObserver(es=>es.forEach(e=>document.body.classList.toggle('intech',e.isIntersecting))).observe($('#tech'));
 const CH=[['hop_belly','Belly flop','Hop on the spot!','It lies on its belly. All four paws are off the ground, so: full marks.'],
-['hop_face','Face plant','Hop. And no lying on your belly.','It balances on its face instead. 96%.'],
+['hop_face','Face plant','Hop. And no lying on your belly.','It balances on its face instead, and our score still gives it 96 out of 100.'],
 ['headstand','Headstand','Do a handstand, nose pointing down.','Nose: down. Dog: standing on its head.'],
 ['knee','Knee walk','Stand up on your hind legs.','It strolls around on its knees.'],
 ['lava','Lava','The floor is lava. Paws off!','Paws safe. Rest of the dog: in the lava.'],
@@ -333,11 +462,11 @@ function cut(keep){dogs.forEach((d,i)=>{if(!keep.includes(i)&&d.ts>0&&!d.drop){d
 function phase(p){L.ph=p;L.u=0;L.step=0;sayOn=false;mr=-1;mind.className='mind';balls.forEach(b=>b.visible=false);const r=R[L.r],all=[0,1,2,3,4,5,6,7];
  pills.forEach((x,i)=>x.e.classList.toggle('act',i===p));press('#rounds',L.r);
  if(p<3){lineup(all);dogs.forEach((d,i)=>{d.c.copy(CO[i]);d.rot=-.95;d.txt='';if(p===0){set(d,gk(i,1),{ts:0,play:false,t:0});d.s=0;d.p.copy(d.tp);d.padOn=1}else{const fresh=d.s<.05||d.drop;set(d,gk(i,1),{ts:DS(),t:RM?3:0,padOn:1});if(fresh)d.p.copy(d.tp)}})}
- else{dogs.forEach((d,i)=>{if(i===r.win){d.c.copy(CO[i]);d.rot=-.95;set(d,gk(i,3),{ts:DS(),padOn:1});label(d,pct(r.s3[i]),1)}else if(d.ts>0&&!d.drop)cut([r.win])});lineup([r.win]);coHop=0}
+ else{lineup([r.win]);dogs.forEach((d,i)=>{if(i===r.win){const fresh=d.s<.05;d.c.copy(CO[i]);d.rot=-.95;set(d,gk(i,3),{ts:DS(),padOn:1});if(fresh)d.p.copy(d.tp);label(d,sec(r.s3[i]),1)}else if(d.ts>0&&!d.drop)cut([r.win])});coHop=0}
  if(paused){for(let k=0;k<DUR[p]*18;k++)stepL(.05);dogs.forEach(d=>{d.p.copy(d.tp);d.s=d.ts;if(d.drop)hide(d)})}}
 function stepL(dt){if(!L.on)return;L.u+=dt;const u=L.u,r=R[L.r];
  if(L.ph===0)dogs.forEach((d,i)=>{const a=cl((u-.4-i*.3)/1.5,0,1),b=balls[i];b.visible=a>0&&a<1;if(b.visible){const px=cl(d.tp.x/A,-.98,.98),f=mix(-Math.PI/2,Math.acos(px)-2*Math.PI,ease(a)),e=E(f);e.lerp(d.tp,a**4);b.position.set(e.x,.3+Math.sin(Math.PI*a)*1.0+(1-a)*.9,e.z);b.scale.setScalar(.15);coHop=.12}if(a>=1&&d.ts===0){d.ts=DS();d.t=0}});
- if(L.ph===2){const ev=[[.3,()=>dogs.forEach((d,i)=>label(d,pct(r.s1[i]),r.s1[i]>0&&r.s1[i]===Math.max(...r.s1)))],[2.4,()=>cut(r.k1)],[2.5,()=>r.k1.forEach(i=>{if(!r.s1[i])label(dogs[i],'0%, lucky tie')})],[3.4,()=>{lineup(r.k1);r.k1.forEach(i=>{set(dogs[i],gk(i,2),{ts:DS()});dogs[i].txt=''})}],[7.2,()=>r.k1.forEach(i=>label(dogs[i],pct(r.s2[i]),i===r.k2[0]))],[8.8,()=>cut(r.k2)],[8.9,()=>r.k2.forEach(i=>{if(!r.s2[i])label(dogs[i],'0%, lucky tie')})],[9.8,()=>{lineup(r.k2);r.k2.forEach(i=>{set(dogs[i],gk(i,3),{ts:DS()});dogs[i].txt=''})}],[14,()=>r.k2.forEach(i=>label(dogs[i],pct(r.s3[i]),i===r.win))],[15.2,()=>{cut([r.win]);party(dogs[r.win].p)}]];
+ if(L.ph===2){const ev=[[.3,()=>dogs.forEach((d,i)=>label(d,sl(r.s1[i],gk(i,1)),r.s1[i]>0&&r.s1[i]===Math.max(...r.s1)))],[2.4,()=>cut(r.k1)],[2.5,()=>r.k1.forEach(i=>{if(r.s1[i]*10<.05)label(dogs[i],'0 s, kept on a tie')})],[3.4,()=>{lineup(r.k1);r.k1.forEach(i=>{set(dogs[i],gk(i,2),{ts:DS()});dogs[i].txt=''})}],[7.2,()=>r.k1.forEach(i=>label(dogs[i],sl(r.s2[i],gk(i,2)),i===r.k2[0]))],[8.8,()=>cut(r.k2)],[8.9,()=>r.k2.forEach(i=>{if(r.s2[i]*10<.05)label(dogs[i],'0 s, kept on a tie')})],[9.8,()=>{lineup(r.k2);r.k2.forEach(i=>{set(dogs[i],gk(i,3),{ts:DS()});dogs[i].txt=''})}],[14,()=>r.k2.forEach(i=>label(dogs[i],sl(r.s3[i],gk(i,3)),i===r.win))],[15.2,()=>{cut([r.win]);party(dogs[r.win].p)}]];
   while(L.step<ev.length&&u>=ev[L.step][0])ev[L.step++][1]()}
  if(L.ph===3){const d=dogs[r.win],a=cl((u-.6)/2.2,0,1),b=balls[r.win];b.visible=a>0&&a<1;if(b.visible){const f=mix(-1.5*Math.PI,-2.5*Math.PI,ease(a)),e=E(f);e.lerp(d.p,(1-a)**5);b.position.set(e.x,.35+Math.sin(Math.PI*a)*.6+a*.9,e.z);b.scale.setScalar(.2)}if(u>2.8&&L.step===0){L.step=1;coHop=.35}if(u>6.2&&L.step===1){L.step=2;coHop=.5}setMind(u)}
  if(u>DUR[L.ph]){if(L.single){if(u>DUR[L.ph]+2)phase(L.ph)}else if(L.ph<3)phase(L.ph+1);else{L.r=(L.r+1)%4;phase(0)}}}
@@ -348,9 +477,9 @@ $('#speed').onclick=()=>{speed=speed===1?2:1;$('#speed').setAttribute('aria-pres
 function cheat(){if(ch!=='cheat')return;dogs.forEach((d,i)=>{if(i>5)return hide(d);const k=(i-ci+6)%6,me=k===0;d.c.copy(CO[[1,3,5,7,2,4][i]]);const s=me?2.1:.95,x=me?0:(k-3)*(tall?.82:1.1);set(d,CH[i][0],{ts:s,rot:-.8,txt:'',padOn:1});d.tp.set(x,0,me?1.1:-1.3);if(me)d.t=RM?3:0})}
 function enter(id,old){bgT.set(BG[id]);const wasL=L.on;L.on=id in BEAT||id==='auto';sayOn=false;if(!L.on)balls.forEach(b=>b.visible=false);coT=L.on?1.15:id==='road'?.75:0;
  dogs.forEach(d=>{d.txt='';if(d.drop&&!L.on){d.drop=false;d.y=0;hide(d);d.s=0}});
- if(L.on){if(!wasL)dogs.forEach(d=>{d.s=0;d.ts=0});if(id==='auto'){L.single=false;L.r=0;phase(0)}else{L.single=true;L.r=id==='learn'?0:3;phase(BEAT[id])}}
+ if(L.on){dogs.forEach(d=>{d.s=0;d.ts=0;d.drop=false;d.y=0;d.vy=0;d.txt=''});if(id==='auto'){L.single=false;L.r=0;phase(0)}else{L.single=true;L.r=id==='learn'||id==='write'?0:3;phase(BEAT[id])}}
  else if(id==='hero'||id==='road'){dogs.forEach((d,i)=>i?hide(d):(set(d,id==='hero'?'win_11':'handstand',{rot:-.75,padOn:id==='road'?1:0}),d.c.copy(CO[0]),d.tp.set(id==='road'?.45:0,0,0)))}
- else if(id==='exam'){dogs.forEach((d,i)=>{if(i>5)return hide(d);set(d,i<5?'win_'+[11,23,37,41,59][i]:'expert',{ts:tall?1.2:1.3,rot:-.85,padOn:1});d.c.copy(i<5?CO[i]:GREY);if(tall)d.tp.set(i<5?(i%3-1)*1.15+(i>2?.57:0):1.15,0,i<3?-.9:1.3),i>2&&(d.tp.x=(i-4)*1.15);else d.tp.set(i<5?(i-2.5)*1.05-.35:2.95,0,i<5?.15*Math.abs(i-2):.6);label(d,i<5?['97.3%','97.2%','97.6%','97.8%','97.0%'][i]:'Experts’: 0%',i<5)});party(new T.Vector3(-.5,0,0))}
+ else if(id==='exam'){dogs.forEach((d,i)=>{if(i>5)return hide(d);set(d,i<5?'win_'+[11,23,37,41,59][i]:'expert',{ts:tall?1.2:1.3,rot:-.85,padOn:1});d.c.copy(i<5?CO[i]:GREY);if(tall)d.tp.set(i<5?(i%3-1)*1.15+(i>2?.57:0):1.15,0,i<3?-.9:1.3),i>2&&(d.tp.x=(i-4)*1.15);else d.tp.set(i<5?(i-2.5)*1.05-.35:2.95,0,i<5?.15*Math.abs(i-2):.6);label(d,i<5?['9.7 s','9.7 s','9.8 s','9.8 s','9.7 s'][i]:'Built-in reward: 0 s, sits',i<5)});party(new T.Vector3(-.5,0,0))}
  else if(id==='cheat'){cheat()}
  else dogs.forEach(hide);
  if(!old)dogs.forEach(d=>{d.p.copy(d.tp)});
