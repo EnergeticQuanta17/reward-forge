@@ -12,6 +12,9 @@ class FitnessSpec(BaseModel):
     # Value assigned to every step after an early termination when fitness is scored over the full horizon
     # (GPU envs). None -> the worker uses min(worst value observed, 0).
     termination_value: Optional[float] = None
+    # Optional graded per-step "how close to the goal" in [0, 1] (GPU envs). Only breaks ties between candidates with
+    # the same fitness (e.g. all 0) in successive halving; never counts as fitness.
+    progress_expression: Optional[str] = None
 
 
 class RewardTerm(BaseModel):

@@ -20,7 +20,7 @@ import json, sys
 from pathlib import Path
 name, seed, steps, d = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), Path(sys.argv[4])
 fit = json.loads(Path("scripts/forge_goals/g1-handstand-hold.fitness.json").read_text())
-horizon = {"G1HandstandHold": 500, "G1Handstand": 750, "G1HandstandHoldV2": 500, "G1HandstandV2": 750}[name]
+horizon = {"G1HandstandHold": 500, "G1Handstand": 750, "G1HandstandHoldV2": 500, "G1HandstandV2": 750, "G1HandstandV3": 750}[name]
 spec = {"env_id": f"Playground-{name}", "output_dir": str(d.resolve()), "seed": seed, "num_envs": 8192, "reward": None,
         "fitness": {"per_step_expression": fit["per_step_expression"], "aggregate": fit["aggregate"]},
         "eval": {"seeds": [11, 23, 37, 41, 59], "horizon": horizon, "video": True}, "require_gpu": True,

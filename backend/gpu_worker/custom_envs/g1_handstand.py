@@ -85,6 +85,7 @@ def default_config() -> config_dict.ConfigDict:
         wrist_damping=None,       # None = Playground's 0.2 (V2: 2.0)
         arm_vel_gate=False,       # True: arm_vel cost x orientation term (0 upright, 1 inverted), so kick-up arm swings
                                   # are free while handstand chatter is still penalised (G1HandstandV2)
+        elbow_z_min=None,         # V3: end the episode when an elbow gets this close to the floor (forearm stand)
         impl="warp",
         naconmax=24 * 8192,
         njmax=29 * 2 + 24 * 4,
@@ -108,6 +109,16 @@ def kickup_config_v2() -> config_dict.ConfigDict:
     # policy just fell over backwards in ~1 s. Gate the cost by inversion instead.
     cfg = _v2(kickup_config())
     cfg.arm_vel_gate = True
+    return cfg
+
+
+def kickup_config_v3() -> config_dict.ConfigDict:
+    # Job 310 turned the kick-up into a forearm stand: forearms have no floor contact, so the elbows sank 3 cm into it.
+    # V3 ends the episode when an elbow joint is below 0.20 m (clean hold of job 307: 0.34 m, forearm stand of job 310: 0.15 m) and, once inverted, charges
+    # for bent elbows (1.55 rad = straight).
+    cfg = kickup_config_v2()
+    cfg.elbow_z_min = 0.20
+    cfg.reward_config.scales.elbow = -0.3
     return cfg
 
 
@@ -153,6 +164,8 @@ class G1Handstand(g1_base.G1Env):
         self._head_site = m.site("head").id
         self._feet_sites = np.array([m.site(n).id for n in consts.FEET_SITES])
         self._pose_ids = jp.arange(15)  # legs (12) + waist (3)
+        self._elbow_bodies = np.array([m.body(f"{s}_elbow_link").id for s in ("left", "right")])
+        self._elbow_q = np.array([m.joint(f"{s}_elbow_joint").qposadr[0] for s in ("left", "right")])
         self._arm_dof = jp.arange(6 + 15, 6 + 29)  # qvel indices of the 14 arm joints
 
         def adr(name):
@@ -253,6 +266,8 @@ class G1Handstand(g1_base.G1Env):
             done |= pelvis_z < 0.3
         else:
             done |= pelvis_z < 0.2
+        if self._config.elbow_z_min is not None:
+            done |= jp.any(data.xpos[self._elbow_bodies, 2] < self._config.elbow_z_min)
         if self._config.terminate_upright:
             done |= self._up_z(data) > 0.3
         if self._config.terminate_shin:
@@ -304,6 +319,7 @@ class G1Handstand(g1_base.G1Env):
             "pose": jp.sum(jp.square(q[self._pose_ids] - self._ref_pose[self._pose_ids])),
             "action_rate": jp.sum(jp.square(action - info["last_act"])),
             "dof_pos_limits": jp.sum(out_of_limits),
+            "elbow": jp.sum(jp.square(data.qpos[self._elbow_q] - 1.55)) * jp.square(0.5 * (1.0 - up_z)),
             "arm_vel": jp.sum(jp.square(data.qvel[self._arm_dof]))
                        * (jp.square(0.5 * (1.0 - up_z)) if self._config.arm_vel_gate else 1.0),
         }
@@ -318,6 +334,12 @@ class G1HandstandHoldV2(G1Handstand):
 
 class G1HandstandKickupV2(G1Handstand):
     def __init__(self, config: config_dict.ConfigDict = kickup_config_v2(),
+                 config_overrides: Optional[Dict[str, Union[str, int, list[Any]]]] = None):
+        super().__init__(config=config, config_overrides=config_overrides)
+
+
+class G1HandstandKickupV3(G1Handstand):
+    def __init__(self, config: config_dict.ConfigDict = kickup_config_v3(),
                  config_overrides: Optional[Dict[str, Union[str, int, list[Any]]]] = None):
         super().__init__(config=config, config_overrides=config_overrides)
 

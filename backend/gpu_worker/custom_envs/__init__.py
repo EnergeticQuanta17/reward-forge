@@ -21,6 +21,7 @@ PPO["G1HandstandHold"] = dict(_G1_PPO, num_timesteps=100_000_000)
 PPO["G1Handstand"] = dict(_G1_PPO)
 PPO["G1HandstandHoldV2"] = dict(_G1_PPO, num_timesteps=100_000_000)
 PPO["G1HandstandV2"] = dict(_G1_PPO)
+PPO["G1HandstandV3"] = dict(_G1_PPO)
 
 
 def ensure_registered() -> None:
@@ -33,4 +34,5 @@ def ensure_registered() -> None:
     locomotion.register_environment("G1Handstand", h.G1HandstandKickup, h.kickup_config)
     locomotion.register_environment("G1HandstandHoldV2", h.G1HandstandHoldV2, h.default_config_v2)
     locomotion.register_environment("G1HandstandV2", h.G1HandstandKickupV2, h.kickup_config_v2)
+    locomotion.register_environment("G1HandstandV3", h.G1HandstandKickupV3, h.kickup_config_v3)
     _DONE = True

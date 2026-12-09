@@ -141,6 +141,10 @@ def aggregate_fitness_full_horizon(observed, horizon: int, terminated: bool, agg
     return float((v.sum() + n_pad * fill) / (v.size + n_pad))
 
 
+# The graded progress rides along in the fitness rollout as a second term, too small to change the fitness value.
+PROGRESS_WEIGHT = 1e-9
+
+
 def run_fitness_eval(fitness_env, make_policy, params, seeds: List[int], horizon: int, policy_obs_key: Optional[str],
                      fit_spec: Dict[str, Any]) -> Dict[str, Any]:
     """Contract fitness on the GPU env. ``fitness_env`` is the env with a reward injector in ``replace`` mode whose
@@ -149,7 +153,8 @@ def run_fitness_eval(fitness_env, make_policy, params, seeds: List[int], horizon
     take the termination fill value (see ``aggregate_fitness_full_horizon``), so ``mean`` / ``sum`` / ``final`` no
     longer reward falling early."""
     import numpy as np
-    ev = run_eval(fitness_env, make_policy, params, seeds, horizon, policy_obs_key, ["fitness"])
+    names = list(getattr(fitness_env, "reward_terms", ["fitness"]))
+    ev = run_eval(fitness_env, make_policy, params, seeds, horizon, policy_obs_key, names)
     agg = fit_spec.get("aggregate", "mean")
     per_seed = []
     for i, seed in enumerate(seeds):
@@ -162,6 +167,9 @@ def run_fitness_eval(fitness_env, make_policy, params, seeds: List[int], horizon
                          "termination_fill": round(termination_fill_value(obs_vals, fit_spec), 4) if term else None,
                          "length": int(ev["length"][i]), "terminated": term})
     vals = [e["fitness"] for e in per_seed]
-    return {"per_step_expression": fit_spec["per_step_expression"], "aggregate": agg, "horizon": int(horizon),
+    progress = None
+    if "progress" in names:    # mean over the full horizon, 0 after a fall; weight undone here
+        progress = round(float(np.mean(ev["term_sums"]["progress"])) / PROGRESS_WEIGHT / horizon, 4)
+    return {"progress_mean": progress, "per_step_expression": fit_spec["per_step_expression"], "aggregate": agg, "horizon": int(horizon),
             "protocol": "full_horizon_with_termination_fill", "episodes": per_seed,
             "mean": round(float(np.mean(vals)), 4), "std": round(float(np.std(vals)), 4)}

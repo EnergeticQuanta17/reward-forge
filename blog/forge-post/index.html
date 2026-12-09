@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handstands From One Sentence</title>
+<meta name="claude:search" content="An animated 3D tour of a robot dog learning to stand up from one sentence. Scroll, or press Play the tour, to follow the loop: an AI coach writes scorecards, eight dogs practise, half are cut, the coach learns and tries again. Includes robots that cheat and a humanoid handstand. Bright colour-field studio scenes; Reward Forge, reinforcement learning explainer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+/* VOICE occasion: a playful guided tour, for anyone
+   IDEA a toy robot-dog training school on seamless coloured photo-studio paper; first and last rooms are the author's cream notebook paper
+   PICTURE the real robots in 3D, replaying recorded runs, on a giant loop-shaped track
+   COLOUR notebook cream at both ends; sky, mint, coral, lilac fields; plum ink; tomato dog
+   TYPE Dela Gothic One + Figtree
+   LAYOUT full-screen stage, short text at left on a laptop; stage above, card below on a phone */
+:root{color-scheme:light;--ink:#25123d;--bg:#f6f4ee;--red:#f2452f}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;transition:background .9s}
+#stage{position:fixed;inset:0;z-index:0}
+#stage canvas{display:block;width:100%;height:100%}
+#labels{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden}
+#labels>*{position:absolute;left:0;top:0;white-space:nowrap;opacity:0;transition:opacity .3s;will-change:transform}
+#labels>.on{opacity:1}
+.tagl{background:#fff;color:var(--ink);font:700 15px/1 Figtree,sans-serif;padding:7px 10px;border-radius:99px}
+.tagl.good{background:var(--ink);color:#fff;font-size:19px}
+.pill{background:#ffffffb0;font:700 15px/1 Figtree,sans-serif;padding:9px 14px;border-radius:99px}
+.pill.act{background:var(--ink);color:#fff}
+.mind{background:#fff;border-radius:4px 20px 20px 20px;padding:14px 18px;font:500 15px/1.35 Figtree,sans-serif;white-space:normal!important;width:min(280px,82vw)}
+.mind p{margin:0;min-height:2.7em;font-weight:600}
+.mind p.idea{color:#c22a16}
+.mind b,.mind .rows,.mind strong{display:none}
+.mind.card b{display:block;font-size:13px;margin:10px 0 2px}
+.mind.card .rows{display:block}
+.mind .rows div{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-top:1.5px solid #25123d1a}
+.mind s{text-decoration:none;transition:.4s}
+.mind em{display:inline-block;font-style:normal;font-weight:700;color:#fff;background:#f2452f;border-radius:8px;margin-left:8px;padding:0 7px;transform:scale(0);transition:transform .5s cubic-bezier(.3,1.9,.5,1);background:#c22a16}
+.mind.edit .ch s{text-decoration:line-through;text-decoration-thickness:2px;opacity:.5}
+.mind.edit em{transform:scale(1)}
+.mind:not(.edit) em{position:absolute}
+.mind.done strong{display:block;margin-top:10px;font-weight:700}
+main{position:relative;z-index:2;pointer-events:none}
+section{min-height:100svh;display:flex;align-items:center;padding:40px max(5vw,16px) 96px}
+.txt{pointer-events:auto;width:min(400px,31vw)}
+#hero .txt{width:min(540px,44vw)}
+h1,h2{font-family:"Dela Gothic One",Impact,sans-serif;font-weight:400;line-height:1.08;letter-spacing:-.01em;margin:0 0 16px;text-wrap:balance}
+h1{font-size:clamp(34px,4.6vw,64px)}
+h2{font-size:clamp(27px,2.8vw,40px)}
+p{margin:0 0 14px}
+.wish{font-size:20px;font-weight:600;background:#fff;border-radius:20px 20px 20px 4px;padding:14px 18px;display:block;margin-bottom:18px}
+button{font:700 16px/1 Figtree,sans-serif;color:var(--ink);background:#fff;border:0;border-radius:99px;min-height:44px;padding:0 18px;cursor:pointer;box-shadow:inset 0 0 0 1.5px #25123d26}
+button:hover{background:#efeaf4}
+button[aria-pressed=true],button.main{background:var(--ink);color:#fff}
+button.main:hover{background:var(--red)}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+#load{font-size:15px;font-weight:600;margin:14px 0 0;min-height:1.5em}
+#load progress{width:140px;accent-color:var(--ink);vertical-align:middle;margin-right:8px}
+.rounds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:end;margin:6px 0 14px}
+.rounds button{background:none;box-shadow:none;border-radius:12px;padding:6px 2px;display:grid;gap:6px;justify-items:center;font-size:14px;color:var(--ink)}
+.rounds i{display:flex;width:100%;height:110px;align-items:end;background:#ffffff70;border-radius:10px;overflow:hidden}
+.rounds i b{display:block;width:100%;background:#fff}
+.rounds [aria-pressed=true] i b{background:var(--ink)}
+.rounds span{font-size:17px}
+.two{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 14px;align-items:baseline;margin:0 0 14px}
+.two b{font:400 34px/1.15 "Dela Gothic One",Impact,sans-serif;text-align:right}
+.sm{font-size:14.5px}
+.clip{display:block;width:100%;border-radius:14px;margin:4px 0 10px;background:#ddd;aspect-ratio:4/3;object-fit:cover}
+.ask{display:grid;gap:4px;margin:16px 0 0;min-height:118px;background:#fff;border-radius:20px;padding:14px 18px}
+.ask b{font-size:19px;line-height:1.25}
+.road{list-style:none;margin:0 0 16px;padding:0}
+.road li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;padding:5px 0;line-height:1.35}
+.road li::before{content:"";width:18px;height:18px;margin-top:3px;border-radius:50%;border:3px solid var(--ink)}
+.road .d::before{background:var(--ink)}
+.road .n::before{background:linear-gradient(90deg,var(--ink) 50%,#0000 50%)}
+details{font-size:14.5px;max-width:100%}
+summary{cursor:pointer;font-weight:700;padding:11px 0}
+details ul{margin:0;padding-left:18px;overflow-wrap:anywhere}
+#bar{position:fixed;z-index:4;right:max(16px,2vw);bottom:16px;display:flex;gap:8px}
+#dots{position:fixed;z-index:4;right:10px;top:50%;transform:translateY(-50%);display:grid}
+#dots a{width:24px;height:24px;display:grid;place-items:center}
+#dots a::after{content:"";width:9px;height:9px;border-radius:9px;background:var(--ink);opacity:.35;transition:.3s}
+#dots a.on::after{height:24px;opacity:1}
+#fall{display:none;position:fixed;z-index:0;right:0;top:0;width:60vw;height:100svh;object-fit:cover}
+.nogl #fall{display:block}
+.nogl #bar,.nogl #dots{display:none}
+.nogl .txt{background:#fff;border-radius:22px;padding:20px}
+@media(max-width:899px){
+section{align-items:flex-end;padding:54svh 16px 28px}
+.txt,#hero .txt{width:100%;max-width:640px;margin:0 auto;background:#fff;border-radius:22px;padding:18px 18px 16px}
+h1{font-size:clamp(28px,7.4vw,44px)}
+h2{font-size:clamp(23px,5.6vw,34px)}
+h1,h2{margin-bottom:10px}
+body{font-size:16px}
+.wish{padding:0;font-size:17px;margin-bottom:12px}
+.txt button:not(.main):not(.rb){background:#efeaf4}
+.txt button[aria-pressed=true]:not(.rb){background:var(--ink)}
+.rounds i{height:64px;background:#efeaf4}
+.rounds i b{background:#b9aecb}
+.ask{padding:0;min-height:96px;margin-top:12px}
+#dots{display:none}
+#bar{top:10px;bottom:auto;right:10px}
+#bar button{min-height:40px;font-size:14px;padding:0 14px}
+#go{width:100%}
+.tagl{font-size:13px;padding:5px 7px}.tagl.good{font-size:15px}.pill{font-size:13px;padding:6px 9px}
+#fall{width:100%;height:54svh}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}body,#labels>*{transition:none}}
+</style>
+</head>
+<body>
+<video id="fall" src="media/go1-footstand-forge.mp4" muted loop playsinline controls preload="none"></video>
+<div id="stage" aria-hidden="true"></div><div id="labels" aria-hidden="true"></div>
+<main>
+<section id="hero"><div class="txt">
+<h1>How a robot dog learned to stand up from one sentence</h1>
+<span class="wish">“Stand up on the hind legs …”</span>
+<p>Nobody showed it how. An AI coach invented the training, kept what worked and tried again. Come and see the loop.</p>
+<button class="main" id="go">Play the tour</button>
+<p id="load"><progress id="pg" max="100" value="0"></progress><span id="pt">Bringing in the robots</span></p>
+</div></section>
+<section id="write"><div class="txt">
+<h2>The coach writes eight scorecards</h2>
+<p>An AI model running on a home PC reads the sentence and writes eight different ways to hand out points. One pays for a raised nose. One pays for height. One punishes wobbling.</p>
+<p>Each scorecard goes to its own dog.</p>
+</div></section>
+<section id="practise"><div class="txt">
+<h2>Eight dogs chase the points</h2>
+<p>Each dog practises in a simulator for 12.5 million tiny steps. All it knows is whether its points go up.</p>
+<p>These are the dogs’ real moves from round four, replayed. Most rear up, then topple over.</p>
+</div></section>
+<section id="score"><div class="txt">
+<h2>Half the class gets cut, twice</h2>
+<p>A simple judge checks every dog: for what share of ten seconds are you really up on your hind feet?</p>
+<p>The best four keep practising. Then the best two. Then one is left.</p>
+</div></section>
+<section id="learn"><div class="txt">
+<h2>The coach thinks, then rewrites</h2>
+<p>The scores go back to the coach with a report on every dog. It works out what went wrong, then edits the scorecard and hands it to a new class.</p>
+</div></section>
+<section id="auto"><div class="txt">
+<h2>Then it all goes round again</h2>
+<p>Four laps, 32 dogs. Round two cracked it, and the last two rounds couldn’t beat it. Pick a lap to watch.</p>
+<p class="sm">In the first two laps most dogs tied at 0%, so a few stayed in by luck. We’ve since fixed that: ties now go to whoever got closest.</p>
+<div class="rounds" id="rounds" role="group" aria-label="Choose a round"></div>
+<button id="speed" aria-pressed="false">Double speed</button>
+</div></section>
+<section id="exam"><div class="txt">
+<h2>The final exam: five fresh dogs, five passes</h2>
+<p>The winning scorecard had to work again from scratch, on five new dogs with twice the practice.</p>
+<div class="two"><b>97.4%</b><span>of the time standing, with the AI’s scorecard</span><b>0%</b><span>with the one experts wrote by hand. That dog just sits.</span></div>
+<p class="sm">Paying dogs by the judge’s own rule did slightly better, 98.3%, over four runs. On a second trick, the handstand, the AI tied the experts.</p>
+<p><b>Then a new wish: “Stand up tall like a meerkat.”</b> The coach cracked it in two rounds instead of four. Four fresh dogs stood 96.8% of the time. The experts’ scorecard: 0% again.</p>
+<video class="clip" src="media/go1-meerkat-forge.mp4" autoplay muted loop playsinline preload="metadata" aria-label="The meerkat dog standing upright on its hind legs"></video>
+</div></section>
+<section id="cheat"><div class="txt">
+<h2>Dogs cheat. A lot.</h2>
+<p>A robot does exactly what you pay for, so sloppy wishes backfire. Meet the cheats we caught.</p>
+<div class="row" id="cheats" role="group" aria-label="Choose a cheat"></div>
+<div class="ask"><span class="sm">We asked</span><b id="ca"></b><span id="cg"></span></div>
+</div></section>
+<section id="human"><div class="txt">
+<h2>Next pupil: a humanoid</h2>
+<p>Same simulator, much harder body. We wrote this scorecard ourselves.</p>
+<div class="row" id="gs" role="group" aria-label="Choose an attempt"></div>
+<div class="ask"><b id="gt"></b><span id="gd"></span></div>
+</div></section>
+<section id="road"><div class="txt">
+<h2>Where we are now</h2>
+<ul class="road">
+<li class="d">The loop runs by itself on one gaming graphics card</li>
+<li class="d">Dog stands up, beating the experts’ scorecard</li>
+<li class="d">Dog does a handstand, tying the experts</li>
+<li class="d">Dog stands like a meerkat, found in two rounds</li>
+<li class="d">Humanoid holds a handstand</li>
+<li class="n"><span><b>Now:</b> training the coach itself, by letting the dogs grade its scorecards. On tricks it has never seen, it went from 4 to 31 out of 100. Hand-written ones get 88, so there’s a way to go.</span></li>
+<li><span><b>Next:</b> open it to everyone on the web</span></li>
+</ul>
+<div class="row"><button class="main" id="again">Back to the start</button></div>
+<details><summary>Where the numbers come from</summary><ul>
+<li>The loop and exam: forge_2b6718d14e67 (job 262). Coach: qwen3.8-27b, run locally. The search took 3 h 36 min. Round scores use one training run each; the exam uses five, and the experts’ and judge’s-rule scores four.</li>
+<li>Handstand: 98.6% vs 98.7% (jobs 391, 226)</li>
+<li>Meerkat: forge_959add87c7fb (job 404), 2 rounds, 2 h 46 min. 96.8% vs 98.3% when paid by the judge’s rule (p = 0.29) vs 0% for the experts’ scorecard; four runs each. The fifth run of each arm here, and of the experts’ and judge’s-rule arms in the stand-up exam, was cut off by a timer bug in our code (since fixed), not by a training failure.</li>
+<li>Cheats: jobs 227, 249, 319, 321, 347</li>
+<li>Humanoid: jobs 307, 308, 309</li>
+<li>Training the coach (Qwen3-4B): warm start job 389 (4 → 14), then reinforcement learning job 392, tested in job 393 (14 → 31; better on 9 of 12 tricks, p = 0.012). 12 unseen tricks, 8 scorecards each. The warm-start examples were written by an AI that knew the judging rules, so the fair comparison is 31 vs 14, not vs 4. We checked the best runs for cheats: the dogs really do crouch and limp, though some walk in circles, which our scoring allows. Hand-written score: one run per trick (job 325).</li>
+</ul></details>
+</div></section>
+</main>
+<nav id="dots" aria-label="Chapters"></nav>
+<div id="bar"><button id="pause" aria-pressed="false">Pause</button><button id="tour" class="main">Play the tour</button></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),cl=(x,a,b)=>Math.min(b,Math.max(a,x)),mix=(a,b,t)=>a+(b-a)*t,ease=t=>t*t*(3-2*t);
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const SECS=[...document.querySelectorAll('section')],NAMES={hero:'Start',write:'Write',practise:'Practise',score:'Score',learn:'Learn',auto:'All four rounds',exam:'Final exam',cheat:'Cheats',human:'Humanoid',road:'Where we are'};
+const BG={hero:'#f6f4ee',write:'#8fd3ff',practise:'#8fd3ff',score:'#8fd3ff',learn:'#8fd3ff',auto:'#8fd3ff',exam:'#86e3b0',cheat:'#ff9a86',human:'#c9b6ff',road:'#f6f4ee'};
+$('#dots').innerHTML=SECS.map(s=>`<a href="#${s.id}" aria-label="${NAMES[s.id]}" title="${NAMES[s.id]}"></a>`).join('');
+let paused=RM,ch='',speed=1;
+
+/* ---- real results, forge_2b6718d14e67 ---- */
+const R=[
+{s1:[0,.0166,0,0,0,0,0,0],k1:[1,0,2,3],s2:{1:.1128,0:0,2:0,3:0},k2:[1,0],s3:{1:.6098,0:0}},
+{s1:[0,.0868,0,0,0,0,0,0],k1:[1,0,2,3],s2:{1:.1334,0:0,2:0,3:0},k2:[1,0],s3:{1:.9688,0:0}},
+{s1:[0,0,.0974,.1068,.0034,0,0,.054],k1:[3,2,7,4],s2:{2:.1296,3:.092,4:.0474,7:.036},k2:[2,3],s3:{2:.9642,3:.6506}},
+{s1:[.0912,.103,.0718,.0972,0,0,.0882,.1916],k1:[7,1,3,0],s2:{0:.0796,1:.1288,3:.3294,7:.569},k2:[7,3],s3:{3:.9594,7:.9082}}];
+R.forEach(r=>r.win=r.k2.reduce((a,b)=>r.s3[a]>=r.s3[b]?a:b));
+/* what the coach changed: each round's best scorecard vs the next round's (real reward terms, simplified names) */
+const MIND=[
+{see:'Several dogs kneel instead of standing. They still collect points.',idea:'Pay far more for standing tall.',rows:[['Nose up','0.5'],['Front paws up','0.3'],['Standing tall','0.2','1.5'],['Leaning over','−0.5']],out:'Best in next round: 97%'},
+{see:'Standing works now. But can dogs get there more easily?',idea:'Start with a low target and raise it.',rows:[['Nose up','0.5'],['Front paws up','0.3','0.5'],['Standing tall','1.5'],['Target height','53 cm','45 → 53 cm']],out:'Best in next round: 96%. No gain.'},
+{see:'The rising target helps dogs get up.',idea:'Now discourage jerky moves.',rows:[['Nose up','0.5'],['Front paws up','0.5'],['Standing tall','1.5'],['Jerky moves','0','−0.1']],out:'Best in next round: 96%. No gain.'},
+{see:'Four rounds done. Nothing beat round two.',idea:'Send round two’s scorecard to the final exam.',rows:[],out:''}];
+const pct=x=>x===0?'0%':x<.1?(x*100).toFixed(1)+'%':Math.round(x*100)+'%';
+$('#rounds').innerHTML=R.map((r,i)=>`<button class="rb" data-i="${i}" aria-pressed="false"><span>${pct(r.s3[r.win])}</span><i><b style="height:${r.s3[r.win]*100}%"></b></i>Round ${i+1}</button>`).join('');
+const CH=[['hop_belly','Belly flop','Hop on the spot!','It lies on its belly. All four paws are off the ground, so: full marks.'],
+['hop_face','Face plant','Hop. And no lying on your belly.','It balances on its face instead. 96%.'],
+['headstand','Headstand','Do a handstand, nose pointing down.','Nose: down. Dog: standing on its head.'],
+['knee','Knee walk','Stand up on your hind legs.','It strolls around on its knees.'],
+['lava','Lava','The floor is lava. Paws off!','Paws safe. Rest of the dog: in the lava.'],
+['statue','Statue','Don’t move a muscle.','It falls over and plays dead.']];
+const GS=[['g1_fall','Attempt 1','Kick up from standing: flop','We fined it for waving its arms. Every move cost points, so it learned nothing and fell over.'],
+['g1_kick','Attempt 2','Kick up from standing: nearly','Now it kicks up and stays up for a few seconds, leaning on one bent arm until it buckles.'],
+['g1_hold','Attempt 3','Start upside down: solved','Three robots trained, five tests each, and every one held the full ten seconds.']];
+$('#cheats').innerHTML=CH.map((c,i)=>`<button data-i="${i}">${c[1]}</button>`).join('');
+$('#gs').innerHTML=GS.map((c,i)=>`<button data-i="${i}">${c[1]}</button>`).join('');
+let ci=0,ciT=0,ciAuto=true,gi=2;
+const press=(sel,i)=>document.querySelectorAll(sel+' button').forEach((b,k)=>b.setAttribute('aria-pressed',k===i));
+function setCheat(i){ci=i;ciT=0;press('#cheats',i);$('#ca').textContent=CH[i][2];$('#cg').textContent=CH[i][3];if(W3)W3.cheat()}
+function setG(i){gi=i;press('#gs',i);$('#gt').textContent=GS[i][2];$('#gd').textContent=GS[i][3];if(W3)W3.g1t=RM?5:0}
+let W3=null;
+$('#cheats').onclick=e=>{const b=e.target.closest('button');if(b){ciAuto=false;setCheat(+b.dataset.i)}};
+$('#gs').onclick=e=>{const b=e.target.closest('button');if(b)setG(+b.dataset.i)};
+setCheat(0);setG(2);
+
+/* ---- tour ---- */
+const DWELL={hero:6,write:8,practise:8,score:19,learn:17,auto:45,exam:11,cheat:21,human:13};
+let touring=false,tt=0;
+const goTo=id=>$('#'+id).scrollIntoView({behavior:RM?'auto':'smooth',block:'start'});
+function setTour(on){touring=on;tt=0;$('#tour').textContent=on?'Stop the tour':'Play the tour'}
+function startTour(){if(paused)setPause(false);const i=SECS.findIndex(s=>s.id===ch);setTour(true);goTo(ch==='road'?'hero':ch==='hero'?'write':SECS[Math.max(0,i)].id)}
+function setPause(p){paused=p;$('#pause').textContent=p?'Play motion':'Pause';$('#pause').setAttribute('aria-pressed',p);if(p)setTour(false)}
+$('#go').onclick=startTour;$('#tour').onclick=()=>touring?setTour(false):startTour();
+$('#pause').onclick=()=>setPause(!paused);$('#again').onclick=()=>{setTour(false);goTo('hero')};
+['wheel','touchmove'].forEach(e=>addEventListener(e,()=>touring&&setTour(false),{passive:true}));
+addEventListener('keydown',e=>{if(touring&&['ArrowDown','ArrowUp','PageDown','PageUp',' ','Home','End','Escape'].includes(e.key)&&e.target.tagName!=='BUTTON')setTour(false)});
+if(RM)setPause(true);
+
+function findCh(){const m=innerHeight*.5;let id='hero';SECS.forEach(s=>{const r=s.getBoundingClientRect();if(r.top<=m)id=s.id});
+ if(id!==ch){const old=ch;ch=id;tt=0;document.body.style.background=BG[id];[...$('#dots').children].forEach((a,i)=>a.classList.toggle('on',SECS[i].id===id));if(W3)W3.enter(id,old)}}
+addEventListener('scroll',findCh,{passive:true});addEventListener('resize',findCh);findCh();
+
+/* ---- 3D ---- */
+const un=(s,T)=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new T(u.buffer)};
+function nogl(msg){document.body.classList.add('nogl');$('#pg').remove();$('#pt').textContent=msg;if(!RM){$('#fall').play().catch(()=>{})}}
+
+function build(D){
+const T=THREE,st=$('#stage'),ren=new T.WebGLRenderer({antialias:true});
+ren.setPixelRatio(Math.min(devicePixelRatio,innerWidth<900?1.5:2));ren.shadowMap.enabled=true;ren.shadowMap.type=T.PCFSoftShadowMap;st.appendChild(ren.domElement);
+const sc=new T.Scene(),cam=new T.PerspectiveCamera(30,1,.1,80),bg=new T.Color(BG[ch]),bgT=new T.Color(BG[ch]),INK=new T.Color('#25123d');
+sc.background=bg;
+sc.add(new T.HemisphereLight('#ffffff','#d9c8e8',1.9));
+const sun=new T.DirectionalLight('#fff6e6',2.3);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-7,right:7,top:7,bottom:-7,near:1,far:30});sun.shadow.bias=-.0006;sun.shadow.normalBias=.02;sun.position.set(-4,10,5);sc.add(sun,sun.target);
+const floorM=new T.MeshBasicMaterial({color:bg}),fl=new T.Mesh(new T.PlaneGeometry(200,200),floorM);fl.rotation.x=-Math.PI/2;sc.add(fl);
+const sh=new T.Mesh(new T.PlaneGeometry(200,200),new T.ShadowMaterial({color:'#25123d',opacity:.26,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));sh.rotation.x=-Math.PI/2;sh.position.y=.012;sh.receiveShadow=true;sc.add(sh);
+
+/* robots */
+function prep(rob){rob.bodies.forEach(b=>{b.L=new T.Matrix4().compose(new T.Vector3(...b.pos),new T.Quaternion(b.quat[1],b.quat[2],b.quat[3],b.quat[0]),new T.Vector3(1,1,1));
+ if(b.ax){b.A=new T.Vector3(...b.ax);b.J=new T.Vector3(...b.jp)}b.M=new T.Matrix4()});
+ rob.geo=rob.meshes.map(m=>{const v=un(m.v,Int16Array),f=un(m.f,Uint16Array),p=new Float32Array(v.length);for(let i=0;i<v.length;i++)p[i]=v[i]/10000;const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(p,3));g.setIndex(new T.BufferAttribute(f,1));return g})}
+prep(D.go1);prep(D.g1);
+for(const k in D.t){const x=D.t[k];x.a=un(x.d,Int16Array);x.w=x.a.length/x.n;const q=[3,4,5,6].map(i=>x.a[i]/32000);x.yaw=Math.atan2(2*(q[0]*q[3]+q[1]*q[2]),1-2*(q[2]*q[2]+q[3]*q[3]))}
+const N=8,q=new Float32Array(40),tm=new T.Matrix4(),tq=new T.Quaternion(),tv=new T.Vector3(),one=new T.Vector3(1,1,1);
+const dogM=new T.MeshStandardMaterial({color:'#fff',roughness:.5,flatShading:true});
+const inst=D.go1.bodies.map(b=>{const m=new T.InstancedMesh(D.go1.geo[b.mesh],dogM,N);m.castShadow=m.receiveShadow=true;m.frustumCulled=false;for(let i=0;i<N;i++)m.setColorAt(i,new T.Color('#fff'));sc.add(m);return m});
+const g1M=new T.MeshStandardMaterial({color:'#ffffff',roughness:.4,flatShading:true}),g1D=new T.MeshStandardMaterial({color:'#25123d',roughness:.5,flatShading:true});
+const g1=D.g1.bodies.map(b=>{const m=new T.Mesh(D.g1.geo[b.mesh],/hip_pitch|ankle|elbow|shoulder_pitch|wrist_yaw|waist/.test(b.name)?g1D:g1M);m.castShadow=m.receiveShadow=true;m.matrixAutoUpdate=false;m.frustumCulled=false;m.visible=false;sc.add(m);return m});
+function sample(x,t){const d=x.n/25,hold=x.n<250?1.1:.5,tt=cl(t%(d+hold),0,d-.04)*25,i=Math.min(x.n-1,Math.floor(tt)),j=Math.min(x.n-1,i+1),f=tt-i,w=x.w;
+ for(let k=0;k<w;k++){const s=k<3?1000:k<7?32000:5000;q[k]=mix(x.a[i*w+k],x.a[j*w+k],f)/s}}
+function fk(rob,base){rob.bodies.forEach((b,i)=>{if(i===0){tq.set(q[4],q[5],q[6],q[3]).normalize();b.M.compose(tv.set(0,0,q[2]),tq,one).premultiply(base)}
+ else{b.M.multiplyMatrices(rob.bodies[b.par].M,b.L);if(b.A)b.M.multiply(tm.makeRotationAxis(b.A,q[b.q]))}})}
+const SIM=new T.Matrix4().makeRotationX(-Math.PI/2),base=new T.Matrix4();
+function baseOf(p,rot,s,yaw){base.makeTranslation(p.x,p.y,p.z).multiply(tm.makeRotationY(rot)).multiply(tm.makeScale(s,s,s)).multiply(SIM).multiply(tm.makeRotationZ(-yaw))}
+
+const CO=['#f2452f','#ffd02e','#12b886','#ffffff','#ff7ac6','#7950f2','#ff922b','#0b7fab'].map(c=>new T.Color(c)),GREY=new T.Color('#9a93a8'),cDark=new T.Color();
+const lab=$('#labels'),mk=c=>{const e=document.createElement('div');e.className=c;lab.appendChild(e);return e};
+const pads=new T.CircleGeometry(.43,48);
+const dogs=[...Array(N)].map((_,i)=>{const pad=new T.Mesh(pads,new T.MeshBasicMaterial({color:CO[i]}));pad.rotation.x=-Math.PI/2;pad.position.y=.006;sc.add(pad);
+ return {i,key:'win_11',t:0,play:true,p:new T.Vector3(),tp:new T.Vector3(),s:0,ts:0,y:0,vy:0,drop:false,rot:-.9,c:CO[i].clone(),pad,padOn:0,lab:mk('tagl'),txt:''}});
+function set(d,key,o={}){if(d.key!==key){d.key=key;d.t=RM?5:0}Object.assign(d,{ts:1,play:true,drop:false,y:0,vy:0},o)}
+const hide=d=>{d.ts=0;d.txt='';d.padOn=0};
+function label(d,t,good){d.txt=t;d.lab.textContent=t;d.lab.classList.toggle('good',!!good)}
+
+/* coach */
+const coach=new T.Group(),mat=(c,r=.45)=>new T.MeshStandardMaterial({color:c,roughness:r}),add=(g,m,x,y,z,s)=>{const o=new T.Mesh(g,m);o.position.set(x,y,z);if(s)o.scale.set(...s);o.castShadow=true;coach.add(o);return o};
+const ball=new T.SphereGeometry(1,48,32);
+add(ball,mat('#ffffff'),0,0,0,[.62,.55,.56]);add(ball,mat('#25123d',.2),0,-.02,.2,[.5,.33,.4]);
+const eyes=[-1,1].map(s=>add(ball,new T.MeshBasicMaterial({color:'#9dfcff'}),s*.19,0,.585,[.075,.115,.04]));
+add(new T.SphereGeometry(.6,48,20,0,Math.PI*2,0,Math.PI*.42),mat('#f2452f'),0,.1,-.03,[1.02,.95,.96]);add(ball,mat('#d63520'),0,.3,.48,[.42,.045,.34]);add(ball,mat('#ffd02e'),0,.67,-.03,[.07,.06,.07]);
+add(new T.CapsuleGeometry(.24,.22,8,24),mat('#ffffff'),0,-.8,0);add(new T.TorusGeometry(.25,.035,12,40),mat('#f2452f'),0,-.66,0).rotation.x=Math.PI/2;add(ball,mat('#ffd02e'),0,-.82,.25,[.08,.08,.08]);
+const hands=[-1,1].map(s=>add(ball,mat('#25123d'),s*.62,-.75,.12,[.13,.13,.13]));
+const orbs=['#ffd02e','#12b886','#ff7ac6'].map(c=>add(ball,mat(c),0,0,0,[.08,.08,.08]));
+sc.add(coach);coach.scale.setScalar(0);let coS=0,coT=0,coHop=0;const coP=new T.Vector3();
+
+/* loop track */
+let A=4.4,B=3.1,tall=false;const loop=new T.Group();sc.add(loop);
+const ring=new T.Mesh(new T.RingGeometry(.93,1.07,128),new T.MeshBasicMaterial({color:'#fff',transparent:true,opacity:.55}));ring.rotation.x=-Math.PI/2;ring.position.y=.003;loop.add(ring);
+const cg=new T.BufferGeometry();cg.setAttribute('position',new T.Float32BufferAttribute([.2,0,0,-.1,0,-.13,-.03,0,0,.2,0,0,-.03,0,0,-.1,0,.13],3));
+const NC=36,chev=new T.InstancedMesh(cg,new T.MeshBasicMaterial({color:'#25123d',side:T.DoubleSide}),NC);chev.frustumCulled=false;loop.add(chev);
+const balls=[...Array(N)].map((_,i)=>{const m=new T.Mesh(ball,mat('#fff',.3));m.material.color.copy(CO[i]);m.castShadow=true;m.visible=false;sc.add(m);return m});
+const pills=[['Write',-Math.PI/2-.5],['Practise',-Math.PI/2-1.12],['Score',-Math.PI/2+1.12],['Learn',-Math.PI/2+.5]].map(([t,f])=>{const e=mk('pill');e.textContent=t;return {e,f}}),mind=mk('mind');let sayOn=false,mr=-1;
+function setMind(u){const m=MIND[L.r],t=u-2.8;sayOn=t>0;if(!sayOn)return;
+ if(mr!==L.r){mr=L.r;mind.innerHTML='<p></p>'+(m.rows.length?'<b>Points for</b><div class="rows">'+m.rows.map(x=>`<div class="${x[2]?'ch':''}"><span>${x[0]}</span><span><s>${x[1]}</s>${x[2]?`<em>${x[2]}</em>`:''}</span></div>`).join('')+'</div><strong></strong>':'')}
+ const two=t>3.4,full=two?m.idea:m.see,n=Math.floor((two?t-3.4:t-.7)*34),p=mind.firstChild;p.className=two?'idea':'';p.textContent=t<.7||(two&&n<0)?'…'.repeat(1+Math.floor(t*4)%3):full.slice(0,Math.max(0,n))||'…';
+ mind.classList.toggle('card',t>5.2);mind.classList.toggle('edit',t>6.8);mind.classList.toggle('done',t>9.2);const o=mind.querySelector('strong');if(o)o.textContent=m.out}
+const E=(f,y=0)=>new T.Vector3(A*Math.cos(f),y,B*Math.sin(f));
+/* confetti */
+const NF=140,conf=new T.InstancedMesh(new T.PlaneGeometry(.07,.11),new T.MeshBasicMaterial({side:T.DoubleSide}),NF);conf.frustumCulled=false;sc.add(conf);
+const bits=[...Array(NF)].map((_,i)=>{conf.setColorAt(i,CO[i%8]);return {l:0,p:new T.Vector3(),v:new T.Vector3(),r:Math.random()*9}});
+function party(p){if(paused)return;bits.forEach(b=>{b.l=2.6+Math.random();b.p.copy(p);b.p.y+=.6;const a=Math.random()*6.28,k=.5+Math.random()*1.7;b.v.set(Math.cos(a)*k,2.6+Math.random()*2.6,Math.sin(a)*k)})}
+
+function padPos(n,k){/* slot k of n */
+ if(tall){if(n>4){const r=k<4?0:1,c=k%4;return new T.Vector3((c-1.5)*1.12,0,B-.55+r*1.25)}return new T.Vector3((k-(n-1)/2)*1.15,0,B+.2)}
+ if(n>4){const x=(k-(n-1)/2)*1.06;return new T.Vector3(x,0,B*Math.sqrt(1-(x/A)**2))}
+ return new T.Vector3((k-(n-1)/2)*1.35,0,B+.15)}
+const L={on:false,r:0,ph:0,u:0,step:0,single:true,left:8};
+const DS=()=>tall?1.15:1.4,DUR=[4.8,5.6,16.5,15];
+const gk=(i,s)=>`g${L.r}_${i}_r${s}`;
+function lineup(ids){L.left=ids.length;[...ids].sort((a,b)=>a-b).forEach((i,k)=>dogs[i].tp.copy(padPos(ids.length,k)))}
+function cut(keep){dogs.forEach((d,i)=>{if(!keep.includes(i)&&d.ts>0&&!d.drop){d.drop=true;d.vy=1.6;d.txt=''}})}
+function phase(p){L.ph=p;L.u=0;L.step=0;sayOn=false;mr=-1;mind.className='mind';balls.forEach(b=>b.visible=false);const r=R[L.r],all=[0,1,2,3,4,5,6,7];
+ pills.forEach((x,i)=>x.e.classList.toggle('act',i===p));press('#rounds',L.r);
+ if(p<3){lineup(all);dogs.forEach((d,i)=>{d.c.copy(CO[i]);d.rot=-.95;d.txt='';if(p===0){set(d,gk(i,1),{ts:0,play:false,t:0});d.s=0;d.p.copy(d.tp);d.padOn=1}else{const fresh=d.s<.05||d.drop;set(d,gk(i,1),{ts:DS(),t:RM?3:0,padOn:1});if(fresh)d.p.copy(d.tp)}})}
+ else{dogs.forEach((d,i)=>{if(i===r.win){d.c.copy(CO[i]);d.rot=-.95;set(d,gk(i,3),{ts:DS(),padOn:1});label(d,pct(r.s3[i]),1)}else if(d.ts>0&&!d.drop)cut([r.win])});lineup([r.win]);coHop=0}
+ if(paused){for(let k=0;k<DUR[p]*18;k++)stepL(.05);dogs.forEach(d=>{d.p.copy(d.tp);d.s=d.ts;if(d.drop)hide(d)})}}
+function stepL(dt){if(!L.on)return;L.u+=dt;const u=L.u,r=R[L.r];
+ if(L.ph===0)dogs.forEach((d,i)=>{const a=cl((u-.4-i*.3)/1.5,0,1),b=balls[i];b.visible=a>0&&a<1;if(b.visible){const px=cl(d.tp.x/A,-.98,.98),f=mix(-Math.PI/2,Math.acos(px)-2*Math.PI,ease(a)),e=E(f);e.lerp(d.tp,a**4);b.position.set(e.x,.3+Math.sin(Math.PI*a)*1.0+(1-a)*.9,e.z);b.scale.setScalar(.15);coHop=.12}if(a>=1&&d.ts===0){d.ts=DS();d.t=0}});
+ if(L.ph===2){const ev=[[.3,()=>dogs.forEach((d,i)=>label(d,pct(r.s1[i]),r.s1[i]>0&&r.s1[i]===Math.max(...r.s1)))],[2.4,()=>cut(r.k1)],[2.5,()=>r.k1.forEach(i=>{if(!r.s1[i])label(dogs[i],'0%, lucky tie')})],[3.4,()=>{lineup(r.k1);r.k1.forEach(i=>{set(dogs[i],gk(i,2),{ts:DS()});dogs[i].txt=''})}],[7.2,()=>r.k1.forEach(i=>label(dogs[i],pct(r.s2[i]),i===r.k2[0]))],[8.8,()=>cut(r.k2)],[8.9,()=>r.k2.forEach(i=>{if(!r.s2[i])label(dogs[i],'0%, lucky tie')})],[9.8,()=>{lineup(r.k2);r.k2.forEach(i=>{set(dogs[i],gk(i,3),{ts:DS()});dogs[i].txt=''})}],[14,()=>r.k2.forEach(i=>label(dogs[i],pct(r.s3[i]),i===r.win))],[15.2,()=>{cut([r.win]);party(dogs[r.win].p)}]];
+  while(L.step<ev.length&&u>=ev[L.step][0])ev[L.step++][1]()}
+ if(L.ph===3){const d=dogs[r.win],a=cl((u-.6)/2.2,0,1),b=balls[r.win];b.visible=a>0&&a<1;if(b.visible){const f=mix(-1.5*Math.PI,-2.5*Math.PI,ease(a)),e=E(f);e.lerp(d.p,(1-a)**5);b.position.set(e.x,.35+Math.sin(Math.PI*a)*.6+a*.9,e.z);b.scale.setScalar(.2)}if(u>2.8&&L.step===0){L.step=1;coHop=.35}if(u>6.2&&L.step===1){L.step=2;coHop=.5}setMind(u)}
+ if(u>DUR[L.ph]){if(L.single){if(u>DUR[L.ph]+2)phase(L.ph)}else if(L.ph<3)phase(L.ph+1);else{L.r=(L.r+1)%4;phase(0)}}}
+const BEAT={write:0,practise:1,score:2,learn:3};
+$('#rounds').onclick=e=>{const b=e.target.closest('button');if(b){L.r=+b.dataset.i;phase(0)}};
+$('#speed').onclick=()=>{speed=speed===1?2:1;$('#speed').setAttribute('aria-pressed',speed===2)};
+
+function cheat(){if(ch!=='cheat')return;dogs.forEach((d,i)=>{if(i>5)return hide(d);const k=(i-ci+6)%6,me=k===0;d.c.copy(CO[[1,3,5,7,2,4][i]]);const s=me?2.1:.95,x=me?0:(k-3)*(tall?.82:1.1);set(d,CH[i][0],{ts:s,rot:-.8,txt:'',padOn:1});d.tp.set(x,0,me?1.1:-1.3);if(me)d.t=RM?3:0})}
+function enter(id,old){bgT.set(BG[id]);const wasL=L.on;L.on=id in BEAT||id==='auto';sayOn=false;if(!L.on)balls.forEach(b=>b.visible=false);coT=L.on?1.15:id==='road'?.75:0;
+ dogs.forEach(d=>{d.txt='';if(d.drop&&!L.on){d.drop=false;d.y=0;hide(d);d.s=0}});
+ if(L.on){if(!wasL)dogs.forEach(d=>{d.s=0;d.ts=0});if(id==='auto'){L.single=false;L.r=0;phase(0)}else{L.single=true;L.r=id==='learn'?0:3;phase(BEAT[id])}}
+ else if(id==='hero'||id==='road'){dogs.forEach((d,i)=>i?hide(d):(set(d,id==='hero'?'win_11':'handstand',{rot:-.75,padOn:id==='road'?1:0}),d.c.copy(CO[0]),d.tp.set(id==='road'?.45:0,0,0)))}
+ else if(id==='exam'){dogs.forEach((d,i)=>{if(i>5)return hide(d);set(d,i<5?'win_'+[11,23,37,41,59][i]:'expert',{ts:tall?1.2:1.3,rot:-.85,padOn:1});d.c.copy(i<5?CO[i]:GREY);if(tall)d.tp.set(i<5?(i%3-1)*1.15+(i>2?.57:0):1.15,0,i<3?-.9:1.3),i>2&&(d.tp.x=(i-4)*1.15);else d.tp.set(i<5?(i-2.5)*1.05-.35:2.95,0,i<5?.15*Math.abs(i-2):.6);label(d,i<5?['97.3%','97.2%','97.6%','97.8%','97.0%'][i]:'Experts’: 0%',i<5)});party(new T.Vector3(-.5,0,0))}
+ else if(id==='cheat'){cheat()}
+ else dogs.forEach(hide);
+ if(!old)dogs.forEach(d=>{d.p.copy(d.tp)});
+ if(id==='human')W3&&(W3.g1t=RM?5:0)}
+
+/* camera */
+const V={cx:.5,cy:.5,dist:6,f:new T.Vector3(0,.5,0),el:.2,az:0};let W=1,H=1,mx=0,first=true;
+addEventListener('pointermove',e=>{if(e.pointerType==='mouse')mx=e.clientX/innerWidth-.5});
+function shot(){const wide=W>=900;let r=wide?[.4,.06,.97,.94]:[.02,.08,.98,.53],f=[0,.45,0],hw=.8,hh=.62,el=.16;
+ if(L.on){r=wide?[.31,.04,.98,.95]:[.02,.08,.98,.53];const n=L.left;if(n>4||L.ph===0||L.ph===3){f=[0,.7,tall?.6:.2];hw=tall?2.6:4.75;hh=tall?2.5:2.6;el=.42}else{f=[0,.55,B-.3];hw=n>2?2.8:1.9;hh=n>2?1.3:1.05;el=.22}}
+ if(ch==='exam'){f=[0,.45,.2];hw=tall?1.85:3.75;hh=tall?1.9:1.25;el=.24}
+ if(ch==='cheat'){f=[0,.6,.2];hw=tall?2.05:2.65;hh=1.3;el=.24}
+ if(ch==='human'){f=[0,.7,0];hw=.9;hh=.98;el=.1}
+ if(ch==='road'){f=[-.1,.75,-.1];hw=1.5;hh=1.05;el=.12}
+ const t=Math.tan(cam.fov*Math.PI/360),sw=r[2]-r[0],s=r[3]-r[1];return {cx:(r[0]+r[2])/2,cy:(r[1]+r[3])/2,f,el,dist:Math.max(hh/(t*s),hw/(t*sw*W/H))}}
+function size(){W=st.clientWidth;H=st.clientHeight;ren.setSize(W,H,false);cam.aspect=W/H;tall=W/H<1.1&&W<900;A=tall?2.35:4.4;B=tall?2.1:3.1;ring.scale.set(A,B,1);enter(ch,'x');first=true}
+new ResizeObserver(()=>{if(st.clientWidth!==W||Math.abs(st.clientHeight-H)>90)size();else if(st.clientHeight!==H){H=st.clientHeight;ren.setSize(W,H,false);cam.aspect=W/H}}).observe(st);
+const pj=new T.Vector3();function place(e,p,on){pj.copy(p).project(cam);const x=(pj.x+1)/2*W,y=(1-pj.y)/2*H;e.classList.toggle('on',on);if(on){const w=e.offsetWidth/2+6;e.style.transform=`translate(${cl(x,w,Math.max(w,W-w)).toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`}}
+let lf=0,clock=0,last=performance.now();
+function frame(now){requestAnimationFrame(frame);const rd=Math.min(.05,(now-last)/1000);last=now;const dt=paused?0:rd*(ch==='auto'?speed:1);clock+=dt;
+ const snap=first||RM,k=snap?1:1-Math.exp(-rd*3.2),k2=snap?1:1-Math.exp(-rd*5);
+ if(!paused){stepL(dt);if(ch==='cheat'&&ciAuto&&(ciT+=dt)>5)setCheat((ci+1)%6);if(W3)W3.g1t+=dt}
+ if(touring&&(tt+=rd)>(DWELL[ch]||9)){const i=SECS.findIndex(s=>s.id===ch);tt=0;if(i<SECS.length-1)goTo(SECS[i+1].id);if(i>=SECS.length-2)setTour(false)}
+ bg.lerp(bgT,k);floorM.color.copy(bg);
+ const s=shot();V.cx=mix(V.cx,s.cx,k);V.cy=mix(V.cy,s.cy,k);V.dist=mix(V.dist,s.dist,k);V.el=mix(V.el,s.el,k);V.f.lerp(tv.set(...s.f),k);
+ const az=(paused?0:Math.sin(clock*.25)*.1)+(RM?0:mx*.35);V.az=mix(V.az,az,k);
+ cam.position.set(V.f.x+Math.sin(V.az)*Math.cos(V.el)*V.dist,V.f.y+Math.sin(V.el)*V.dist,V.f.z+Math.cos(V.az)*Math.cos(V.el)*V.dist);cam.lookAt(V.f);
+ cam.setViewOffset(W,H,W*(.5-V.cx),H*(.5-V.cy),W,H);cam.updateMatrixWorld();
+ sun.position.set(V.f.x-4,10,V.f.z+5);sun.target.position.copy(V.f);
+ /* dogs */
+ dogs.forEach((d,i)=>{const x=D.t[d.key]||D.t.win_11;if(d.play||d.ts>0)d.t+=L.on&&L.ph===0?0:dt;d.p.lerp(d.tp,k2);d.s=mix(d.s,d.ts,k2);
+  if(d.drop){d.vy-=9*rd;d.y+=d.vy*rd;if(d.y<-1.3||RM){hide(d);d.s=0;d.drop=false;d.y=0}}
+  d.pad.position.x=d.p.x;d.pad.position.z=d.p.z;const ps=d.padOn?Math.max(d.s,L.on&&L.ph===0?.5:0)*(d.drop?1.15:1):0;d.pad.visible=ps>.02;d.pad.scale.setScalar(ps||.001);d.pad.material.color.copy(d.drop?INK:d.c).lerp(bg,d.drop?0:.35);
+  const vis=d.s>.02;if(vis){sample(x,d.t);tv.set(d.p.x,d.y,d.p.z);const bounce=d.s;baseOf({x:d.p.x,y:d.y+.02,z:d.p.z},d.rot+(d.drop?d.y*1.4:0),bounce,x.yaw);fk(D.go1,base)}
+  D.go1.bodies.forEach((b,j)=>{if(vis)inst[j].setMatrixAt(i,b.M);else inst[j].setMatrixAt(i,tm.makeScale(0,0,0));inst[j].setColorAt(i,/calf/.test(b.name)?INK:/hip/.test(b.name)?cDark.copy(d.c).lerp(INK,.35):d.c)});
+  place(d.lab,tall?tv.set(d.p.x,0,d.p.z+.4):tv.set(d.p.x,d.s*1.02+.08,d.p.z),!!d.txt&&!d.drop&&vis)});
+ inst.forEach(m=>{m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true});
+ /* humanoid */
+ const gv=ch==='human';g1.forEach(m=>m.visible=gv);if(gv&&W3){const x=D.t[GS[gi][0]];sample(x,W3.g1t);baseOf({x:0,y:0,z:0},-1.1,1,x.yaw);fk(D.g1,base);D.g1.bodies.forEach((b,j)=>g1[j].matrix.copy(b.M));g1.forEach(m=>m.matrixWorldNeedsUpdate=true)}
+ /* coach */
+ coS=mix(coS,coT,k2);coach.visible=coS>.02;coach.scale.setScalar(coS||.001);if(ch==='road')coP.set(-.85,1.0,-.4);else coP.set(0,1.45,-B);
+ coHop=Math.max(0,coHop-rd*.35);coach.position.set(coP.x,coP.y+Math.sin(clock*2)*.06+Math.abs(Math.sin(clock*9))*coHop,coP.z);coach.rotation.set(.12,Math.sin(clock*.7)*.22,Math.sin(clock*1.3)*.05);
+ const bl=clock%3.4<.13?.1:1;eyes.forEach(e=>e.scale.y=.115*bl);hands.forEach((h,i)=>h.position.y=-.72+Math.sin(clock*(L.on&&L.ph===0?11:2.4)+i*2)*.1);
+ /* loop */
+ const full=L.on&&(L.left>4||L.ph===0||L.ph===3);lf=mix(lf,full?1:0,k);ring.material.opacity=.55*lf;loop.visible=L.on&&lf>.03;if(L.on)for(let i=0;i<NC;i++){const f=-((i/NC)*Math.PI*2+clock*.16),e=E(f),n=E(f-.01),ph=((-f-Math.PI/2)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)/(Math.PI/2),near=Math.floor(ph)===L.ph;tq.setFromAxisAngle(tv.set(0,1,0),-Math.atan2(n.z-e.z,n.x-e.x));e.y=.0045;const z=(near?1:.55)*lf;chev.setMatrixAt(i,tm.compose(e,tq,tv.set(z,1,z)))}
+ chev.instanceMatrix.needsUpdate=true;
+ pills.forEach(p=>{const e=E(p.f,.1);if(Math.abs(Math.cos(p.f))<.7){e.x*=1.1}place(p.e,e,full&&!sayOn)});
+ {const on=sayOn&&L.on;mind.classList.toggle('on',on);if(on){const w=mind.offsetWidth,h=mind.offsetHeight;pj.set(coP.x+(tall?0:.85),coP.y+(tall?-.9:.5),coP.z).project(cam);let x=(pj.x+1)/2*W,y=(1-pj.y)/2*H;if(tall)x=W/2-w/2;mind.style.transform=`translate(${cl(x,10,W-w-10).toFixed(1)}px,${cl(tall?y:y-60,12,H-h-12).toFixed(1)}px)`}}
+ {const on=L.on&&L.ph===3&&sayOn;orbs.forEach((o,i)=>{o.visible=on;if(on){const a=clock*2.6+i*2.094;o.position.set(Math.cos(a)*.95,.35+Math.sin(a*2)*.12,Math.sin(a)*.95);o.scale.setScalar(.085)}});eyes.forEach((e,i)=>e.position.set((i?1:-1)*.19+(on?.05:0),on?.06:0,.585))}
+ bits.forEach((b,i)=>{if(b.l>0){b.l-=dt;b.v.y-=4*dt;b.v.multiplyScalar(1-dt*.7);b.p.addScaledVector(b.v,dt);if(b.p.y<.02)b.p.y=.02;tq.setFromEuler(new T.Euler(b.r+clock*5,b.r*2+clock*4,0));const z=Math.min(1,b.l);conf.setMatrixAt(i,tm.compose(b.p,tq,tv.set(z,z,z)))}else conf.setMatrixAt(i,tm.makeScale(0,0,0))});conf.instanceMatrix.needsUpdate=true;
+ ren.render(sc,cam);first=false}
+W3={enter,cheat,g1t:0,L};size();requestAnimationFrame(frame)}
+
+async function load(){
+ if(!window.THREE)throw new Error('3D library');
+ const r=await fetch('robots.json');if(!r.ok)throw new Error('HTTP '+r.status);
+ const TOT=1683191,rd=r.body.getReader(),parts=[];let n=0;
+ for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);n+=value.length;$('#pg').value=Math.min(100,n/TOT*100);$('#pt').textContent='Bringing in the robots, '+(n/1e6).toFixed(1)+' MB'}
+ const D=JSON.parse(await new Blob(parts).text());build(D);$('#load').textContent='Or just scroll.'}
+load().catch(e=>{console.error(e);nogl('The 3D robots couldn’t load here, so this is a video of one.')});
+}
+</script>
+</body>
+</html>

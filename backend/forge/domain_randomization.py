@@ -104,10 +104,12 @@ def plan_rungs(total_steps: int, n_candidates: int, rungs: int = 3) -> Optional[
     return plan
 
 
-def select_survivors(scores: Dict[str, float], direction: str = "maximize") -> Tuple[List[str], List[str]]:
-    """Keep the top ceil(n/2) candidates by fitness (ties broken by id for determinism)."""
+def select_survivors(scores: Dict[str, float], direction: str = "maximize",
+                     progress: Optional[Dict[str, float]] = None) -> Tuple[List[str], List[str]]:
+    """Keep the top ceil(n/2) candidates by fitness; ties go to the higher graded ``progress``, then to the id."""
+    progress = progress or {}
     sign = -1.0 if direction == "minimize" else 1.0
-    order = sorted(scores, key=lambda cid: (-sign * float(scores[cid]), cid))
+    order = sorted(scores, key=lambda cid: (-sign * float(scores[cid]), -float(progress.get(cid) or 0.0), cid))
     keep = max(1, int(math.ceil(len(order) / 2)))
     return order[:keep], order[keep:]
 

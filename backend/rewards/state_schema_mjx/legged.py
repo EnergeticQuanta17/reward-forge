@@ -229,6 +229,8 @@ register("Playground-G1Handstand", Legged(**_G1_HS),
 register("Playground-G1HandstandHoldV2", Legged(**_G1_HS),
          "As G1HandstandHold with box hands fitted to the hand mesh, wrist damping 2.0 and an arm-velocity cost; "
          "episode 500 steps.")
+register("Playground-G1HandstandV3", Legged(**_G1_HS),
+         "As G1HandstandV2, but elbows near the floor end the episode and bent elbows cost reward; 750 steps.")
 register("Playground-G1HandstandV2", Legged(**_G1_HS),
          "As G1Handstand (kick-up from standing) with the V2 hands, wrist damping and arm-velocity cost; 750 steps.")
 

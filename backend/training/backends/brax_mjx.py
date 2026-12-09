@@ -107,6 +107,8 @@ def build_job_spec(*, gpu_env_id: str, reward_spec: Optional[Dict[str, Any]], to
                            "aggregate": fitness.get("aggregate", "mean")}
         if fitness.get("termination_value") is not None:
             spec["fitness"]["termination_value"] = float(fitness["termination_value"])
+        if fitness.get("progress_expression"):
+            spec["fitness"]["progress_expression"] = str(fitness["progress_expression"])
     if command_override:
         spec["command_override"] = [float(v) for v in command_override]
     if num_evals:

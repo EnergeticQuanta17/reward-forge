@@ -290,3 +290,20 @@ def test_api_capabilities_lists_dr_support(client):
     assert "domain_randomization_support" in data and "successive_halving_envs" in data
     for env, s in sup.items():
         assert env.startswith("Playground-") and any(s.values())
+
+
+def test_select_survivors_breaks_ties_by_progress_not_fitness():
+    scores = {"a": 0.0, "b": 0.0, "c": 0.0, "d": 0.2}
+    assert D.select_survivors(scores, progress={"a": 0.1, "b": 0.3, "c": 0.8, "d": 0.0}) == (["d", "c"], ["b", "a"])
+
+
+def test_search_stop_needs_full_budget_unflagged_score(monkeypatch):
+    from forge.orchestrator import search_stop_candidate as stop
+    mk = lambda s, elim=False, sev=None: SimpleNamespace(score=s, evaluation={"halving": {"eliminated": elim}},
+                                                         flags=[SimpleNamespace(severity=sev)] if sev else [])
+    good = mk(0.96)
+    monkeypatch.delenv("FORGE_STOP_SCORE", raising=False)
+    assert stop([good]) is None
+    monkeypatch.setenv("FORGE_STOP_SCORE", "0.95")
+    assert stop([mk(0.94), mk(0.99, elim=True), mk(0.99, sev="high"), mk(None)]) is None
+    assert stop([mk(0.95), good]) is good

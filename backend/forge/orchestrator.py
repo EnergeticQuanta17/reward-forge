@@ -72,6 +72,18 @@ def best_meets_threshold(candidates: list, fitness: Any) -> bool:
 
 
 
+def search_stop_candidate(candidates: list, direction: str = "maximize") -> Any:
+    """The best full-budget candidate without a high-severity flag if it reached FORGE_STOP_SCORE, else None (or unset)."""
+    raw = os.getenv("FORGE_STOP_SCORE", "").strip()
+    if not raw:
+        return None
+    target, sign = float(raw), -1.0 if direction == "minimize" else 1.0
+    ok = [c for c in candidates if c.score is not None and sign * c.score >= sign * target
+          and not any(f.severity == "high" for f in (c.flags or []))
+          and not ((c.evaluation or {}).get("halving") or {}).get("eliminated")]
+    return max(ok, key=lambda c: sign * c.score) if ok else None
+
+
 MAX_INFRA_RETRIES = 2
 _INFRA_CRASH_MARKERS = (
     "work-horse terminated unexpectedly", "waitpid returned", "worker died", "shutdown imminent",
@@ -83,6 +95,11 @@ def is_infra_crash(reason: str) -> bool:
     """True when RQ reports the process died (signal/OOM) rather than the job raising."""
     r = (reason or "").lower()
     return any(m in r for m in _INFRA_CRASH_MARKERS)
+
+
+def validation_wait_timeout(val_timesteps: float, n_jobs: int) -> float:
+    """Seconds to wait for all validation jobs: the search rounds' per-job budget times the job count."""
+    return max(600.0, float(val_timesteps) / 200.0 * 3.0) * max(1, n_jobs)
 
 
 def pick_finalists(ranked: List[Any], max_finalists: int = 2) -> List[Any]:
@@ -637,10 +654,11 @@ class ForgeOrchestrator:
             alive = [c for c in alive if c.id in scores]
             if not alive:
                 break
-            kept, dropped = select_survivors(scores, direction)
+            progress = {cid: ev["progress_mean"] for cid, ev in evals.items() if ev.get("progress_mean") is not None}
+            kept, dropped = select_survivors(scores, direction, progress)
             prev = plan[r - 1]
             log["rungs"].append({"rung": r - 1, "cumulative_steps": prev["cumulative_steps"], "scores": scores,
-                                 "kept": kept, "eliminated": dropped, "direction": direction,
+                                 "progress": progress, "kept": kept, "eliminated": dropped, "direction": direction,
                                  "job_ids": {c.id: c.job_ids[-1] for c in alive}})
             for cid in dropped:
                 marks[cid] = {"eliminated": True, "eliminated_at_rung": r - 1,
@@ -825,7 +843,9 @@ class ForgeOrchestrator:
 
         all_val_jobs = [j for ids in treatment_job_ids.values() for j in ids] + [j for ids in arm_job_ids.values() for j in ids]
         await self._release_model(provider)
-        await self._wait_for_jobs(all_val_jobs)
+        # Same per-job budget as the search rounds, scaled by how many validation jobs run back to back.
+        # The 3600 s default killed the last seed of every 20-job validation (forges 250, 262, 404).
+        await self._wait_for_jobs(all_val_jobs, timeout=validation_wait_timeout(val_timesteps, len(all_val_jobs)))
 
         from policy_loop.study_statistics import summarize_condition
 
@@ -1370,6 +1390,22 @@ class ForgeOrchestrator:
 
                 if judge_uninformative(evaluated_this_gen):
                     self._mark_judge_uninformative(forge, gen)
+
+                # Search early stop: a full-budget, unflagged candidate already reached FORGE_STOP_SCORE, so more
+                # rounds cannot show much. Validation still runs on fresh seeds. Idempotent on resume.
+                stop = search_stop_candidate(
+                    [c for c in self.forge_store.list_candidates(forge_id) if c.status == "evaluated" and c.generation <= gen],
+                    forge.contract.fitness.direction)
+                if stop is not None and gen < total_generations - 1:
+                    settings = dict(forge.settings or {})
+                    settings["search_early_stop"] = {"after_generation": gen, "planned_generations": total_generations,
+                                                     "candidate_id": stop.id, "score": stop.score,
+                                                     "stop_score": float(os.environ["FORGE_STOP_SCORE"])}
+                    forge.settings = settings
+                    total_generations = gen + 1
+                    forge.total_generations = total_generations
+                    self.forge_store.update_forge(forge)
+                    break
 
                 # Step 2d: Reflection and next generation proposal. Skipped when the next
                 # generation already exists (forge resumed after a restart): re-seeding would

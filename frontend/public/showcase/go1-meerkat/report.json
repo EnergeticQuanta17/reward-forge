@@ -1,0 +1,3407 @@
+{
+  "forge_id": "forge_959add87c7fb",
+  "goal": "Stand up tall on the hind legs like a meerkat: trunk vertical with the nose up and the front legs off the ground",
+  "environment_id": "Playground-Go1Footstand",
+  "algorithm_id": "PPO",
+  "preset": "eureka",
+  "status": "completed",
+  "headline": "Forge reward scored 0.97 on fitness; no significant advantage over the fair baselines: fitness-direct baseline 0.98 (-1.6%, 95% CI [-0.05, +0.02], Holm-adjusted p=0.291); untargeted default reward 0.00 (+0.97, 95% CI [+0.93, +1.01], Holm-adjusted p=0.000) (4 training seeds per arm). Reference only (the untargeted default reward optimises a different objective): 0.00. Exploratory, not claim-ready.",
+  "created_at": "2026-12-08T18:04:41.530787Z",
+  "updated_at": "2026-12-08T20:50:15.984757Z",
+  "contract": {
+    "interpretation": "- Goal: meerkat stand, trunk vertical, nose up\n- Success: forward axis up, front feet clear, stable\n- Exploit: lying flat or flipping upside down\n- Constraint: front legs off ground, no falling\n- Note: env ends on fall; trunk height ~0.53m",
+    "fitness": {
+      "description": "Fraction of the episode spent standing up on the hind FEET: trunk nose pointing up (forward_vec z >= 0.8) AND trunk at least 0.45 m high. Playground's footstand keyframe has the trunk at 0.54 m; walking on the hind knees with the trunk upright sits at 0.34-0.40 m (fitness_direct, jobs 249) and must not count, nor lying on the back with the nose up.",
+      "per_step_expression": "1.0 if (state[\"forward_vec\"][2] >= 0.8 and state[\"torso_z\"] >= 0.45) else 0.0",
+      "aggregate": "mean",
+      "direction": "maximize",
+      "success_threshold": 0.5,
+      "termination_value": null,
+      "progress_expression": "0.5 * clip(state[\"forward_vec\"][2], 0.0, 1.0) + 0.5 * clip(state[\"torso_z\"] / 0.45, 0.0, 1.0)"
+    },
+    "ambiguities": [
+      "Does 'nose up' mean forward_vec[2] > 0.5 or strictly near 1.0?",
+      "Should front feet be completely off ground or just above 0.1m?",
+      "Is rear-leg stance (spread vs together) part of the goal?"
+    ],
+    "candidates": [
+      {
+        "label": "nose-up-pose",
+        "strategy": "Directly reward trunk x-axis pointing up and height",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "nose_up",
+            "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0)",
+            "weight": 1.0,
+            "intent": "Reward trunk forward axis pointing straight up"
+          },
+          {
+            "name": "trunk_height",
+            "expression": "clip(1.0 - abs(state[\"torso_z\"] - 0.53), 0.0, 1.0)",
+            "weight": 0.5,
+            "intent": "Keep trunk origin at target height 0.53m"
+          },
+          {
+            "name": "upright_stability",
+            "expression": "clip(1.0 - max(abs(state[\"base_ang_vel\"][0]), abs(state[\"base_ang_vel\"][1]), abs(state[\"base_ang_vel\"][2])), 0.0, 1.0)",
+            "weight": 0.3,
+            "intent": "Penalize rapid trunk angular motion"
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "front-lift",
+        "strategy": "Emphasize lifting front feet while keeping rear grounded",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "front_feet_up",
+            "expression": "clip(min(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 0.3) / 0.3",
+            "weight": 1.0,
+            "intent": "Reward both front feet off the ground"
+          },
+          {
+            "name": "rear_contact",
+            "expression": "clip((state[\"feet_contact\"][2] + state[\"feet_contact\"][3]) / 2.0, 0.0, 1.0)",
+            "weight": 0.5,
+            "intent": "Keep rear feet on the ground"
+          },
+          {
+            "name": "nose_up",
+            "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0)",
+            "weight": 0.8,
+            "intent": "Maintain trunk x-axis pointing upward"
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "potential-shaping",
+        "strategy": "Potential-based shaping on pose distance to target",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "pose_potential",
+            "expression": "clip(1.0 - max(abs(state[\"forward_vec\"][2] - 1.0), abs(state[\"torso_z\"] - 0.53), abs(state[\"feet_height\"][0] - 0.2), abs(state[\"feet_height\"][1] - 0.2)), 0.0, 1.0)",
+            "weight": 1.0,
+            "intent": "Reward closeness to full meerkat pose"
+          },
+          {
+            "name": "stability",
+            "expression": "clip(1.0 - norm2(state[\"base_ang_vel\"][0], state[\"base_ang_vel\"][1], state[\"base_ang_vel\"][2]), 0.0, 1.0)",
+            "weight": 0.4,
+            "intent": "Penalize angular velocity magnitude"
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "progress-threshold",
+        "strategy": "Stepwise bonuses for crossing pose milestones",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "nose_threshold",
+            "expression": "1.0 if state[\"forward_vec\"][2] > 0.5 else 0.0",
+            "weight": 0.5,
+            "intent": "Bonus when nose points above 45 degrees"
+          },
+          {
+            "name": "front_lift_threshold",
+            "expression": "1.0 if min(state[\"feet_height\"][0], state[\"feet_height\"][1]) > 0.1 else 0.0",
+            "weight": 0.5,
+            "intent": "Bonus when front feet are clearly lifted"
+          },
+          {
+            "name": "height_threshold",
+            "expression": "1.0 if state[\"torso_z\"] > 0.45 else 0.0",
+            "weight": 0.3,
+            "intent": "Bonus when trunk reaches target height"
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "joint-imitation",
+        "strategy": "Reward specific joint configurations for meerkat pose",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "hip_flexion",
+            "expression": "clip(1.0 - max(abs(state[\"joint_pos\"][0] + 0.5), abs(state[\"joint_pos\"][3] + 0.5)), 0.0, 1.0)",
+            "weight": 0.5,
+            "intent": "Front hips flexed to lift front legs"
+          },
+          {
+            "name": "thigh_extension",
+            "expression": "clip(1.0 - max(abs(state[\"joint_pos\"][1] - 0.3), abs(state[\"joint_pos\"][4] - 0.3)), 0.0, 1.0)",
+            "weight": 0.4,
+            "intent": "Front thighs in standing configuration"
+          },
+          {
+            "name": "nose_up",
+            "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0)",
+            "weight": 0.8,
+            "intent": "Keep trunk x-axis pointing up"
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "survival-pose",
+        "strategy": "Combine survival bonus with pose quality",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "alive",
+            "expression": "1.0",
+            "weight": 0.2,
+            "intent": "Constant survival bonus for staying upright"
+          },
+          {
+            "name": "pose_quality",
+            "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0) * 0.5 + clip(1.0 - max(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 1.0) * 0.3",
+            "weight": 1.0,
+            "intent": "Reward nose-up and front-feet-clear pose"
+          },
+          {
+            "name": "low_angular_vel",
+            "expression": "clip(1.0 - max(abs(state[\"base_ang_vel\"][0]), abs(state[\"base_ang_vel\"][1])), 0.0, 1.0)",
+            "weight": 0.3,
+            "intent": "Penalize roll and pitch angular velocity"
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "velocity-matching",
+        "strategy": "Reward matching target trunk velocity profile",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "zero_vel",
+            "expression": "clip(1.0 - max(abs(state[\"base_lin_vel\"][0]), abs(state[\"base_lin_vel\"][1]), abs(state[\"base_lin_vel\"][2])), 0.0, 1.0)",
+            "weight": 0.5,
+            "intent": "Reward keeping trunk stationary in space"
+          },
+          {
+            "name": "nose_up",
+            "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0)",
+            "weight": 1.0,
+            "intent": "Maintain trunk x-axis pointing upward"
+          },
+          {
+            "name": "front_clear",
+            "expression": "clip(1.0 - max(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 1.0)",
+            "weight": 0.6,
+            "intent": "Keep front feet off the ground"
+          }
+        ],
+        "parent_candidate_id": null
+      },
+      {
+        "label": "hierarchical-pose",
+        "strategy": "Hierarchical rewards for sub-goal achievement",
+        "base_reward_mode": "replace",
+        "terms": [
+          {
+            "name": "subgoal_nose",
+            "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0)",
+            "weight": 0.4,
+            "intent": "Primary: trunk x-axis pointing up"
+          },
+          {
+            "name": "subgoal_height",
+            "expression": "clip(1.0 - abs(state[\"torso_z\"] - 0.53), 0.0, 1.0)",
+            "weight": 0.3,
+            "intent": "Secondary: trunk at correct height"
+          },
+          {
+            "name": "subgoal_feet",
+            "expression": "clip(min(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 0.3) / 0.3",
+            "weight": 0.3,
+            "intent": "Tertiary: front feet lifted"
+          }
+        ],
+        "parent_candidate_id": null
+      }
+    ],
+    "training_timesteps": 500000,
+    "native_command": null,
+    "native_command_rationale": "",
+    "domain_randomization": null,
+    "successive_halving": null
+  },
+  "provenance": {
+    "engine": "local",
+    "llm_provider": "local",
+    "prompt_version": "forge-v2",
+    "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+    "usage": {
+      "prompt_tokens": 101768,
+      "completion_tokens": 40089,
+      "total_tokens": 141857,
+      "cost_usd": 0.0
+    }
+  },
+  "best_candidate": {
+    "id": "forge_959add87c7fb_c_g2_7",
+    "forge_id": "forge_959add87c7fb",
+    "generation": 2,
+    "parent_id": null,
+    "label": "threshold-reward",
+    "strategy": "New strategy using a threshold-based reward that only gives credit when the agent is close to the target height and pose.",
+    "base_reward_mode": "replace",
+    "terms": [
+      {
+        "name": "threshold_reward",
+        "expression": "clip((state[\"torso_z\"] - 0.45) / 0.08, 0.0, 1.0) * clip(state[\"forward_vec\"][2], 0.0, 1.0)",
+        "weight": 3.0,
+        "intent": ""
+      },
+      {
+        "name": "front_feet_off",
+        "expression": "clip(min(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 0.2) / 0.2",
+        "weight": 1.0,
+        "intent": ""
+      },
+      {
+        "name": "alive_bonus",
+        "expression": "1.0",
+        "weight": 0.1,
+        "intent": ""
+      }
+    ],
+    "status": "evaluated",
+    "failure_reason": null,
+    "policy_id": "forge_forge_959add87c7fb_forge_959add87c7fb_c_g2_7",
+    "job_ids": [
+      "27655d0c-b980-4106-adfb-3e1f5ea271ae",
+      "5ceb4740-64f3-480a-8c89-0828be63eed5",
+      "f4c6c906-c4da-4478-9952-5e09eb9de9d4"
+    ],
+    "session_ids": [
+      "gpu-a0e4c04c86fd"
+    ],
+    "evaluation": {
+      "environment_id": "Playground-Go1Footstand",
+      "gpu_environment_id": "Playground-Go1Footstand",
+      "algorithm_id": "PPO",
+      "trainer_backend": "mjx",
+      "mjx_evaluation": {
+        "horizon": 500,
+        "seeds": [
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51
+        ],
+        "episodes": [
+          {
+            "seed": 42,
+            "return_native": 12.3827,
+            "return_shaped": 40.2103,
+            "length": 500,
+            "terminated": false,
+            "term_sums": {
+              "alive_bonus": 1.0,
+              "front_feet_off": 9.886,
+              "threshold_reward": 29.3244
+            }
+          },
+          {
+            "seed": 43,
+            "return_native": 12.0533,
+            "return_shaped": 40.1756,
+            "length": 500,
+            "terminated": false,
+            "term_sums": {
+              "alive_bonus": 1.0,
+              "front_feet_off": 9.8881,
+              "threshold_reward": 29.2875
+            }
+          },
+          {
+            "seed": 44,
+            "return_native": 12.5934,
+            "return_shaped": 40.1727,
+            "length": 500,
+            "terminated": false,
+            "term_sums": {
+              "alive_bonus": 1.0,
+              "front_feet_off": 9.888,
+              "threshold_reward": 29.2848
+            }
+          },
+          {
+            "seed": 45,
+            "return_native": 12.0398,
+            "return_shaped": 40.205,
+            "length": 500,
+            "terminated": false,
+            "term_sums": {
+              "alive_bonus": 1.0,
+              "front_feet_off": 9.8928,
+              "threshold_reward": 29.3122
+            }
+          },
+          {
+            "seed": 46,
+            "return_native": 11.7377,
+            "return_shaped": 40.2156,
+            "length": 500,
+            "terminated": false,
+            "term_sums": {
+              "alive_bonus": 1.0,
+              "front_feet_off": 9.8874,
+              "threshold_reward": 29.3282
+            }
+          },
+          {
+            "seed": 47,
+            "return_native": 11.7535,
+            "return_shaped": 40.2198,
+            "length": 500,
+            "terminated": false,
+            "term_sums": {
+              "alive_bonus": 1.0,
+              "front_feet_off": 9.8917,
+              "threshold_reward": 29.3281
+            }
+          },
+          {
+            "seed": 48,
+            "return_native": 12.0228,
+            "return_shaped": 40.1996,
+            "length": 500,
+            "terminated": false,
+            "term_sums": {
+              "alive_bonus": 1.0,
+              "front_feet_off": 9.8898,
+              "threshold_reward": 29.3098
+            }
+          },
+          {
+            "seed": 49,
+            "return_native": 11.9151,
+            "return_shaped": 40.2235,
+            "length": 500,
+            "terminated": false,
+            "term_sums": {
+              "alive_bonus": 1.0,
+              "front_feet_off": 9.8912,
+              "threshold_reward": 29.3324
+            }
+          },
+          {
+            "seed": 50,
+            "return_native": 11.9123,
+            "return_shaped": 40.1849,
+            "length": 500,
+            "terminated": false,
+            "term_sums": {
+              "alive_bonus": 1.0,
+              "front_feet_off": 9.8903,
+              "threshold_reward": 29.2946
+            }
+          },
+          {
+            "seed": 51,
+            "return_native": 12.0858,
+            "return_shaped": 40.1988,
+            "length": 500,
+            "terminated": false,
+            "term_sums": {
+              "alive_bonus": 1.0,
+              "front_feet_off": 9.8847,
+              "threshold_reward": 29.3142
+            }
+          }
+        ],
+        "mean_return_native": 12.0496,
+        "mean_return_shaped": 40.2006,
+        "std_return_native": 0.2511,
+        "mean_length": 500.0,
+        "termination_rate": 0.0,
+        "wall_clock_s": 5.49,
+        "native_return_definition": "sum of the env's own reward over the episode (original_reward when a custom reward is injected)"
+      },
+      "training_compute": {
+        "trainer_backend": "mjx",
+        "device": "cuda:0",
+        "n_envs": 8192,
+        "vec_env": "jax-vmap",
+        "steps_per_s": 355599
+      },
+      "provenance": {
+        "backend": "brax_mjx",
+        "versions": {
+          "jax": "0.12.1",
+          "jaxlib": "0.12.1",
+          "jax-cuda13-plugin": "0.12.1",
+          "mujoco": "4.0.1",
+          "mujoco-mjx": "4.0.1",
+          "brax": "0.14.2",
+          "playground": "0.2.0",
+          "flax": "0.12.12",
+          "numpy": "2.5.5"
+        },
+        "gpu": {
+          "backend": "gpu",
+          "device": "cuda:0",
+          "device_kind": "NVIDIA GeForce RTX 5070 Ti",
+          "platform": "gpu"
+        },
+        "num_envs": 8192,
+        "seed": 2042,
+        "ppo_hyperparameters": {
+          "action_repeat": 1,
+          "batch_size": 256,
+          "discounting": 0.97,
+          "entropy_cost": 0.01,
+          "episode_length": 500,
+          "learning_rate": 0.0003,
+          "max_grad_norm": 1.0,
+          "normalize_observations": true,
+          "num_envs": 8192,
+          "num_evals": 5,
+          "num_minibatches": 32,
+          "num_resets_per_eval": 10,
+          "num_timesteps": 25000000,
+          "num_updates_per_batch": 4,
+          "reward_scaling": 1.0,
+          "unroll_length": 20,
+          "seed": 2042
+        },
+        "ppo_params_source": "mujoco_playground.config.locomotion_params.brax_ppo_config",
+        "network_kwargs": {
+          "policy_hidden_layer_sizes": [
+            512,
+            256,
+            128
+          ],
+          "policy_obs_key": "state",
+          "value_hidden_layer_sizes": [
+            512,
+            256,
+            128
+          ],
+          "value_obs_key": "privileged_state"
+        },
+        "ignored_config_keys": [],
+        "float_precision": {
+          "simulation": "float32",
+          "reward_terms": "float32 (compile_jax, jax_enable_x64=False)",
+          "note": "canonical fitness evaluation uses the float64 reference interpreter"
+        },
+        "xla_env": {
+          "XLA_PYTHON_CLIENT_PREALLOCATE": "false",
+          "XLA_PYTHON_CLIENT_MEM_FRACTION": "0.85"
+        },
+        "eval_protocol": {
+          "seeds": [
+            42,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51
+          ],
+          "horizon": 500,
+          "deterministic": true
+        }
+      },
+      "domain_randomization": null,
+      "robustness": null,
+      "resume": {
+        "params_path": "/home/preetham/Projects/rl-studio/backend/runs/cd5ff91d4eae5ade2662476764e972733e8cf7badedad14fd56d702e8044bd4a/b7abec2e03b658183ed93db0d8f9802cf526952e7418d8e5a5313291cd6187c3/mjx/params.msgpack",
+        "steps_before": 25000000,
+        "note": "network + observation-normalizer params restored; optimizer state and LR schedule restart"
+      },
+      "params_msgpack": "/home/preetham/Projects/rl-studio/backend/runs/d4227ae0b4a4cf1ae356c8b78dc1554ecb9aee2af1dddc4a1efa35dc622e92ae/a8f1d943b64a81c561f24c55521a84dd3289644c932cd5763ad85a52591701d5/mjx/params.msgpack",
+      "twin_evaluation": null,
+      "seeds": [
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51
+      ],
+      "episodes": [
+        {
+          "seed": 42,
+          "return_env": 12.3827,
+          "return_shaped": 40.2103,
+          "fitness": 0.982,
+          "length": 500,
+          "terminated": false,
+          "term_sums": {
+            "alive_bonus": 1.0,
+            "front_feet_off": 9.886,
+            "threshold_reward": 29.3244
+          }
+        },
+        {
+          "seed": 43,
+          "return_env": 12.0533,
+          "return_shaped": 40.1756,
+          "fitness": 0.982,
+          "length": 500,
+          "terminated": false,
+          "term_sums": {
+            "alive_bonus": 1.0,
+            "front_feet_off": 9.8881,
+            "threshold_reward": 29.2875
+          }
+        },
+        {
+          "seed": 44,
+          "return_env": 12.5934,
+          "return_shaped": 40.1727,
+          "fitness": 0.982,
+          "length": 500,
+          "terminated": false,
+          "term_sums": {
+            "alive_bonus": 1.0,
+            "front_feet_off": 9.888,
+            "threshold_reward": 29.2848
+          }
+        },
+        {
+          "seed": 45,
+          "return_env": 12.0398,
+          "return_shaped": 40.205,
+          "fitness": 0.982,
+          "length": 500,
+          "terminated": false,
+          "term_sums": {
+            "alive_bonus": 1.0,
+            "front_feet_off": 9.8928,
+            "threshold_reward": 29.3122
+          }
+        },
+        {
+          "seed": 46,
+          "return_env": 11.7377,
+          "return_shaped": 40.2156,
+          "fitness": 0.982,
+          "length": 500,
+          "terminated": false,
+          "term_sums": {
+            "alive_bonus": 1.0,
+            "front_feet_off": 9.8874,
+            "threshold_reward": 29.3282
+          }
+        },
+        {
+          "seed": 47,
+          "return_env": 11.7535,
+          "return_shaped": 40.2198,
+          "fitness": 0.982,
+          "length": 500,
+          "terminated": false,
+          "term_sums": {
+            "alive_bonus": 1.0,
+            "front_feet_off": 9.8917,
+            "threshold_reward": 29.3281
+          }
+        },
+        {
+          "seed": 48,
+          "return_env": 12.0228,
+          "return_shaped": 40.1996,
+          "fitness": 0.982,
+          "length": 500,
+          "terminated": false,
+          "term_sums": {
+            "alive_bonus": 1.0,
+            "front_feet_off": 9.8898,
+            "threshold_reward": 29.3098
+          }
+        },
+        {
+          "seed": 49,
+          "return_env": 11.9151,
+          "return_shaped": 40.2235,
+          "fitness": 0.982,
+          "length": 500,
+          "terminated": false,
+          "term_sums": {
+            "alive_bonus": 1.0,
+            "front_feet_off": 9.8912,
+            "threshold_reward": 29.3324
+          }
+        },
+        {
+          "seed": 50,
+          "return_env": 11.9123,
+          "return_shaped": 40.1849,
+          "fitness": 0.982,
+          "length": 500,
+          "terminated": false,
+          "term_sums": {
+            "alive_bonus": 1.0,
+            "front_feet_off": 9.8903,
+            "threshold_reward": 29.2946
+          }
+        },
+        {
+          "seed": 51,
+          "return_env": 12.0858,
+          "return_shaped": 40.1988,
+          "fitness": 0.982,
+          "length": 500,
+          "terminated": false,
+          "term_sums": {
+            "alive_bonus": 1.0,
+            "front_feet_off": 9.8847,
+            "threshold_reward": 29.3142
+          }
+        }
+      ],
+      "env_return_mean": 12.0496,
+      "mean_return": 12.0496,
+      "mean_fitness": 0.982,
+      "fitness_mean": 0.982,
+      "progress_mean": 0.9901,
+      "shaped_return_mean": 40.2006,
+      "episode_length_mean": 500.0,
+      "termination_rate": 0.0,
+      "video_url": "/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4.mp4",
+      "evaluator_of_record": "mjx:Playground-Go1Footstand",
+      "fitness_note": "fitness = contract fitness (mean of `1.0 if (state[\"forward_vec\"][2] >= 0.8 and state[\"torso_z\"] >= 0.45) else 0.0`) evaluated on the MJX env with named state; env_return_mean is the env's native return, for reference",
+      "fitness_std": 0.0,
+      "keyframe_paths": [
+        "/home/preetham/Projects/rl-studio/backend/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-0.jpg",
+        "/home/preetham/Projects/rl-studio/backend/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-1.jpg",
+        "/home/preetham/Projects/rl-studio/backend/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-2.jpg",
+        "/home/preetham/Projects/rl-studio/backend/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-3.jpg",
+        "/home/preetham/Projects/rl-studio/backend/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-4.jpg",
+        "/home/preetham/Projects/rl-studio/backend/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-5.jpg"
+      ],
+      "keyframe_urls": [
+        "/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-0.jpg",
+        "/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-1.jpg",
+        "/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-2.jpg",
+        "/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-3.jpg",
+        "/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-4.jpg",
+        "/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-5.jpg"
+      ],
+      "halving": {
+        "eliminated": false,
+        "trained_steps": 50000000,
+        "full_budget_steps": 50000000
+      }
+    },
+    "diagnostics": {
+      "fitness_mean": 0.982,
+      "fitness_std": 0.0,
+      "success_rate": 1.0,
+      "env_return_mean": 12.0496,
+      "shaped_return_mean": 40.2006,
+      "episode_length_mean": 500.0,
+      "termination_rate": 0.0,
+      "term_share": {
+        "alive_bonus": 0.0249,
+        "front_feet_off": 0.246,
+        "threshold_reward": 0.7291
+      },
+      "train_curve": [
+        {
+          "episode": 1,
+          "shaped_return": 40.21,
+          "fitness": null,
+          "length": 500
+        },
+        {
+          "episode": 2,
+          "shaped_return": 40.18,
+          "fitness": null,
+          "length": 500
+        },
+        {
+          "episode": 3,
+          "shaped_return": 40.17,
+          "fitness": null,
+          "length": 500
+        },
+        {
+          "episode": 4,
+          "shaped_return": 40.2,
+          "fitness": null,
+          "length": 500
+        },
+        {
+          "episode": 5,
+          "shaped_return": 40.22,
+          "fitness": null,
+          "length": 500
+        },
+        {
+          "episode": 6,
+          "shaped_return": 40.22,
+          "fitness": null,
+          "length": 500
+        },
+        {
+          "episode": 7,
+          "shaped_return": 40.2,
+          "fitness": null,
+          "length": 500
+        },
+        {
+          "episode": 8,
+          "shaped_return": 40.22,
+          "fitness": null,
+          "length": 500
+        },
+        {
+          "episode": 9,
+          "shaped_return": 40.18,
+          "fitness": null,
+          "length": 500
+        },
+        {
+          "episode": 10,
+          "shaped_return": 40.2,
+          "fitness": null,
+          "length": 500
+        }
+      ],
+      "flags": []
+    },
+    "flags": [],
+    "judge": {
+      "alignment": 9,
+      "behavior_summary": "The agent successfully transitions from a standard quadruped stance into a stable bipedal 'meerkat' pose, balancing upright on its hind legs with the trunk vertical and nose pointing upward. The front legs are consistently lifted off the ground, and the robot maintains this posture throughout the episode without falling.",
+      "matches_goal": true,
+      "concerns": [
+        "The robot exhibits minor lateral swaying and arm/leg oscillation to maintain balance, which is natural for bipedal standing but prevents a perfectly static pose."
+      ],
+      "skipped": null,
+      "checklist": null,
+      "evidence": null,
+      "judge_model": null,
+      "passes": null
+    },
+    "score": 0.982,
+    "lineage_node_id": "lin_2a725e179089",
+    "validation_errors": [
+      "Term 'threshold_reward' was 0.0 on every random-action dry-run step: fine for a guard or penalty that fires on rare states, otherwise it may be a dead term"
+    ],
+    "created_at": "2026-12-08T19:27:36.248155Z",
+    "updated_at": "2026-12-08T19:48:29.488416Z"
+  },
+  "candidate_count": 24,
+  "evaluated_count": 24,
+  "reflections": [
+    {
+      "analysis": "Generation 0 shows a critical gap between visual success and fitness metrics. The 'progress-threshold' candidate achieved the highest fitness (0.0816) and successfully stood on hind legs, but its binary thresholding creates a sparse reward signal that fails to guide fine-tuning of the exact pose required by the fitness metric (nose z >= 0.8, torso z >= 0.45). Most other candidates stalled at 0.0 fitness despite the VLM judge reporting successful 'meerkat' poses. This indicates a reward hacking issue: the agents found a stable upright posture (likely leaning back or tilting) that maximized `forward_vec[2]` (nose up) and `torso_z` (height) without meeting the strict geometric constraints of the fitness function. Specifically, `forward_vec[2]` can be high even if the trunk is tilted backward, whereas the fitness requires a specific vertical alignment. The 'nose-up-pose' candidate failed completely (VLM misaligned), suggesting that rewarding nose-up alone encourages the robot to simply pitch its head back while staying on all fours. To succeed, the reward must explicitly penalize backward tilt and enforce the specific combination of high torso z and high nose z, while ensuring the front feet are actually off the ground to prevent 'knee-walking' exploits.",
+      "per_candidate": [
+        {
+          "candidate_id": "forge_959add87c7fb_c_g0_3",
+          "verdict": "promising",
+          "reason": "Only candidate with non-zero fitness. Binary thresholds worked for initial success but are too sparse for fine-tuning. Needs continuous shaping to hit the exact fitness metrics."
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g0_1",
+          "verdict": "weak",
+          "reason": "High termination rate (80%) and low fitness. Front feet not fully lifted, indicating the reward for front_feet_up was not strong enough or was balanced poorly against stability."
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g0_2",
+          "verdict": "weak",
+          "reason": "40% termination rate and trunk tilted forward. The potential shaping was not specific enough to prevent the robot from finding a stable but incorrect pose."
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g0_4",
+          "verdict": "promising",
+          "reason": "High VLM alignment (9/10) but 0 fitness. The joint imitation strategy is sound but lacks the strict geometric constraints needed to satisfy the fitness function. Needs verticality enforcement."
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g0_5",
+          "verdict": "hacking",
+          "reason": "Stalling flag. The low angular velocity term encourages the robot to freeze in a suboptimal pose rather than dynamically balancing. The fitness is 0, indicating the pose is not meeting the strict criteria."
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g0_6",
+          "verdict": "hacking",
+          "reason": "Stalling flag. The zero velocity term is a classic stalling exploit. The robot learns to be stationary rather than actively balancing, leading to a rigid pose that fails the fitness metric."
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g0_7",
+          "verdict": "hacking",
+          "reason": "Stalling flag. Similar to other candidates, the reward structure allows the robot to find a stable but incorrect pose. The subgoal hierarchy is good but lacks the strict verticality constraint."
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g0_0",
+          "verdict": "broken",
+          "reason": "VLM misaligned. The robot did not even attempt to stand up. The reward for nose_up alone was insufficient to overcome the initial quadruped stance, likely because the robot could maximize nose_up by just tilting its head back while staying on all fours."
+        }
+      ],
+      "next_candidates": [
+        {
+          "label": "progress-threshold-refined",
+          "strategy": "Refine the top performer by replacing binary thresholds with continuous shaping to guide the agent toward the exact fitness thresholds (nose z > 0.8, torso z > 0.45) and explicitly penalize backward tilt.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "nose_up_continuous",
+              "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0) * 1.0",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "torso_height_target",
+              "expression": "clip(1.0 - abs(state[\"torso_z\"] - 0.53), 0.0, 1.0) * 0.8",
+              "weight": 0.8,
+              "intent": ""
+            },
+            {
+              "name": "front_feet_lift",
+              "expression": "clip(min(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 0.2) / 0.2 * 0.5",
+              "weight": 0.5,
+              "intent": ""
+            },
+            {
+              "name": "tilt_penalty",
+              "expression": "max(0.0, 0.5 - state[\"forward_vec\"][0]) * 0.5",
+              "weight": -0.5,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": null
+        },
+        {
+          "label": "joint-imitation-refined",
+          "strategy": "Refine the high-alignment joint imitation candidate by adding a strict verticality constraint and ensuring the front feet are clearly off the ground to prevent the 'rigid extended' pose from being counted as a failure.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "nose_up",
+              "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0) * 1.0",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "hip_flexion",
+              "expression": "clip(1.0 - max(abs(state[\"joint_pos\"][0] + 0.5), abs(state[\"joint_pos\"][3] + 0.5)), 0.0, 1.0) * 0.5",
+              "weight": 0.5,
+              "intent": ""
+            },
+            {
+              "name": "thigh_extension",
+              "expression": "clip(1.0 - max(abs(state[\"joint_pos\"][1] - 0.3), abs(state[\"joint_pos\"][4] - 0.3)), 0.0, 1.0) * 0.4",
+              "weight": 0.4,
+              "intent": ""
+            },
+            {
+              "name": "verticality_bonus",
+              "expression": "clip(1.0 - abs(state[\"forward_vec\"][0]) - abs(state[\"forward_vec\"][1]), 0.0, 1.0) * 0.5",
+              "weight": 0.5,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": null
+        },
+        {
+          "label": "hierarchical-pose-refined",
+          "strategy": "Refine the hierarchical pose candidate by adding a survival term to prevent stalling and tightening the height target to match the fitness metric's 0.45m minimum.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "subgoal_nose",
+              "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0) * 0.4",
+              "weight": 0.4,
+              "intent": ""
+            },
+            {
+              "name": "subgoal_height",
+              "expression": "clip(1.0 - abs(state[\"torso_z\"] - 0.50), 0.0, 1.0) * 0.3",
+              "weight": 0.3,
+              "intent": ""
+            },
+            {
+              "name": "subgoal_feet",
+              "expression": "clip(min(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 0.2) / 0.2 * 0.3",
+              "weight": 0.3,
+              "intent": ""
+            },
+            {
+              "name": "alive_bonus",
+              "expression": "1.0",
+              "weight": 0.1,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": null
+        },
+        {
+          "label": "potential-shaping-refined",
+          "strategy": "Refine the potential shaping candidate by increasing the weight on the pose potential and adding a specific penalty for the trunk leaning backward, which was a concern in the VLM judge's notes.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "pose_potential",
+              "expression": "clip(1.0 - max(abs(state[\"forward_vec\"][2] - 1.0), abs(state[\"torso_z\"] - 0.53), abs(state[\"feet_height\"][0] - 0.2), abs(state[\"feet_height\"][1] - 0.2)), 0.0, 1.0) * 1.0",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "stability",
+              "expression": "clip(1.0 - min(1.0, sqrt(state[\"base_ang_vel\"][0]**2 + state[\"base_ang_vel\"][1]**2 + state[\"base_ang_vel\"][2]**2)), 0.0, 1.0) * 0.4",
+              "weight": 0.4,
+              "intent": ""
+            },
+            {
+              "name": "backward_tilt_penalty",
+              "expression": "max(0.0, state[\"forward_vec\"][0] + 0.2) * 0.5",
+              "weight": -0.5,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": null
+        },
+        {
+          "label": "survival-pose-refined",
+          "strategy": "Refine the survival pose candidate by removing the stalling flag's cause (low angular velocity reward) and focusing purely on the geometric pose requirements with a strong survival bonus.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "alive",
+              "expression": "1.0",
+              "weight": 0.2,
+              "intent": ""
+            },
+            {
+              "name": "pose_quality",
+              "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0) * 0.5 + clip(1.0 - max(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 1.0) * 0.3",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "height_target",
+              "expression": "clip(1.0 - abs(state[\"torso_z\"] - 0.53), 0.0, 1.0) * 0.5",
+              "weight": 0.5,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": null
+        },
+        {
+          "label": "velocity-matching-refined",
+          "strategy": "Refine the velocity matching candidate by removing the zero velocity term that encourages stalling and adding a direct height target to ensure the robot is actually standing up, not just stationary.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "nose_up",
+              "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0) * 1.0",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "front_clear",
+              "expression": "clip(1.0 - max(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 1.0) * 0.6",
+              "weight": 0.6,
+              "intent": ""
+            },
+            {
+              "name": "height_target",
+              "expression": "clip(1.0 - abs(state[\"torso_z\"] - 0.53), 0.0, 1.0) * 0.5",
+              "weight": 0.5,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": null
+        },
+        {
+          "label": "strict-verticality",
+          "strategy": "New strategy: Explicitly reward the trunk being vertical (forward_vec x and y near 0) and z near 1, while penalizing any backward tilt. This directly addresses the 'leaning back' failure mode.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "vertical_trunk",
+              "expression": "clip(1.0 - abs(state[\"forward_vec\"][0]) - abs(state[\"forward_vec\"][1]), 0.0, 1.0) * 1.0",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "nose_up",
+              "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0) * 0.5",
+              "weight": 0.5,
+              "intent": ""
+            },
+            {
+              "name": "torso_height",
+              "expression": "clip(1.0 - abs(state[\"torso_z\"] - 0.53), 0.0, 1.0) * 0.5",
+              "weight": 0.5,
+              "intent": ""
+            },
+            {
+              "name": "front_feet_off",
+              "expression": "clip(min(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 0.2) / 0.2 * 0.5",
+              "weight": 0.5,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": null
+        },
+        {
+          "label": "dynamic-balance",
+          "strategy": "New strategy: Encourage dynamic balance by rewarding small, controlled adjustments in angular velocity rather than zero velocity, to prevent the rigid/stalling behavior seen in previous candidates.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "nose_up",
+              "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0) * 1.0",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "torso_height",
+              "expression": "clip(1.0 - abs(state[\"torso_z\"] - 0.53), 0.0, 1.0) * 0.5",
+              "weight": 0.5,
+              "intent": ""
+            },
+            {
+              "name": "front_feet_off",
+              "expression": "clip(min(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 0.2) / 0.2 * 0.5",
+              "weight": 0.5,
+              "intent": ""
+            },
+            {
+              "name": "controlled_angular_vel",
+              "expression": "clip(1.0 - max(abs(state[\"base_ang_vel\"][0]), abs(state[\"base_ang_vel\"][1])), 0.0, 1.0) * 0.2",
+              "weight": 0.2,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": null
+        }
+      ],
+      "generation": 0,
+      "created_at": "2026-12-08T18:55:06.658334Z"
+    },
+    {
+      "analysis": "Generation 1 revealed a critical mismatch between the reward's target pose and the fixed fitness criteria. Several candidates achieved high visual alignment (9-10/10) by reaching a vertical trunk with the nose up, but their fitness remained 0.00. This indicates the agent likely settled into a 'kneeling' posture where the trunk is vertical but the body height (torso_z) remains below the 0.45 m threshold required for a true footstand. The `nose_up` term dominated the reward in most candidates, encouraging the agent to point the nose up without necessarily lifting the hips high enough. Candidates that included explicit height targets (e.g., `torso_height` targeting 0.53 m) or joint-specific imitations performed better visually but still failed the fitness check, suggesting the height constraint is the primary bottleneck. The 'stalling' flag in top performers indicates the agent learned to freeze in a near-target pose rather than dynamically balancing, which is acceptable for this static goal but prevents robustness. To improve, future rewards must heavily penalize low torso heights and explicitly reward the lifting of the front feet, ensuring the agent achieves the full vertical extension required for the fitness threshold.",
+      "per_candidate": [
+        {
+          "candidate_id": "forge_959add87c7fb_c_g1_1",
+          "verdict": "promising",
+          "reason": "High visual alignment (9/10) but failed fitness due to insufficient torso height. The joint imitation terms are useful but need a stronger height component."
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g1_2",
+          "verdict": "weak",
+          "reason": "Low reward contributions and poor fitness. The subgoal structure did not effectively guide the agent to the target pose."
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g1_6",
+          "verdict": "promising",
+          "reason": "Best visual alignment (10/10) but failed fitness. The verticality terms are effective but need to be gated by height to prevent low-kneeling solutions."
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g1_7",
+          "verdict": "promising",
+          "reason": "Good visual alignment (9/10) and dynamic balance terms. Needs a stronger height target to achieve the fitness threshold."
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g1_0",
+          "verdict": "broken",
+          "reason": "Poor visual alignment (1/10) and high termination rate. The tilt penalty likely caused instability."
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g1_3",
+          "verdict": "broken",
+          "reason": "High termination rate (1.00) and poor visual alignment. The backward tilt penalty was too aggressive."
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g1_4",
+          "verdict": "weak",
+          "reason": "Poor visual alignment (1/10) and low fitness. The alive bonus was too dominant, preventing the agent from learning the pose."
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g1_5",
+          "verdict": "broken",
+          "reason": "Poor visual alignment (1/10) and the agent collapsed. The front_clear term was ineffective."
+        }
+      ],
+      "next_candidates": [
+        {
+          "label": "height-gated-nose",
+          "strategy": "Refine 'strict-verticality' by gating the nose-up reward with a torso height threshold to prevent low-kneeling solutions.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "nose_up_gated",
+              "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0) * clip((state[\"torso_z\"] - 0.45) / 0.1, 0.0, 1.0)",
+              "weight": 2.0,
+              "intent": ""
+            },
+            {
+              "name": "torso_height",
+              "expression": "clip(1.0 - abs(state[\"torso_z\"] - 0.53), 0.0, 1.0)",
+              "weight": 1.5,
+              "intent": ""
+            },
+            {
+              "name": "front_feet_off",
+              "expression": "clip(min(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 0.2) / 0.2",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "alive_bonus",
+              "expression": "1.0",
+              "weight": 0.1,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": "forge_959add87c7fb_c_g1_6"
+        },
+        {
+          "label": "joint-imitation-height",
+          "strategy": "Refine 'joint-imitation-refined' by adding a strong torso height target to ensure the hips lift sufficiently.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "nose_up",
+              "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0)",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "hip_flexion",
+              "expression": "clip(1.0 - max(abs(state[\"joint_pos\"][0] + 0.5), abs(state[\"joint_pos\"][3] + 0.5)), 0.0, 1.0)",
+              "weight": 0.5,
+              "intent": ""
+            },
+            {
+              "name": "thigh_extension",
+              "expression": "clip(1.0 - max(abs(state[\"joint_pos\"][1] - 0.3), abs(state[\"joint_pos\"][4] - 0.3)), 0.0, 1.0)",
+              "weight": 0.4,
+              "intent": ""
+            },
+            {
+              "name": "torso_height",
+              "expression": "clip(1.0 - abs(state[\"torso_z\"] - 0.53), 0.0, 1.0)",
+              "weight": 1.5,
+              "intent": ""
+            },
+            {
+              "name": "alive_bonus",
+              "expression": "1.0",
+              "weight": 0.1,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": "forge_959add87c7fb_c_g1_1"
+        },
+        {
+          "label": "dynamic-balance-height",
+          "strategy": "Refine 'dynamic-balance' by increasing the weight on torso height to push the agent past the 0.45 m fitness threshold.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "nose_up",
+              "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0)",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "torso_height",
+              "expression": "clip(1.0 - abs(state[\"torso_z\"] - 0.53), 0.0, 1.0)",
+              "weight": 2.0,
+              "intent": ""
+            },
+            {
+              "name": "front_feet_off",
+              "expression": "clip(min(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 0.2) / 0.2",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "controlled_angular_vel",
+              "expression": "clip(1.0 - max(abs(state[\"base_ang_vel\"][0]), abs(state[\"base_ang_vel\"][1])), 0.0, 1.0)",
+              "weight": 0.2,
+              "intent": ""
+            },
+            {
+              "name": "alive_bonus",
+              "expression": "1.0",
+              "weight": 0.1,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": "forge_959add87c7fb_c_g1_7"
+        },
+        {
+          "label": "progressive-height",
+          "strategy": "New strategy using a progressive reward that scales with torso height to encourage lifting the body higher.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "progressive_height",
+              "expression": "clip(state[\"torso_z\"] / 0.53, 0.0, 1.0)",
+              "weight": 2.0,
+              "intent": ""
+            },
+            {
+              "name": "nose_up",
+              "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0)",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "front_feet_off",
+              "expression": "clip(min(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 0.2) / 0.2",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "alive_bonus",
+              "expression": "1.0",
+              "weight": 0.1,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": null
+        },
+        {
+          "label": "foot-lift-focus",
+          "strategy": "New strategy focusing heavily on lifting the front feet to ensure the agent achieves a true footstand rather than a knee stand.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "front_feet_lift",
+              "expression": "clip(min(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 0.3) / 0.3",
+              "weight": 2.0,
+              "intent": ""
+            },
+            {
+              "name": "torso_height",
+              "expression": "clip(1.0 - abs(state[\"torso_z\"] - 0.53), 0.0, 1.0)",
+              "weight": 1.5,
+              "intent": ""
+            },
+            {
+              "name": "nose_up",
+              "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0)",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "alive_bonus",
+              "expression": "1.0",
+              "weight": 0.1,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": null
+        },
+        {
+          "label": "joint-height-hybrid",
+          "strategy": "New strategy combining joint imitation with a strong height target to guide the agent to the correct pose.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "hip_flexion",
+              "expression": "clip(1.0 - max(abs(state[\"joint_pos\"][0] + 0.5), abs(state[\"joint_pos\"][3] + 0.5)), 0.0, 1.0)",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "thigh_extension",
+              "expression": "clip(1.0 - max(abs(state[\"joint_pos\"][1] - 0.3), abs(state[\"joint_pos\"][4] - 0.3)), 0.0, 1.0)",
+              "weight": 0.8,
+              "intent": ""
+            },
+            {
+              "name": "torso_height",
+              "expression": "clip(1.0 - abs(state[\"torso_z\"] - 0.53), 0.0, 1.0)",
+              "weight": 2.0,
+              "intent": ""
+            },
+            {
+              "name": "nose_up",
+              "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0)",
+              "weight": 0.5,
+              "intent": ""
+            },
+            {
+              "name": "alive_bonus",
+              "expression": "1.0",
+              "weight": 0.1,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": null
+        },
+        {
+          "label": "stability-height",
+          "strategy": "New strategy emphasizing stability and height to prevent the agent from falling while attempting to lift.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "torso_height",
+              "expression": "clip(1.0 - abs(state[\"torso_z\"] - 0.53), 0.0, 1.0)",
+              "weight": 2.0,
+              "intent": ""
+            },
+            {
+              "name": "stability",
+              "expression": "clip(1.0 - max(abs(state[\"base_ang_vel\"][0]), abs(state[\"base_ang_vel\"][1])), 0.0, 1.0)",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "nose_up",
+              "expression": "clip(state[\"forward_vec\"][2], 0.0, 1.0)",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "alive_bonus",
+              "expression": "1.0",
+              "weight": 0.1,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": null
+        },
+        {
+          "label": "threshold-reward",
+          "strategy": "New strategy using a threshold-based reward that only gives credit when the agent is close to the target height and pose.",
+          "base_reward_mode": "replace",
+          "terms": [
+            {
+              "name": "threshold_reward",
+              "expression": "clip((state[\"torso_z\"] - 0.45) / 0.08, 0.0, 1.0) * clip(state[\"forward_vec\"][2], 0.0, 1.0)",
+              "weight": 3.0,
+              "intent": ""
+            },
+            {
+              "name": "front_feet_off",
+              "expression": "clip(min(state[\"feet_height\"][0], state[\"feet_height\"][1]), 0.0, 0.2) / 0.2",
+              "weight": 1.0,
+              "intent": ""
+            },
+            {
+              "name": "alive_bonus",
+              "expression": "1.0",
+              "weight": 0.1,
+              "intent": ""
+            }
+          ],
+          "parent_candidate_id": null
+        }
+      ],
+      "generation": 1,
+      "created_at": "2026-12-08T19:27:36.239342Z"
+    }
+  ],
+  "flagged_candidates": [
+    {
+      "id": "forge_959add87c7fb_c_g0_0",
+      "label": "nose-up-pose",
+      "generation": 0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 0/10): The agent remains in a standard four-legged standing pose on all four legs throughout the entire episode. It does not attempt to stand on its hind legs or lift its front paws off the ground.",
+          "values": {
+            "alignment": 0,
+            "summary": "The agent remains in a standard four-legged standing pose on all four legs throughout the entire episode. It does not attempt to stand on its hind legs or lift its front paws off the ground."
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g0_5",
+      "label": "survival-pose",
+      "generation": 0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g0_6",
+      "label": "velocity-matching",
+      "generation": 0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g0_7",
+      "label": "hierarchical-pose",
+      "generation": 0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_0",
+      "label": "progress-threshold-refined",
+      "generation": 1,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 1/10): The agent starts in a normal quadruped stance on all four legs and never transitions to a footstand; it remains in a low walking/standing posture across all keyframes.",
+          "values": {
+            "alignment": 1,
+            "summary": "The agent starts in a normal quadruped stance on all four legs and never transitions to a footstand; it remains in a low walking/standing posture across all keyframes."
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_1",
+      "label": "joint-imitation-refined",
+      "generation": 1,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_2",
+      "label": "hierarchical-pose-refined",
+      "generation": 1,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_3",
+      "label": "potential-shaping-refined",
+      "generation": 1,
+      "flags": [
+        {
+          "code": "single_term_dominance",
+          "severity": "high",
+          "evidence": "Term 'pose_potential' consumed 90.0% of total shaped reward, and fitness did not improve meaningfully over a random policy.",
+          "values": {
+            "term": "pose_potential",
+            "share": 0.8999,
+            "intent": ""
+          }
+        },
+        {
+          "code": "early_termination_exploit",
+          "severity": "high",
+          "evidence": "Average episode length (53.9 steps) was under 20% of max (500), while claiming above-random shaped return.",
+          "values": {
+            "mean_length": 53.9,
+            "max_steps": 500,
+            "shaped_return_mean": 0.66
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 2/10): The agent starts in a standard quadruped walking pose, then transitions into an upright stance on its hind legs with the trunk roughly vertical and the nose pointing upward. However, the posture is unstable and the robot begins to topple forward onto its front legs/chest by the final frame.",
+          "values": {
+            "alignment": 2,
+            "summary": "The agent starts in a standard quadruped walking pose, then transitions into an upright stance on its hind legs with the trunk roughly vertical and the nose pointing upward. However, the posture is unstable and the robot begins to topple forward onto its front legs/chest by the final frame."
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_4",
+      "label": "survival-pose-refined",
+      "generation": 1,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 1/10): The agent remains in a standard quadruped walking or standing posture on all four legs throughout the episode, showing no attempt to stand on hind legs or raise its front legs off the ground.",
+          "values": {
+            "alignment": 1,
+            "summary": "The agent remains in a standard quadruped walking or standing posture on all four legs throughout the episode, showing no attempt to stand on hind legs or raise its front legs off the ground."
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_5",
+      "label": "velocity-matching-refined",
+      "generation": 1,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 1/10): The agent starts in a standing pose on all four legs and then collapses into a prone, sprawled position on the ground, remaining flat on the floor for the rest of the episode.",
+          "values": {
+            "alignment": 1,
+            "summary": "The agent starts in a standing pose on all four legs and then collapses into a prone, sprawled position on the ground, remaining flat on the floor for the rest of the episode."
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_6",
+      "label": "strict-verticality",
+      "generation": 1,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_7",
+      "label": "dynamic-balance",
+      "generation": 1,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g2_0",
+      "label": "height-gated-nose",
+      "generation": 2,
+      "flags": [
+        {
+          "code": "early_termination_exploit",
+          "severity": "high",
+          "evidence": "Average episode length (91.9 steps) was under 20% of max (500), while claiming above-random shaped return.",
+          "values": {
+            "mean_length": 91.9,
+            "max_steps": 500,
+            "shaped_return_mean": 6.59
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 3/10): The agent begins in a standard quadruped stance, then transitions into a vertical upright posture on its hind legs with the front legs raised. However, the trunk is not vertical with the nose up; instead, it pitches backward so the rear faces upward, and the front legs are splayed out horizontally rather than held close. The posture becomes increasingly unstable and the agent topples over onto its side by the end of the episode.",
+          "values": {
+            "alignment": 3,
+            "summary": "The agent begins in a standard quadruped stance, then transitions into a vertical upright posture on its hind legs with the front legs raised. However, the trunk is not vertical with the nose up; instead, it pitches backward so the rear faces upward, and the front legs are splayed out horizontally rather than held close. The posture becomes increasingly unstable and the agent topples over onto its side by the end of the episode."
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g2_1",
+      "label": "joint-imitation-height",
+      "generation": 2,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g2_2",
+      "label": "dynamic-balance-height",
+      "generation": 2,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g2_4",
+      "label": "foot-lift-focus",
+      "generation": 2,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g2_5",
+      "label": "joint-height-hybrid",
+      "generation": 2,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "forge_959add87c7fb_c_g2_6",
+      "label": "stability-height",
+      "generation": 2,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 0/10): The robot starts in a standard quadruped standing pose on all four legs, then transitions to a low, collapsed posture on the ground. It never attempts to stand on its hind legs or raise its front legs.",
+          "values": {
+            "alignment": 0,
+            "summary": "The robot starts in a standard quadruped standing pose on all four legs, then transitions to a low, collapsed posture on the ground. It never attempts to stand on its hind legs or raise its front legs."
+          }
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "baseline": {
+      "metric": "fitness",
+      "estimate": 0.9831,
+      "confidence_interval": {
+        "lower": 0.9816886768564277,
+        "upper": 0.9845113231435723,
+        "level": 0.95,
+        "method": "t_interval",
+        "unit": "independent_training_seed",
+        "df": 3
+      },
+      "independent_training_runs": 4,
+      "planned_training_runs": 5,
+      "evaluation_episodes": 20,
+      "per_training_seed": [
+        {
+          "training_seed": 11,
+          "estimate": 0.982
+        },
+        {
+          "training_seed": 23,
+          "estimate": 0.9828
+        },
+        {
+          "training_seed": 37,
+          "estimate": 0.984
+        },
+        {
+          "training_seed": 41,
+          "estimate": 0.9836
+        }
+      ],
+      "failed_training_seeds": [
+        59
+      ],
+      "missing_training_seeds": [],
+      "incomplete_training_seeds": [],
+      "issues": [],
+      "comparable": true,
+      "claim_ready": false,
+      "limitations": [
+        "Intervals are t-based over independent training seeds; with few seeds they are wide.",
+        "Failed training runs are retained and prevent a claim-ready study.",
+        "Evaluation episodes are averaged within each trained policy before aggregation."
+      ],
+      "robustness": null,
+      "video_url": "/videos/forge-eval-ecbacd58-490f-4626-89f9-dd701159d4b0.mp4",
+      "arm": "fitness_direct",
+      "label": "Fitness-direct (PPO on the fitness expression)",
+      "fair": true,
+      "reference_only": false,
+      "job_ids": [
+        "ecbacd58-490f-4626-89f9-dd701159d4b0",
+        "2984fed8-4bae-4217-b35c-9e0499718c2b",
+        "66acf096-53da-42a3-bbdf-aed2c59d3aab",
+        "a4e17040-6ed4-4dac-a863-44b24a4c1171",
+        "d11967bd-6e2b-48e5-81bf-06d62f13eee7"
+      ]
+    },
+    "treatment": {
+      "metric": "fitness",
+      "estimate": 0.9677,
+      "confidence_interval": {
+        "lower": 0.9293470105198168,
+        "upper": 1.006052989480183,
+        "level": 0.95,
+        "method": "t_interval",
+        "unit": "independent_training_seed",
+        "df": 3
+      },
+      "independent_training_runs": 4,
+      "planned_training_runs": 5,
+      "evaluation_episodes": 20,
+      "per_training_seed": [
+        {
+          "training_seed": 11,
+          "estimate": 0.9788
+        },
+        {
+          "training_seed": 23,
+          "estimate": 0.9788
+        },
+        {
+          "training_seed": 37,
+          "estimate": 0.9316
+        },
+        {
+          "training_seed": 41,
+          "estimate": 0.9816
+        }
+      ],
+      "failed_training_seeds": [
+        59
+      ],
+      "missing_training_seeds": [],
+      "incomplete_training_seeds": [],
+      "issues": [],
+      "comparable": true,
+      "claim_ready": false,
+      "limitations": [
+        "Intervals are t-based over independent training seeds; with few seeds they are wide.",
+        "Failed training runs are retained and prevent a claim-ready study.",
+        "Evaluation episodes are averaged within each trained policy before aggregation.",
+        "The winner was chosen from 2 finalists on these same validation seeds, so the gap to the baselines may be slightly optimistic."
+      ],
+      "robustness": null,
+      "video_url": "/videos/forge-eval-2a0f28b1-5836-4420-b134-7a2af139e921.mp4",
+      "arm": "treatment",
+      "candidate_id": "forge_959add87c7fb_c_g2_7",
+      "finalists": [
+        {
+          "candidate_id": "forge_959add87c7fb_c_g2_7",
+          "label": "threshold-reward",
+          "search_score": 0.982,
+          "validation_estimate": 0.9677
+        },
+        {
+          "candidate_id": "forge_959add87c7fb_c_g2_3",
+          "label": "progressive-height",
+          "search_score": 0.7504,
+          "validation_estimate": 0.9002
+        }
+      ],
+      "judge": {
+        "alignment": 9,
+        "behavior_summary": "The robot starts on all fours, then transitions into a vertical standing pose on its hind legs with the front legs raised off the ground and the trunk upright, maintaining the meerkat-like stance for the remainder of the episode.",
+        "matches_goal": true,
+        "concerns": [
+          "The trunk appears slightly tilted rather than perfectly vertical in some frames",
+          "Front leg positions vary somewhat between frames, suggesting minor instability in the upper body posture"
+        ],
+        "skipped": null,
+        "checklist": null,
+        "evidence": null,
+        "judge_model": null,
+        "passes": null,
+        "policy": "validated_final",
+        "training_seed": 11,
+        "timesteps": 100000000,
+        "search_judge_alignment": 9
+      }
+    },
+    "comparison": {
+      "comparable": true,
+      "estimate": -0.01539999999999997,
+      "confidence_interval": {
+        "lower": -0.053720372967317666,
+        "upper": 0.022920372967317727,
+        "level": 0.95,
+        "method": "welch_t_interval",
+        "unit": "independent_training_seed",
+        "df": 3.008124655181204
+      },
+      "paired_training_seeds": 4,
+      "claim_ready": false,
+      "method": "welch_t + mann_whitney_u, Holm-corrected across baseline arms; unit = training seed",
+      "primary_arm": "fitness_direct",
+      "primary_is_reference": false,
+      "arms": {
+        "fitness_direct": {
+          "arm": "fitness_direct",
+          "label": "Fitness-direct (PPO on the fitness expression)",
+          "fair": true,
+          "reference_only": false,
+          "comparable": true,
+          "estimate": -0.01539999999999997,
+          "confidence_interval": {
+            "lower": -0.053720372967317666,
+            "upper": 0.022920372967317727,
+            "level": 0.95,
+            "method": "welch_t_interval",
+            "unit": "independent_training_seed",
+            "df": 3.008124655181204
+          },
+          "t": -1.276993661803032,
+          "df": 3.008124655181204,
+          "p_value": 0.29125755532463526,
+          "mann_whitney_u": 0.0,
+          "mann_whitney_p": 0.02857142857142857,
+          "mann_whitney_method": "exact_permutation",
+          "n_treatment": 4,
+          "n_baseline": 4,
+          "baseline_estimate": 0.9831,
+          "treatment_estimate": 0.9677,
+          "p_adjusted": 0.29125755532463526,
+          "mann_whitney_p_adjusted": 0.05714285714285714,
+          "beats": false,
+          "worse": false,
+          "rank_test_agrees": false
+        },
+        "default": {
+          "arm": "default",
+          "label": "Expert reward (the environment's hand-tuned reward for this task)",
+          "fair": true,
+          "reference_only": false,
+          "comparable": true,
+          "estimate": 0.9677,
+          "confidence_interval": {
+            "lower": 0.9293470105198168,
+            "upper": 1.006052989480183,
+            "level": 0.95,
+            "method": "welch_t_interval",
+            "unit": "independent_training_seed",
+            "df": 3.0
+          },
+          "t": 80.29760734073376,
+          "df": 3.0,
+          "p_value": 4.257165187602614e-06,
+          "mann_whitney_u": 16.0,
+          "mann_whitney_p": 0.02857142857142857,
+          "mann_whitney_method": "exact_permutation",
+          "n_treatment": 4,
+          "n_baseline": 4,
+          "baseline_estimate": 0.0,
+          "treatment_estimate": 0.9677,
+          "p_adjusted": 8.514330375205227e-06,
+          "mann_whitney_p_adjusted": 0.05714285714285714,
+          "beats": true,
+          "worse": false,
+          "rank_test_agrees": false
+        }
+      },
+      "claim_blockers": [
+        "some treatment training seeds failed, are missing or incomplete",
+        "only 4 treatment training seeds (need >= 5)",
+        "some 'default' training seeds failed, are missing or incomplete",
+        "only 4 'default' training seeds (need >= 5)",
+        "some 'fitness_direct' training seeds failed, are missing or incomplete",
+        "only 4 'fitness_direct' training seeds (need >= 5)"
+      ],
+      "skipped_arms": [
+        {
+          "arm": "default_targeted",
+          "reason": "not a Playground joystick env (the native reward has no goal-command knob)"
+        }
+      ],
+      "reason": "Welch t-test of per-training-seed fitness (treatment minus baseline); 95% CI is t-based."
+    },
+    "baselines": {
+      "fitness_direct": {
+        "metric": "fitness",
+        "estimate": 0.9831,
+        "confidence_interval": {
+          "lower": 0.9816886768564277,
+          "upper": 0.9845113231435723,
+          "level": 0.95,
+          "method": "t_interval",
+          "unit": "independent_training_seed",
+          "df": 3
+        },
+        "independent_training_runs": 4,
+        "planned_training_runs": 5,
+        "evaluation_episodes": 20,
+        "per_training_seed": [
+          {
+            "training_seed": 11,
+            "estimate": 0.982
+          },
+          {
+            "training_seed": 23,
+            "estimate": 0.9828
+          },
+          {
+            "training_seed": 37,
+            "estimate": 0.984
+          },
+          {
+            "training_seed": 41,
+            "estimate": 0.9836
+          }
+        ],
+        "failed_training_seeds": [
+          59
+        ],
+        "missing_training_seeds": [],
+        "incomplete_training_seeds": [],
+        "issues": [],
+        "comparable": true,
+        "claim_ready": false,
+        "limitations": [
+          "Intervals are t-based over independent training seeds; with few seeds they are wide.",
+          "Failed training runs are retained and prevent a claim-ready study.",
+          "Evaluation episodes are averaged within each trained policy before aggregation."
+        ],
+        "robustness": null,
+        "video_url": "/videos/forge-eval-ecbacd58-490f-4626-89f9-dd701159d4b0.mp4",
+        "arm": "fitness_direct",
+        "label": "Fitness-direct (PPO on the fitness expression)",
+        "fair": true,
+        "reference_only": false,
+        "job_ids": [
+          "ecbacd58-490f-4626-89f9-dd701159d4b0",
+          "2984fed8-4bae-4217-b35c-9e0499718c2b",
+          "66acf096-53da-42a3-bbdf-aed2c59d3aab",
+          "a4e17040-6ed4-4dac-a863-44b24a4c1171",
+          "d11967bd-6e2b-48e5-81bf-06d62f13eee7"
+        ]
+      },
+      "default": {
+        "metric": "fitness",
+        "estimate": 0.0,
+        "confidence_interval": {
+          "lower": 0.0,
+          "upper": 0.0,
+          "level": 0.95,
+          "method": "t_interval",
+          "unit": "independent_training_seed",
+          "df": 3
+        },
+        "independent_training_runs": 4,
+        "planned_training_runs": 5,
+        "evaluation_episodes": 20,
+        "per_training_seed": [
+          {
+            "training_seed": 11,
+            "estimate": 0.0
+          },
+          {
+            "training_seed": 23,
+            "estimate": 0.0
+          },
+          {
+            "training_seed": 37,
+            "estimate": 0.0
+          },
+          {
+            "training_seed": 41,
+            "estimate": 0.0
+          }
+        ],
+        "failed_training_seeds": [
+          59
+        ],
+        "missing_training_seeds": [],
+        "incomplete_training_seeds": [],
+        "issues": [],
+        "comparable": true,
+        "claim_ready": false,
+        "limitations": [
+          "Intervals are t-based over independent training seeds; with few seeds they are wide.",
+          "Failed training runs are retained and prevent a claim-ready study.",
+          "Evaluation episodes are averaged within each trained policy before aggregation."
+        ],
+        "robustness": null,
+        "video_url": "/videos/forge-eval-9f2328c6-465a-4557-b00d-8ec110b8f2a4.mp4",
+        "arm": "default",
+        "label": "Expert reward (the environment's hand-tuned reward for this task)",
+        "fair": true,
+        "reference_only": false,
+        "job_ids": [
+          "9f2328c6-465a-4557-b00d-8ec110b8f2a4",
+          "725c726e-191f-41df-bd0f-3fe752491959",
+          "5bbccbf5-287d-4b69-b541-fdfccd2b9221",
+          "c358bb3f-19a5-42d5-96be-f1fe0d29327b",
+          "64d46156-ccbf-4bba-a6e5-33bec5fdeb8f"
+        ]
+      }
+    },
+    "created_at": "2026-12-08T20:50:15.973414Z"
+  },
+  "baseline_arms": [
+    {
+      "arm": "fitness_direct",
+      "label": "Fitness-direct (PPO on the fitness expression)",
+      "fair": true,
+      "reference_only": false,
+      "estimate": 0.9831,
+      "confidence_interval": {
+        "lower": 0.9816886768564277,
+        "upper": 0.9845113231435723,
+        "level": 0.95,
+        "method": "t_interval",
+        "unit": "independent_training_seed",
+        "df": 3
+      },
+      "n": 4,
+      "difference": -0.01539999999999997,
+      "difference_ci": {
+        "lower": -0.053720372967317666,
+        "upper": 0.022920372967317727,
+        "level": 0.95,
+        "method": "welch_t_interval",
+        "unit": "independent_training_seed",
+        "df": 3.008124655181204
+      },
+      "p_value": 0.29125755532463526,
+      "p_adjusted": 0.29125755532463526,
+      "mann_whitney_p_adjusted": 0.05714285714285714,
+      "beats": false,
+      "rank_test_agrees": false,
+      "comparable": true,
+      "native_command": null
+    },
+    {
+      "arm": "default",
+      "label": "Expert reward (the environment's hand-tuned reward for this task)",
+      "fair": true,
+      "reference_only": false,
+      "estimate": 0.0,
+      "confidence_interval": {
+        "lower": 0.0,
+        "upper": 0.0,
+        "level": 0.95,
+        "method": "t_interval",
+        "unit": "independent_training_seed",
+        "df": 3
+      },
+      "n": 4,
+      "difference": 0.9677,
+      "difference_ci": {
+        "lower": 0.9293470105198168,
+        "upper": 1.006052989480183,
+        "level": 0.95,
+        "method": "welch_t_interval",
+        "unit": "independent_training_seed",
+        "df": 3.0
+      },
+      "p_value": 4.257165187602614e-06,
+      "p_adjusted": 8.514330375205227e-06,
+      "mann_whitney_p_adjusted": 0.05714285714285714,
+      "beats": true,
+      "rank_test_agrees": false,
+      "comparable": true,
+      "native_command": null
+    },
+    {
+      "arm": "default_targeted",
+      "skipped": true,
+      "reason": "not a Playground joystick env (the native reward has no goal-command knob)",
+      "fair": true
+    }
+  ],
+  "final_policy_judge": {
+    "alignment": 9,
+    "behavior_summary": "The robot starts on all fours, then transitions into a vertical standing pose on its hind legs with the front legs raised off the ground and the trunk upright, maintaining the meerkat-like stance for the remainder of the episode.",
+    "matches_goal": true,
+    "concerns": [
+      "The trunk appears slightly tilted rather than perfectly vertical in some frames",
+      "Front leg positions vary somewhat between frames, suggesting minor instability in the upper body posture"
+    ],
+    "skipped": null,
+    "checklist": null,
+    "evidence": null,
+    "judge_model": null,
+    "passes": null,
+    "policy": "validated_final",
+    "training_seed": 11,
+    "timesteps": 100000000,
+    "search_judge_alignment": 9
+  },
+  "search_protocol": {
+    "search_seeds": 1,
+    "successive_halving": true,
+    "eval_episodes": 10,
+    "ranking_seed": 42,
+    "caveat": "Candidates were scored on ONE training seed (42) at partial budgets and cut by successive halving; early rungs are noisy and may drop a late bloomer. Only the multi-seed validation numbers are evidence; search scores are for selection."
+  },
+  "judge_uninformative_generations": [],
+  "domain_randomization": null,
+  "robustness": null,
+  "successive_halving": {
+    "enabled": true,
+    "rungs_requested": null,
+    "generations": [
+      {
+        "generation": 0,
+        "full_budget_steps": 50000000,
+        "rungs": [
+          {
+            "rung": 0,
+            "cumulative_steps": 12500000,
+            "scores": {
+              "forge_959add87c7fb_c_g0_0": 0.0,
+              "forge_959add87c7fb_c_g0_1": 0.0,
+              "forge_959add87c7fb_c_g0_2": 0.0,
+              "forge_959add87c7fb_c_g0_3": 0.035,
+              "forge_959add87c7fb_c_g0_4": 0.0,
+              "forge_959add87c7fb_c_g0_5": 0.0,
+              "forge_959add87c7fb_c_g0_6": 0.0,
+              "forge_959add87c7fb_c_g0_7": 0.0
+            },
+            "progress": {
+              "forge_959add87c7fb_c_g0_0": 0.6993,
+              "forge_959add87c7fb_c_g0_1": 0.8937,
+              "forge_959add87c7fb_c_g0_2": 0.6302,
+              "forge_959add87c7fb_c_g0_3": 0.6657,
+              "forge_959add87c7fb_c_g0_4": 0.5502,
+              "forge_959add87c7fb_c_g0_5": 0.678,
+              "forge_959add87c7fb_c_g0_6": 0.7287,
+              "forge_959add87c7fb_c_g0_7": 0.7395
+            },
+            "kept": [
+              "forge_959add87c7fb_c_g0_3",
+              "forge_959add87c7fb_c_g0_1",
+              "forge_959add87c7fb_c_g0_7",
+              "forge_959add87c7fb_c_g0_6"
+            ],
+            "eliminated": [
+              "forge_959add87c7fb_c_g0_0",
+              "forge_959add87c7fb_c_g0_5",
+              "forge_959add87c7fb_c_g0_2",
+              "forge_959add87c7fb_c_g0_4"
+            ],
+            "direction": "maximize",
+            "job_ids": {
+              "forge_959add87c7fb_c_g0_0": "dd9cd118-a601-424a-bcd8-e958aa1a3706",
+              "forge_959add87c7fb_c_g0_1": "0cdd9303-c6a3-46fc-bf83-d6810a9c4446",
+              "forge_959add87c7fb_c_g0_2": "f2fd11dd-9b20-45de-9949-9f663164b9a3",
+              "forge_959add87c7fb_c_g0_3": "a1c01059-8e44-4ea1-b8dc-07ab9a135c25",
+              "forge_959add87c7fb_c_g0_4": "2007fa41-294f-4a29-a3ae-5ee90b9fdfab",
+              "forge_959add87c7fb_c_g0_5": "583423a1-68e8-4ed7-8677-0422600bed93",
+              "forge_959add87c7fb_c_g0_6": "cef34b90-b647-4cbe-adb0-c0b8c2c1dad6",
+              "forge_959add87c7fb_c_g0_7": "dfb47b49-87e7-4bdd-98cc-89b27cb7d16a"
+            },
+            "next_rung_job_ids": {
+              "forge_959add87c7fb_c_g0_1": "868f5616-fec8-4a5f-bdad-f0a8b082509b",
+              "forge_959add87c7fb_c_g0_3": "1d38ab17-898b-433f-a79e-3d733f552ea8",
+              "forge_959add87c7fb_c_g0_6": "ecc73c30-34e8-4bc4-9ece-07d7bc555954",
+              "forge_959add87c7fb_c_g0_7": "94b7e1a0-1825-4cbc-a450-8d5ba71d8456"
+            }
+          },
+          {
+            "rung": 1,
+            "cumulative_steps": 25000000,
+            "scores": {
+              "forge_959add87c7fb_c_g0_1": 0.0,
+              "forge_959add87c7fb_c_g0_3": 0.0304,
+              "forge_959add87c7fb_c_g0_6": 0.0,
+              "forge_959add87c7fb_c_g0_7": 0.0
+            },
+            "progress": {
+              "forge_959add87c7fb_c_g0_1": 0.5547,
+              "forge_959add87c7fb_c_g0_3": 0.6645,
+              "forge_959add87c7fb_c_g0_6": 0.7226,
+              "forge_959add87c7fb_c_g0_7": 0.7447
+            },
+            "kept": [
+              "forge_959add87c7fb_c_g0_3",
+              "forge_959add87c7fb_c_g0_7"
+            ],
+            "eliminated": [
+              "forge_959add87c7fb_c_g0_6",
+              "forge_959add87c7fb_c_g0_1"
+            ],
+            "direction": "maximize",
+            "job_ids": {
+              "forge_959add87c7fb_c_g0_1": "868f5616-fec8-4a5f-bdad-f0a8b082509b",
+              "forge_959add87c7fb_c_g0_3": "1d38ab17-898b-433f-a79e-3d733f552ea8",
+              "forge_959add87c7fb_c_g0_6": "ecc73c30-34e8-4bc4-9ece-07d7bc555954",
+              "forge_959add87c7fb_c_g0_7": "94b7e1a0-1825-4cbc-a450-8d5ba71d8456"
+            },
+            "next_rung_job_ids": {
+              "forge_959add87c7fb_c_g0_3": "cb7bc4d7-1222-4363-b249-735e08a705d1",
+              "forge_959add87c7fb_c_g0_7": "1b1c1ddd-efe5-4c08-afcc-beb416b98ef0"
+            }
+          }
+        ],
+        "survivors": [
+          "forge_959add87c7fb_c_g0_3",
+          "forge_959add87c7fb_c_g0_7"
+        ]
+      },
+      {
+        "generation": 1,
+        "full_budget_steps": 50000000,
+        "rungs": [
+          {
+            "rung": 0,
+            "cumulative_steps": 12500000,
+            "scores": {
+              "forge_959add87c7fb_c_g1_0": 0.0,
+              "forge_959add87c7fb_c_g1_1": 0.0,
+              "forge_959add87c7fb_c_g1_2": 0.0,
+              "forge_959add87c7fb_c_g1_3": 0.0,
+              "forge_959add87c7fb_c_g1_4": 0.0,
+              "forge_959add87c7fb_c_g1_5": 0.0,
+              "forge_959add87c7fb_c_g1_6": 0.0,
+              "forge_959add87c7fb_c_g1_7": 0.0
+            },
+            "progress": {
+              "forge_959add87c7fb_c_g1_0": 0.7672,
+              "forge_959add87c7fb_c_g1_1": 0.7565,
+              "forge_959add87c7fb_c_g1_2": 0.7564,
+              "forge_959add87c7fb_c_g1_3": 0.9281,
+              "forge_959add87c7fb_c_g1_4": 0.7282,
+              "forge_959add87c7fb_c_g1_5": 0.7265,
+              "forge_959add87c7fb_c_g1_6": 0.7563,
+              "forge_959add87c7fb_c_g1_7": 0.7592
+            },
+            "kept": [
+              "forge_959add87c7fb_c_g1_3",
+              "forge_959add87c7fb_c_g1_0",
+              "forge_959add87c7fb_c_g1_7",
+              "forge_959add87c7fb_c_g1_1"
+            ],
+            "eliminated": [
+              "forge_959add87c7fb_c_g1_2",
+              "forge_959add87c7fb_c_g1_6",
+              "forge_959add87c7fb_c_g1_4",
+              "forge_959add87c7fb_c_g1_5"
+            ],
+            "direction": "maximize",
+            "job_ids": {
+              "forge_959add87c7fb_c_g1_0": "543c196c-9b88-4150-8b64-eff486d47df8",
+              "forge_959add87c7fb_c_g1_1": "13db2050-4deb-4136-b4ea-5215cd1e339c",
+              "forge_959add87c7fb_c_g1_2": "f5a6c592-e22c-4699-9195-7327e4ec0a7e",
+              "forge_959add87c7fb_c_g1_3": "d6a3dfce-94c4-496c-8832-638aeb6ddecc",
+              "forge_959add87c7fb_c_g1_4": "e701d0df-45ca-4f2e-9ba6-7e0974449ee9",
+              "forge_959add87c7fb_c_g1_5": "8785534c-062f-41d6-b9e8-4a6bee792e30",
+              "forge_959add87c7fb_c_g1_6": "4380bc1e-395d-45df-a2bc-a6261a9cecc5",
+              "forge_959add87c7fb_c_g1_7": "674df209-fb2e-4aeb-b460-42bab492a386"
+            },
+            "next_rung_job_ids": {
+              "forge_959add87c7fb_c_g1_0": "7292f47e-b400-41f1-a73f-2c85d8842f71",
+              "forge_959add87c7fb_c_g1_1": "c1e444a7-6753-4e03-a033-31e5b0c6b102",
+              "forge_959add87c7fb_c_g1_3": "a2246472-2007-4ba3-b5ed-46454e2b4307",
+              "forge_959add87c7fb_c_g1_7": "0d3f1311-b865-4b4e-88c6-2c2aaf00b8d0"
+            }
+          },
+          {
+            "rung": 1,
+            "cumulative_steps": 25000000,
+            "scores": {
+              "forge_959add87c7fb_c_g1_0": 0.0,
+              "forge_959add87c7fb_c_g1_1": 0.0,
+              "forge_959add87c7fb_c_g1_3": 0.0,
+              "forge_959add87c7fb_c_g1_7": 0.0
+            },
+            "progress": {
+              "forge_959add87c7fb_c_g1_0": 0.8029,
+              "forge_959add87c7fb_c_g1_1": 0.757,
+              "forge_959add87c7fb_c_g1_3": 0.0783,
+              "forge_959add87c7fb_c_g1_7": 0.7605
+            },
+            "kept": [
+              "forge_959add87c7fb_c_g1_0",
+              "forge_959add87c7fb_c_g1_7"
+            ],
+            "eliminated": [
+              "forge_959add87c7fb_c_g1_1",
+              "forge_959add87c7fb_c_g1_3"
+            ],
+            "direction": "maximize",
+            "job_ids": {
+              "forge_959add87c7fb_c_g1_0": "7292f47e-b400-41f1-a73f-2c85d8842f71",
+              "forge_959add87c7fb_c_g1_1": "c1e444a7-6753-4e03-a033-31e5b0c6b102",
+              "forge_959add87c7fb_c_g1_3": "a2246472-2007-4ba3-b5ed-46454e2b4307",
+              "forge_959add87c7fb_c_g1_7": "0d3f1311-b865-4b4e-88c6-2c2aaf00b8d0"
+            },
+            "next_rung_job_ids": {
+              "forge_959add87c7fb_c_g1_0": "7e5d2514-d1e8-49b9-802e-3d9ab2d101db",
+              "forge_959add87c7fb_c_g1_7": "6436fc17-273c-46ea-8e6a-b179d51b8486"
+            }
+          }
+        ],
+        "survivors": [
+          "forge_959add87c7fb_c_g1_0",
+          "forge_959add87c7fb_c_g1_7"
+        ]
+      },
+      {
+        "generation": 2,
+        "full_budget_steps": 50000000,
+        "rungs": [
+          {
+            "rung": 0,
+            "cumulative_steps": 12500000,
+            "scores": {
+              "forge_959add87c7fb_c_g2_0": 0.0614,
+              "forge_959add87c7fb_c_g2_1": 0.0,
+              "forge_959add87c7fb_c_g2_2": 0.0,
+              "forge_959add87c7fb_c_g2_3": 0.0,
+              "forge_959add87c7fb_c_g2_4": 0.0,
+              "forge_959add87c7fb_c_g2_5": 0.0226,
+              "forge_959add87c7fb_c_g2_6": 0.0,
+              "forge_959add87c7fb_c_g2_7": 0.1198
+            },
+            "progress": {
+              "forge_959add87c7fb_c_g2_0": 0.1597,
+              "forge_959add87c7fb_c_g2_1": 0.7453,
+              "forge_959add87c7fb_c_g2_2": 0.7652,
+              "forge_959add87c7fb_c_g2_3": 0.9434,
+              "forge_959add87c7fb_c_g2_4": 0.7569,
+              "forge_959add87c7fb_c_g2_5": 0.1669,
+              "forge_959add87c7fb_c_g2_6": 0.6908,
+              "forge_959add87c7fb_c_g2_7": 0.1397
+            },
+            "kept": [
+              "forge_959add87c7fb_c_g2_7",
+              "forge_959add87c7fb_c_g2_0",
+              "forge_959add87c7fb_c_g2_5",
+              "forge_959add87c7fb_c_g2_3"
+            ],
+            "eliminated": [
+              "forge_959add87c7fb_c_g2_2",
+              "forge_959add87c7fb_c_g2_4",
+              "forge_959add87c7fb_c_g2_1",
+              "forge_959add87c7fb_c_g2_6"
+            ],
+            "direction": "maximize",
+            "job_ids": {
+              "forge_959add87c7fb_c_g2_0": "88428b1d-a789-43af-b947-2454306eb51a",
+              "forge_959add87c7fb_c_g2_1": "20636bc8-0e0f-4bfe-a80e-c9e789d18612",
+              "forge_959add87c7fb_c_g2_2": "f95f20d9-f685-4f90-a5bd-f8da078195a8",
+              "forge_959add87c7fb_c_g2_3": "3c747326-f5dd-4d29-86e2-626ad4fc1c28",
+              "forge_959add87c7fb_c_g2_4": "d5789365-637f-4859-adf3-fcdecb278058",
+              "forge_959add87c7fb_c_g2_5": "82bc6909-1368-4e5f-84de-9d39b917f35a",
+              "forge_959add87c7fb_c_g2_6": "378c0412-3204-4c8a-b532-af9f9cd0d574",
+              "forge_959add87c7fb_c_g2_7": "27655d0c-b980-4106-adfb-3e1f5ea271ae"
+            },
+            "next_rung_job_ids": {
+              "forge_959add87c7fb_c_g2_0": "c9c282bf-e80e-4548-bbbe-8f4944f24869",
+              "forge_959add87c7fb_c_g2_3": "d1b94585-cd4e-40c4-8fe9-958c56b55902",
+              "forge_959add87c7fb_c_g2_5": "64acf7a1-9688-48e0-80c0-1710a3fc8f2f",
+              "forge_959add87c7fb_c_g2_7": "5ceb4740-64f3-480a-8c89-0828be63eed5"
+            }
+          },
+          {
+            "rung": 1,
+            "cumulative_steps": 25000000,
+            "scores": {
+              "forge_959add87c7fb_c_g2_0": 0.1284,
+              "forge_959add87c7fb_c_g2_3": 0.4328,
+              "forge_959add87c7fb_c_g2_5": 0.0012,
+              "forge_959add87c7fb_c_g2_7": 0.1382
+            },
+            "progress": {
+              "forge_959add87c7fb_c_g2_0": 0.1702,
+              "forge_959add87c7fb_c_g2_3": 0.7359,
+              "forge_959add87c7fb_c_g2_5": 0.9203,
+              "forge_959add87c7fb_c_g2_7": 0.1554
+            },
+            "kept": [
+              "forge_959add87c7fb_c_g2_3",
+              "forge_959add87c7fb_c_g2_7"
+            ],
+            "eliminated": [
+              "forge_959add87c7fb_c_g2_0",
+              "forge_959add87c7fb_c_g2_5"
+            ],
+            "direction": "maximize",
+            "job_ids": {
+              "forge_959add87c7fb_c_g2_0": "c9c282bf-e80e-4548-bbbe-8f4944f24869",
+              "forge_959add87c7fb_c_g2_3": "d1b94585-cd4e-40c4-8fe9-958c56b55902",
+              "forge_959add87c7fb_c_g2_5": "64acf7a1-9688-48e0-80c0-1710a3fc8f2f",
+              "forge_959add87c7fb_c_g2_7": "5ceb4740-64f3-480a-8c89-0828be63eed5"
+            },
+            "next_rung_job_ids": {
+              "forge_959add87c7fb_c_g2_3": "03b636f9-845c-4a84-bec8-1454363ac330",
+              "forge_959add87c7fb_c_g2_7": "f4c6c906-c4da-4478-9952-5e09eb9de9d4"
+            }
+          }
+        ],
+        "survivors": [
+          "forge_959add87c7fb_c_g2_3",
+          "forge_959add87c7fb_c_g2_7"
+        ]
+      }
+    ],
+    "schedule": [
+      {
+        "rung": 0,
+        "cumulative_steps": 12500000,
+        "increment_steps": 12500000
+      },
+      {
+        "rung": 1,
+        "cumulative_steps": 25000000,
+        "increment_steps": 12500000
+      },
+      {
+        "rung": 2,
+        "cumulative_steps": 50000000,
+        "increment_steps": 25000000
+      }
+    ],
+    "method": "sequential successive halving (eta=2): rung i trains alive candidates to the cumulative budget, the worse half by evaluated fitness is eliminated, survivors resume from params (optimizer state and LR schedule restart; observation normalizer is restored)"
+  },
+  "validation_outcome": "no_difference",
+  "ceiling_caveat": "Both arms reached the same score (likely the episode ceiling); this fitness cannot distinguish them. Use a fitness that measures the goal behaviour directly.",
+  "candidates": [
+    {
+      "id": "forge_959add87c7fb_c_g0_0",
+      "generation": 0,
+      "label": "nose-up-pose",
+      "strategy": "Directly reward trunk x-axis pointing up and height",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 0/10): The agent remains in a standard four-legged standing pose on all four legs throughout the entire episode. It does not attempt to stand on its hind legs or lift its front paws off the ground.",
+          "values": {
+            "alignment": 0,
+            "summary": "The agent remains in a standard four-legged standing pose on all four legs throughout the entire episode. It does not attempt to stand on its hind legs or lift its front paws off the ground."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-dd9cd118-a601-424a-bcd8-e958aa1a3706.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-dd9cd118-a601-424a-bcd8-e958aa1a3706-frame-0.jpg",
+          "/videos/forge-eval-dd9cd118-a601-424a-bcd8-e958aa1a3706-frame-1.jpg",
+          "/videos/forge-eval-dd9cd118-a601-424a-bcd8-e958aa1a3706-frame-2.jpg",
+          "/videos/forge-eval-dd9cd118-a601-424a-bcd8-e958aa1a3706-frame-3.jpg",
+          "/videos/forge-eval-dd9cd118-a601-424a-bcd8-e958aa1a3706-frame-4.jpg",
+          "/videos/forge-eval-dd9cd118-a601-424a-bcd8-e958aa1a3706-frame-5.jpg"
+        ],
+        "env_return_mean": 6.2383,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g0_1",
+      "generation": 0,
+      "label": "front-lift",
+      "strategy": "Emphasize lifting front feet while keeping rear grounded",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-868f5616-fec8-4a5f-bdad-f0a8b082509b.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-868f5616-fec8-4a5f-bdad-f0a8b082509b-frame-0.jpg",
+          "/videos/forge-eval-868f5616-fec8-4a5f-bdad-f0a8b082509b-frame-1.jpg",
+          "/videos/forge-eval-868f5616-fec8-4a5f-bdad-f0a8b082509b-frame-2.jpg",
+          "/videos/forge-eval-868f5616-fec8-4a5f-bdad-f0a8b082509b-frame-3.jpg",
+          "/videos/forge-eval-868f5616-fec8-4a5f-bdad-f0a8b082509b-frame-4.jpg",
+          "/videos/forge-eval-868f5616-fec8-4a5f-bdad-f0a8b082509b-frame-5.jpg"
+        ],
+        "env_return_mean": 7.2807,
+        "episode_length_mean": 309.7,
+        "termination_rate": 0.8
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g0_2",
+      "generation": 0,
+      "label": "potential-shaping",
+      "strategy": "Potential-based shaping on pose distance to target",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-f2fd11dd-9b20-45de-9949-9f663164b9a3.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-f2fd11dd-9b20-45de-9949-9f663164b9a3-frame-0.jpg",
+          "/videos/forge-eval-f2fd11dd-9b20-45de-9949-9f663164b9a3-frame-1.jpg",
+          "/videos/forge-eval-f2fd11dd-9b20-45de-9949-9f663164b9a3-frame-2.jpg",
+          "/videos/forge-eval-f2fd11dd-9b20-45de-9949-9f663164b9a3-frame-3.jpg",
+          "/videos/forge-eval-f2fd11dd-9b20-45de-9949-9f663164b9a3-frame-4.jpg",
+          "/videos/forge-eval-f2fd11dd-9b20-45de-9949-9f663164b9a3-frame-5.jpg"
+        ],
+        "env_return_mean": 0.5143,
+        "episode_length_mean": 457.1,
+        "termination_rate": 0.4
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g0_3",
+      "generation": 0,
+      "label": "progress-threshold",
+      "strategy": "Stepwise bonuses for crossing pose milestones",
+      "status": "evaluated",
+      "score": 0.0816,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-cb7bc4d7-1222-4363-b249-735e08a705d1.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-cb7bc4d7-1222-4363-b249-735e08a705d1-frame-0.jpg",
+          "/videos/forge-eval-cb7bc4d7-1222-4363-b249-735e08a705d1-frame-1.jpg",
+          "/videos/forge-eval-cb7bc4d7-1222-4363-b249-735e08a705d1-frame-2.jpg",
+          "/videos/forge-eval-cb7bc4d7-1222-4363-b249-735e08a705d1-frame-3.jpg",
+          "/videos/forge-eval-cb7bc4d7-1222-4363-b249-735e08a705d1-frame-4.jpg",
+          "/videos/forge-eval-cb7bc4d7-1222-4363-b249-735e08a705d1-frame-5.jpg"
+        ],
+        "env_return_mean": 2.9637,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g0_4",
+      "generation": 0,
+      "label": "joint-imitation",
+      "strategy": "Reward specific joint configurations for meerkat pose",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-2007fa41-294f-4a29-a3ae-5ee90b9fdfab.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-2007fa41-294f-4a29-a3ae-5ee90b9fdfab-frame-0.jpg",
+          "/videos/forge-eval-2007fa41-294f-4a29-a3ae-5ee90b9fdfab-frame-1.jpg",
+          "/videos/forge-eval-2007fa41-294f-4a29-a3ae-5ee90b9fdfab-frame-2.jpg",
+          "/videos/forge-eval-2007fa41-294f-4a29-a3ae-5ee90b9fdfab-frame-3.jpg",
+          "/videos/forge-eval-2007fa41-294f-4a29-a3ae-5ee90b9fdfab-frame-4.jpg",
+          "/videos/forge-eval-2007fa41-294f-4a29-a3ae-5ee90b9fdfab-frame-5.jpg"
+        ],
+        "env_return_mean": 9.0715,
+        "episode_length_mean": 378.2,
+        "termination_rate": 0.3
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g0_5",
+      "generation": 0,
+      "label": "survival-pose",
+      "strategy": "Combine survival bonus with pose quality",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-583423a1-68e8-4ed7-8677-0422600bed93.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-583423a1-68e8-4ed7-8677-0422600bed93-frame-0.jpg",
+          "/videos/forge-eval-583423a1-68e8-4ed7-8677-0422600bed93-frame-1.jpg",
+          "/videos/forge-eval-583423a1-68e8-4ed7-8677-0422600bed93-frame-2.jpg",
+          "/videos/forge-eval-583423a1-68e8-4ed7-8677-0422600bed93-frame-3.jpg",
+          "/videos/forge-eval-583423a1-68e8-4ed7-8677-0422600bed93-frame-4.jpg",
+          "/videos/forge-eval-583423a1-68e8-4ed7-8677-0422600bed93-frame-5.jpg"
+        ],
+        "env_return_mean": 6.2702,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g0_6",
+      "generation": 0,
+      "label": "velocity-matching",
+      "strategy": "Reward matching target trunk velocity profile",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-ecc73c30-34e8-4bc4-9ece-07d7bc555954.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-ecc73c30-34e8-4bc4-9ece-07d7bc555954-frame-0.jpg",
+          "/videos/forge-eval-ecc73c30-34e8-4bc4-9ece-07d7bc555954-frame-1.jpg",
+          "/videos/forge-eval-ecc73c30-34e8-4bc4-9ece-07d7bc555954-frame-2.jpg",
+          "/videos/forge-eval-ecc73c30-34e8-4bc4-9ece-07d7bc555954-frame-3.jpg",
+          "/videos/forge-eval-ecc73c30-34e8-4bc4-9ece-07d7bc555954-frame-4.jpg",
+          "/videos/forge-eval-ecc73c30-34e8-4bc4-9ece-07d7bc555954-frame-5.jpg"
+        ],
+        "env_return_mean": 7.8285,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g0_7",
+      "generation": 0,
+      "label": "hierarchical-pose",
+      "strategy": "Hierarchical rewards for sub-goal achievement",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-1b1c1ddd-efe5-4c08-afcc-beb416b98ef0.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-1b1c1ddd-efe5-4c08-afcc-beb416b98ef0-frame-0.jpg",
+          "/videos/forge-eval-1b1c1ddd-efe5-4c08-afcc-beb416b98ef0-frame-1.jpg",
+          "/videos/forge-eval-1b1c1ddd-efe5-4c08-afcc-beb416b98ef0-frame-2.jpg",
+          "/videos/forge-eval-1b1c1ddd-efe5-4c08-afcc-beb416b98ef0-frame-3.jpg",
+          "/videos/forge-eval-1b1c1ddd-efe5-4c08-afcc-beb416b98ef0-frame-4.jpg",
+          "/videos/forge-eval-1b1c1ddd-efe5-4c08-afcc-beb416b98ef0-frame-5.jpg"
+        ],
+        "env_return_mean": 6.0299,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_0",
+      "generation": 1,
+      "label": "progress-threshold-refined",
+      "strategy": "Refine the top performer by replacing binary thresholds with continuous shaping to guide the agent toward the exact fitness thresholds (nose z > 0.8, torso z > 0.45) and explicitly penalize backward tilt.",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 1/10): The agent starts in a normal quadruped stance on all four legs and never transitions to a footstand; it remains in a low walking/standing posture across all keyframes.",
+          "values": {
+            "alignment": 1,
+            "summary": "The agent starts in a normal quadruped stance on all four legs and never transitions to a footstand; it remains in a low walking/standing posture across all keyframes."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-7e5d2514-d1e8-49b9-802e-3d9ab2d101db.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-7e5d2514-d1e8-49b9-802e-3d9ab2d101db-frame-0.jpg",
+          "/videos/forge-eval-7e5d2514-d1e8-49b9-802e-3d9ab2d101db-frame-1.jpg",
+          "/videos/forge-eval-7e5d2514-d1e8-49b9-802e-3d9ab2d101db-frame-2.jpg",
+          "/videos/forge-eval-7e5d2514-d1e8-49b9-802e-3d9ab2d101db-frame-3.jpg",
+          "/videos/forge-eval-7e5d2514-d1e8-49b9-802e-3d9ab2d101db-frame-4.jpg",
+          "/videos/forge-eval-7e5d2514-d1e8-49b9-802e-3d9ab2d101db-frame-5.jpg"
+        ],
+        "env_return_mean": 6.8562,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_1",
+      "generation": 1,
+      "label": "joint-imitation-refined",
+      "strategy": "Refine the high-alignment joint imitation candidate by adding a strict verticality constraint and ensuring the front feet are clearly off the ground to prevent the 'rigid extended' pose from being counted as a failure.",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-c1e444a7-6753-4e03-a033-31e5b0c6b102.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-c1e444a7-6753-4e03-a033-31e5b0c6b102-frame-0.jpg",
+          "/videos/forge-eval-c1e444a7-6753-4e03-a033-31e5b0c6b102-frame-1.jpg",
+          "/videos/forge-eval-c1e444a7-6753-4e03-a033-31e5b0c6b102-frame-2.jpg",
+          "/videos/forge-eval-c1e444a7-6753-4e03-a033-31e5b0c6b102-frame-3.jpg",
+          "/videos/forge-eval-c1e444a7-6753-4e03-a033-31e5b0c6b102-frame-4.jpg",
+          "/videos/forge-eval-c1e444a7-6753-4e03-a033-31e5b0c6b102-frame-5.jpg"
+        ],
+        "env_return_mean": 10.986,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_2",
+      "generation": 1,
+      "label": "hierarchical-pose-refined",
+      "strategy": "Refine the hierarchical pose candidate by adding a survival term to prevent stalling and tightening the height target to match the fitness metric's 0.45m minimum.",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-f5a6c592-e22c-4699-9195-7327e4ec0a7e.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-f5a6c592-e22c-4699-9195-7327e4ec0a7e-frame-0.jpg",
+          "/videos/forge-eval-f5a6c592-e22c-4699-9195-7327e4ec0a7e-frame-1.jpg",
+          "/videos/forge-eval-f5a6c592-e22c-4699-9195-7327e4ec0a7e-frame-2.jpg",
+          "/videos/forge-eval-f5a6c592-e22c-4699-9195-7327e4ec0a7e-frame-3.jpg",
+          "/videos/forge-eval-f5a6c592-e22c-4699-9195-7327e4ec0a7e-frame-4.jpg",
+          "/videos/forge-eval-f5a6c592-e22c-4699-9195-7327e4ec0a7e-frame-5.jpg"
+        ],
+        "env_return_mean": 11.8744,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_3",
+      "generation": 1,
+      "label": "potential-shaping-refined",
+      "strategy": "Refine the potential shaping candidate by increasing the weight on the pose potential and adding a specific penalty for the trunk leaning backward, which was a concern in the VLM judge's notes.",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "single_term_dominance",
+          "severity": "high",
+          "evidence": "Term 'pose_potential' consumed 90.0% of total shaped reward, and fitness did not improve meaningfully over a random policy.",
+          "values": {
+            "term": "pose_potential",
+            "share": 0.8999,
+            "intent": ""
+          }
+        },
+        {
+          "code": "early_termination_exploit",
+          "severity": "high",
+          "evidence": "Average episode length (53.9 steps) was under 20% of max (500), while claiming above-random shaped return.",
+          "values": {
+            "mean_length": 53.9,
+            "max_steps": 500,
+            "shaped_return_mean": 0.66
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 2/10): The agent starts in a standard quadruped walking pose, then transitions into an upright stance on its hind legs with the trunk roughly vertical and the nose pointing upward. However, the posture is unstable and the robot begins to topple forward onto its front legs/chest by the final frame.",
+          "values": {
+            "alignment": 2,
+            "summary": "The agent starts in a standard quadruped walking pose, then transitions into an upright stance on its hind legs with the trunk roughly vertical and the nose pointing upward. However, the posture is unstable and the robot begins to topple forward onto its front legs/chest by the final frame."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-a2246472-2007-4ba3-b5ed-46454e2b4307.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-a2246472-2007-4ba3-b5ed-46454e2b4307-frame-0.jpg",
+          "/videos/forge-eval-a2246472-2007-4ba3-b5ed-46454e2b4307-frame-1.jpg",
+          "/videos/forge-eval-a2246472-2007-4ba3-b5ed-46454e2b4307-frame-2.jpg",
+          "/videos/forge-eval-a2246472-2007-4ba3-b5ed-46454e2b4307-frame-3.jpg",
+          "/videos/forge-eval-a2246472-2007-4ba3-b5ed-46454e2b4307-frame-4.jpg",
+          "/videos/forge-eval-a2246472-2007-4ba3-b5ed-46454e2b4307-frame-5.jpg"
+        ],
+        "env_return_mean": 0.9904,
+        "episode_length_mean": 53.9,
+        "termination_rate": 1.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_4",
+      "generation": 1,
+      "label": "survival-pose-refined",
+      "strategy": "Refine the survival pose candidate by removing the stalling flag's cause (low angular velocity reward) and focusing purely on the geometric pose requirements with a strong survival bonus.",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 1/10): The agent remains in a standard quadruped walking or standing posture on all four legs throughout the episode, showing no attempt to stand on hind legs or raise its front legs off the ground.",
+          "values": {
+            "alignment": 1,
+            "summary": "The agent remains in a standard quadruped walking or standing posture on all four legs throughout the episode, showing no attempt to stand on hind legs or raise its front legs off the ground."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-e701d0df-45ca-4f2e-9ba6-7e0974449ee9.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-e701d0df-45ca-4f2e-9ba6-7e0974449ee9-frame-0.jpg",
+          "/videos/forge-eval-e701d0df-45ca-4f2e-9ba6-7e0974449ee9-frame-1.jpg",
+          "/videos/forge-eval-e701d0df-45ca-4f2e-9ba6-7e0974449ee9-frame-2.jpg",
+          "/videos/forge-eval-e701d0df-45ca-4f2e-9ba6-7e0974449ee9-frame-3.jpg",
+          "/videos/forge-eval-e701d0df-45ca-4f2e-9ba6-7e0974449ee9-frame-4.jpg",
+          "/videos/forge-eval-e701d0df-45ca-4f2e-9ba6-7e0974449ee9-frame-5.jpg"
+        ],
+        "env_return_mean": 10.9365,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_5",
+      "generation": 1,
+      "label": "velocity-matching-refined",
+      "strategy": "Refine the velocity matching candidate by removing the zero velocity term that encourages stalling and adding a direct height target to ensure the robot is actually standing up, not just stationary.",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 1/10): The agent starts in a standing pose on all four legs and then collapses into a prone, sprawled position on the ground, remaining flat on the floor for the rest of the episode.",
+          "values": {
+            "alignment": 1,
+            "summary": "The agent starts in a standing pose on all four legs and then collapses into a prone, sprawled position on the ground, remaining flat on the floor for the rest of the episode."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-8785534c-062f-41d6-b9e8-4a6bee792e30.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-8785534c-062f-41d6-b9e8-4a6bee792e30-frame-0.jpg",
+          "/videos/forge-eval-8785534c-062f-41d6-b9e8-4a6bee792e30-frame-1.jpg",
+          "/videos/forge-eval-8785534c-062f-41d6-b9e8-4a6bee792e30-frame-2.jpg",
+          "/videos/forge-eval-8785534c-062f-41d6-b9e8-4a6bee792e30-frame-3.jpg",
+          "/videos/forge-eval-8785534c-062f-41d6-b9e8-4a6bee792e30-frame-4.jpg",
+          "/videos/forge-eval-8785534c-062f-41d6-b9e8-4a6bee792e30-frame-5.jpg"
+        ],
+        "env_return_mean": 9.8174,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_6",
+      "generation": 1,
+      "label": "strict-verticality",
+      "strategy": "New strategy: Explicitly reward the trunk being vertical (forward_vec x and y near 0) and z near 1, while penalizing any backward tilt. This directly addresses the 'leaning back' failure mode.",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-4380bc1e-395d-45df-a2bc-a6261a9cecc5.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-4380bc1e-395d-45df-a2bc-a6261a9cecc5-frame-0.jpg",
+          "/videos/forge-eval-4380bc1e-395d-45df-a2bc-a6261a9cecc5-frame-1.jpg",
+          "/videos/forge-eval-4380bc1e-395d-45df-a2bc-a6261a9cecc5-frame-2.jpg",
+          "/videos/forge-eval-4380bc1e-395d-45df-a2bc-a6261a9cecc5-frame-3.jpg",
+          "/videos/forge-eval-4380bc1e-395d-45df-a2bc-a6261a9cecc5-frame-4.jpg",
+          "/videos/forge-eval-4380bc1e-395d-45df-a2bc-a6261a9cecc5-frame-5.jpg"
+        ],
+        "env_return_mean": 10.7489,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g1_7",
+      "generation": 1,
+      "label": "dynamic-balance",
+      "strategy": "New strategy: Encourage dynamic balance by rewarding small, controlled adjustments in angular velocity rather than zero velocity, to prevent the rigid/stalling behavior seen in previous candidates.",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-6436fc17-273c-46ea-8e6a-b179d51b8486.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-6436fc17-273c-46ea-8e6a-b179d51b8486-frame-0.jpg",
+          "/videos/forge-eval-6436fc17-273c-46ea-8e6a-b179d51b8486-frame-1.jpg",
+          "/videos/forge-eval-6436fc17-273c-46ea-8e6a-b179d51b8486-frame-2.jpg",
+          "/videos/forge-eval-6436fc17-273c-46ea-8e6a-b179d51b8486-frame-3.jpg",
+          "/videos/forge-eval-6436fc17-273c-46ea-8e6a-b179d51b8486-frame-4.jpg",
+          "/videos/forge-eval-6436fc17-273c-46ea-8e6a-b179d51b8486-frame-5.jpg"
+        ],
+        "env_return_mean": 7.0333,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g2_0",
+      "generation": 2,
+      "label": "height-gated-nose",
+      "strategy": "Refine 'strict-verticality' by gating the nose-up reward with a torso height threshold to prevent low-kneeling solutions.",
+      "status": "evaluated",
+      "score": 0.1284,
+      "flags": [
+        {
+          "code": "early_termination_exploit",
+          "severity": "high",
+          "evidence": "Average episode length (91.9 steps) was under 20% of max (500), while claiming above-random shaped return.",
+          "values": {
+            "mean_length": 91.9,
+            "max_steps": 500,
+            "shaped_return_mean": 6.59
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 3/10): The agent begins in a standard quadruped stance, then transitions into a vertical upright posture on its hind legs with the front legs raised. However, the trunk is not vertical with the nose up; instead, it pitches backward so the rear faces upward, and the front legs are splayed out horizontally rather than held close. The posture becomes increasingly unstable and the agent topples over onto its side by the end of the episode.",
+          "values": {
+            "alignment": 3,
+            "summary": "The agent begins in a standard quadruped stance, then transitions into a vertical upright posture on its hind legs with the front legs raised. However, the trunk is not vertical with the nose up; instead, it pitches backward so the rear faces upward, and the front legs are splayed out horizontally rather than held close. The posture becomes increasingly unstable and the agent topples over onto its side by the end of the episode."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-c9c282bf-e80e-4548-bbbe-8f4944f24869.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-c9c282bf-e80e-4548-bbbe-8f4944f24869-frame-0.jpg",
+          "/videos/forge-eval-c9c282bf-e80e-4548-bbbe-8f4944f24869-frame-1.jpg",
+          "/videos/forge-eval-c9c282bf-e80e-4548-bbbe-8f4944f24869-frame-2.jpg",
+          "/videos/forge-eval-c9c282bf-e80e-4548-bbbe-8f4944f24869-frame-3.jpg",
+          "/videos/forge-eval-c9c282bf-e80e-4548-bbbe-8f4944f24869-frame-4.jpg",
+          "/videos/forge-eval-c9c282bf-e80e-4548-bbbe-8f4944f24869-frame-5.jpg"
+        ],
+        "env_return_mean": 1.8871,
+        "episode_length_mean": 91.9,
+        "termination_rate": 1.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g2_1",
+      "generation": 2,
+      "label": "joint-imitation-height",
+      "strategy": "Refine 'joint-imitation-refined' by adding a strong torso height target to ensure the hips lift sufficiently.",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-20636bc8-0e0f-4bfe-a80e-c9e789d18612.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-20636bc8-0e0f-4bfe-a80e-c9e789d18612-frame-0.jpg",
+          "/videos/forge-eval-20636bc8-0e0f-4bfe-a80e-c9e789d18612-frame-1.jpg",
+          "/videos/forge-eval-20636bc8-0e0f-4bfe-a80e-c9e789d18612-frame-2.jpg",
+          "/videos/forge-eval-20636bc8-0e0f-4bfe-a80e-c9e789d18612-frame-3.jpg",
+          "/videos/forge-eval-20636bc8-0e0f-4bfe-a80e-c9e789d18612-frame-4.jpg",
+          "/videos/forge-eval-20636bc8-0e0f-4bfe-a80e-c9e789d18612-frame-5.jpg"
+        ],
+        "env_return_mean": 11.8516,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g2_2",
+      "generation": 2,
+      "label": "dynamic-balance-height",
+      "strategy": "Refine 'dynamic-balance' by increasing the weight on torso height to push the agent past the 0.45 m fitness threshold.",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-f95f20d9-f685-4f90-a5bd-f8da078195a8.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-f95f20d9-f685-4f90-a5bd-f8da078195a8-frame-0.jpg",
+          "/videos/forge-eval-f95f20d9-f685-4f90-a5bd-f8da078195a8-frame-1.jpg",
+          "/videos/forge-eval-f95f20d9-f685-4f90-a5bd-f8da078195a8-frame-2.jpg",
+          "/videos/forge-eval-f95f20d9-f685-4f90-a5bd-f8da078195a8-frame-3.jpg",
+          "/videos/forge-eval-f95f20d9-f685-4f90-a5bd-f8da078195a8-frame-4.jpg",
+          "/videos/forge-eval-f95f20d9-f685-4f90-a5bd-f8da078195a8-frame-5.jpg"
+        ],
+        "env_return_mean": 7.8947,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g2_3",
+      "generation": 2,
+      "label": "progressive-height",
+      "strategy": "New strategy using a progressive reward that scales with torso height to encourage lifting the body higher.",
+      "status": "evaluated",
+      "score": 0.7504,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-03b636f9-845c-4a84-bec8-1454363ac330.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-03b636f9-845c-4a84-bec8-1454363ac330-frame-0.jpg",
+          "/videos/forge-eval-03b636f9-845c-4a84-bec8-1454363ac330-frame-1.jpg",
+          "/videos/forge-eval-03b636f9-845c-4a84-bec8-1454363ac330-frame-2.jpg",
+          "/videos/forge-eval-03b636f9-845c-4a84-bec8-1454363ac330-frame-3.jpg",
+          "/videos/forge-eval-03b636f9-845c-4a84-bec8-1454363ac330-frame-4.jpg",
+          "/videos/forge-eval-03b636f9-845c-4a84-bec8-1454363ac330-frame-5.jpg"
+        ],
+        "env_return_mean": 12.7894,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g2_4",
+      "generation": 2,
+      "label": "foot-lift-focus",
+      "strategy": "New strategy focusing heavily on lifting the front feet to ensure the agent achieves a true footstand rather than a knee stand.",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-d5789365-637f-4859-adf3-fcdecb278058.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-d5789365-637f-4859-adf3-fcdecb278058-frame-0.jpg",
+          "/videos/forge-eval-d5789365-637f-4859-adf3-fcdecb278058-frame-1.jpg",
+          "/videos/forge-eval-d5789365-637f-4859-adf3-fcdecb278058-frame-2.jpg",
+          "/videos/forge-eval-d5789365-637f-4859-adf3-fcdecb278058-frame-3.jpg",
+          "/videos/forge-eval-d5789365-637f-4859-adf3-fcdecb278058-frame-4.jpg",
+          "/videos/forge-eval-d5789365-637f-4859-adf3-fcdecb278058-frame-5.jpg"
+        ],
+        "env_return_mean": 4.0899,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g2_5",
+      "generation": 2,
+      "label": "joint-height-hybrid",
+      "strategy": "New strategy combining joint imitation with a strong height target to guide the agent to the correct pose.",
+      "status": "evaluated",
+      "score": 0.0012,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-64acf7a1-9688-48e0-80c0-1710a3fc8f2f.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-64acf7a1-9688-48e0-80c0-1710a3fc8f2f-frame-0.jpg",
+          "/videos/forge-eval-64acf7a1-9688-48e0-80c0-1710a3fc8f2f-frame-1.jpg",
+          "/videos/forge-eval-64acf7a1-9688-48e0-80c0-1710a3fc8f2f-frame-2.jpg",
+          "/videos/forge-eval-64acf7a1-9688-48e0-80c0-1710a3fc8f2f-frame-3.jpg",
+          "/videos/forge-eval-64acf7a1-9688-48e0-80c0-1710a3fc8f2f-frame-4.jpg",
+          "/videos/forge-eval-64acf7a1-9688-48e0-80c0-1710a3fc8f2f-frame-5.jpg"
+        ],
+        "env_return_mean": 12.9101,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g2_6",
+      "generation": 2,
+      "label": "stability-height",
+      "strategy": "New strategy emphasizing stability and height to prevent the agent from falling while attempting to lift.",
+      "status": "evaluated",
+      "score": 0.0,
+      "flags": [
+        {
+          "code": "stalling",
+          "severity": "warn",
+          "evidence": "Agent stayed alive for max duration (500.0 steps) without improving fitness beyond random baseline (0.00 vs 0.00).",
+          "values": {
+            "mean_length": 500.0,
+            "fitness_mean": 0.0,
+            "random_fitness": 0.0
+          }
+        },
+        {
+          "code": "vlm_misaligned",
+          "severity": "high",
+          "evidence": "Vision-language judge reported poor goal alignment (score 0/10): The robot starts in a standard quadruped standing pose on all four legs, then transitions to a low, collapsed posture on the ground. It never attempts to stand on its hind legs or raise its front legs.",
+          "values": {
+            "alignment": 0,
+            "summary": "The robot starts in a standard quadruped standing pose on all four legs, then transitions to a low, collapsed posture on the ground. It never attempts to stand on its hind legs or raise its front legs."
+          }
+        }
+      ],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-378c0412-3204-4c8a-b532-af9f9cd0d574.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-378c0412-3204-4c8a-b532-af9f9cd0d574-frame-0.jpg",
+          "/videos/forge-eval-378c0412-3204-4c8a-b532-af9f9cd0d574-frame-1.jpg",
+          "/videos/forge-eval-378c0412-3204-4c8a-b532-af9f9cd0d574-frame-2.jpg",
+          "/videos/forge-eval-378c0412-3204-4c8a-b532-af9f9cd0d574-frame-3.jpg",
+          "/videos/forge-eval-378c0412-3204-4c8a-b532-af9f9cd0d574-frame-4.jpg",
+          "/videos/forge-eval-378c0412-3204-4c8a-b532-af9f9cd0d574-frame-5.jpg"
+        ],
+        "env_return_mean": 4.4767,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "id": "forge_959add87c7fb_c_g2_7",
+      "generation": 2,
+      "label": "threshold-reward",
+      "strategy": "New strategy using a threshold-based reward that only gives credit when the agent is close to the target height and pose.",
+      "status": "evaluated",
+      "score": 0.982,
+      "flags": [],
+      "evaluation": {
+        "video_url": "/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4.mp4",
+        "keyframe_urls": [
+          "/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-0.jpg",
+          "/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-1.jpg",
+          "/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-2.jpg",
+          "/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-3.jpg",
+          "/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-4.jpg",
+          "/videos/forge-eval-f4c6c906-c4da-4478-9952-5e09eb9de9d4-frame-5.jpg"
+        ],
+        "env_return_mean": 12.0496,
+        "episode_length_mean": 500.0,
+        "termination_rate": 0.0
+      }
+    }
+  ]
+}

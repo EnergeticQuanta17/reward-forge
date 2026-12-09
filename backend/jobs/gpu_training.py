@@ -267,7 +267,7 @@ def _forge_evaluation(job, res, reward_policy, resolve_gpu_env_id, twin_evaluati
             note = ("fitness = native env return on the MJX env (no contract fitness was supplied for this run)")
         out.update({"seeds": mjx_eval["seeds"], "episodes": eps, "env_return_mean": mjx_eval["mean_return_native"],
                     "mean_return": mjx_eval["mean_return_native"], "mean_fitness": fit_mean,
-                    "fitness_mean": fit_mean,
+                    "fitness_mean": fit_mean, "progress_mean": (gfit or {}).get("progress_mean"),
                     "shaped_return_mean": mjx_eval["mean_return_shaped"],
                     "episode_length_mean": mjx_eval["mean_length"], "termination_rate": mjx_eval["termination_rate"],
                     "video_url": _publish_eval_video(res.get("video_path"), job.id)

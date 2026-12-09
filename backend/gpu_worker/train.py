@@ -248,10 +248,22 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
         if cmd_override is not None:
             apply_command_override(fenv, cmd_override, env_id)
         # scale "none": fitness values are the raw per-step expression (never dt-scaled)
-        fenv = make_reward_injector(fenv, env_id=env_id, mj_model=fmj, dt=fdt, policy_obs_key=policy_obs_key,
-                                    reward_spec={"mode": "replace", "scale": "none", "terms": [
-                                        {"name": "fitness", "expression": fit_spec["per_step_expression"], "weight": 1.0}]})
-        fitness_eval = run_fitness_eval(fenv, make_policy, params, seeds, horizon, policy_obs_key, fit_spec)
+        fterms = [{"name": "fitness", "expression": fit_spec["per_step_expression"], "weight": 1.0}]
+
+        def score(terms):
+            wrapped = make_reward_injector(fenv, env_id=env_id, mj_model=fmj, dt=fdt, policy_obs_key=policy_obs_key,
+                                           reward_spec={"mode": "replace", "scale": "none", "terms": terms})
+            return run_fitness_eval(wrapped, make_policy, params, seeds, horizon, policy_obs_key, fit_spec)
+
+        pexpr = fit_spec.get("progress_expression")
+        if pexpr:
+            from .evaluate import PROGRESS_WEIGHT
+            try:
+                fitness_eval = score(fterms + [{"name": "progress", "expression": pexpr, "weight": PROGRESS_WEIGHT}])
+            except Exception as e:  # noqa: BLE001 - the tie-break is optional; a bad expression must not cost the run
+                emit("phase", name="progress_expression_failed", error=f"{type(e).__name__}: {str(e)[:300]}")
+        if fitness_eval is None:
+            fitness_eval = score(fterms)
     robustness = None
     if dr and dr.get("robustness_eval", True) and spec.get("robustness", True):
         t_rb = time.time()
