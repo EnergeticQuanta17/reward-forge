@@ -28,7 +28,9 @@ from .config import (
 )
 from .agent_bridge import AgentTimeout, abort_all_waiters
 from .designer import reflect_and_propose, repair
-from .diagnostics import compute_diagnostics, rank_candidates, judge_uninformative, JUDGE_FLAG_CODE
+from .search_control import (average_evals, generation_best, plateau_reached, resolve_plateau,
+                             resolve_search_seeds)
+from .diagnostics import compute_diagnostics, rank_candidates, tiebreak_key, judge_uninformative, JUDGE_FLAG_CODE
 from .feedback import build_generation_feedback
 from .baselines import plan_baseline_arms, FAIR_ARMS
 from . import stats as fstats
@@ -81,7 +83,7 @@ def search_stop_candidate(candidates: list, direction: str = "maximize") -> Any:
     ok = [c for c in candidates if c.score is not None and sign * c.score >= sign * target
           and not any(f.severity == "high" for f in (c.flags or []))
           and not ((c.evaluation or {}).get("halving") or {}).get("eliminated")]
-    return max(ok, key=lambda c: sign * c.score) if ok else None
+    return max(ok, key=lambda c: (sign * c.score, *tiebreak_key(c))) if ok else None
 
 
 MAX_INFRA_RETRIES = 2
@@ -638,14 +640,31 @@ class ForgeOrchestrator:
         marks: Dict[str, Dict[str, Any]] = {}
         log: Dict[str, Any] = {"generation": gen, "full_budget_steps": int(full_timesteps), "rungs": []}
         alive = [c for c in candidates if c.status in ("queued", "training") and c.job_ids]
+        # Extra search seeds (search_seeds > 1): each candidate also runs one job per extra seed at every rung and is
+        # scored on the mean. {candidate_id: {seed index k: latest job id}}, read from the rung-0 jobs' tags.
+        seed_jobs: Dict[str, Dict[str, str]] = {}
+        for c in alive:
+            for jid in c.job_ids[:-1]:
+                j = self.queue_manager.get_job(jid)
+                if j is not None and "search_seed" in (j.tags or {}):
+                    seed_jobs.setdefault(c.id, {})[j.tags["search_seed"]] = jid
         for r in range(1, len(plan)):
             scores: Dict[str, float] = {}
             evals: Dict[str, Dict[str, Any]] = {}
+            progress: Dict[str, float] = {}
+            funnel: Dict[str, float] = {}
+            seed_evals: Dict[str, Dict[str, Dict[str, Any]]] = {}   # extra seeds' evaluations (for their resume params)
             for c in alive:
                 ev = self._job_evaluation(self.queue_manager.get_job(c.job_ids[-1]))
                 fit = evaluation_fitness(ev)
                 if fit is not None:
-                    scores[c.id] = fit
+                    xev = {k: self._job_evaluation(self.queue_manager.get_job(jid)) for k, jid in seed_jobs.get(c.id, {}).items()}
+                    seed_evals[c.id] = {k: e for k, e in xev.items() if e and evaluation_fitness(e) is not None}
+                    avg = average_evals([ev, *seed_evals[c.id].values()], evaluation_fitness)
+                    scores[c.id] = avg["fitness"]
+                    for d, k in ((progress, "progress_mean"), (funnel, "funnel_depth_mean")):
+                        if avg.get(k) is not None:
+                            d[c.id] = avg[k]
                     evals[c.id] = ev
                 else:  # no measured fitness: cannot keep it alive (never invent a score)
                     c.status = "failed"
@@ -654,16 +673,16 @@ class ForgeOrchestrator:
             alive = [c for c in alive if c.id in scores]
             if not alive:
                 break
-            progress = {cid: ev["progress_mean"] for cid, ev in evals.items() if ev.get("progress_mean") is not None}
-            kept, dropped = select_survivors(scores, direction, progress)
+            kept, dropped = select_survivors(scores, direction, progress, funnel)
             prev = plan[r - 1]
             log["rungs"].append({"rung": r - 1, "cumulative_steps": prev["cumulative_steps"], "scores": scores,
-                                 "progress": progress, "kept": kept, "eliminated": dropped, "direction": direction,
+                                 "progress": progress, "funnel": funnel, "kept": kept, "eliminated": dropped, "direction": direction,
                                  "job_ids": {c.id: c.job_ids[-1] for c in alive}})
             for cid in dropped:
                 marks[cid] = {"eliminated": True, "eliminated_at_rung": r - 1,
                               "trained_steps": prev["cumulative_steps"], "full_budget_steps": int(full_timesteps),
-                              "fitness_at_elimination": scores[cid]}
+                              "fitness_at_elimination": scores[cid],
+                              **({"seed_job_ids": dict(seed_jobs[cid])} if seed_jobs.get(cid) else {})}
             survivors = [c for c in alive if c.id in kept]
             job_ids: List[str] = []
             for c in survivors:
@@ -684,6 +703,19 @@ class ForgeOrchestrator:
                     tags={"forge_id": forge.id, "candidate_id": c.id, "role": "search", "evaluate": "forge",
                           "eval_episodes": str(preset_cfg.get("eval_episodes", 5)), "rung": str(r)},
                 )
+                for k, xev in seed_evals.get(c.id, {}).items():   # same rung for each extra seed, from its own params
+                    xp = xev.get("params_msgpack")
+                    if not xp or not Path(xp).is_file():
+                        seed_jobs[c.id].pop(k, None)   # this seed cannot continue: the mean uses the others
+                        continue
+                    xreq = copy.deepcopy(req)
+                    xreq.seed = req.seed + 100 * int(k)
+                    xreq.name = f"{req.name} (search seed {xreq.seed})"
+                    xreq.hyperparameters = {**xreq.hyperparameters, "resume_params_path": xp}
+                    xreq.tags = {**(req.tags or {}), "search_seed": k}
+                    xjob = self.queue_manager.create_job(xreq)
+                    seed_jobs[c.id][k] = xjob.id
+                    job_ids.append(xjob.id)
                 job = self.queue_manager.create_job(req)
                 c.job_ids = list(c.job_ids) + [job.id]
                 c.status = "queued"
@@ -698,7 +730,8 @@ class ForgeOrchestrator:
             log["rungs"][-1]["next_rung_job_ids"] = {c.id: c.job_ids[-1] for c in alive}
         for c in alive:  # finished every rung: carries the full-budget result
             marks[c.id] = {"eliminated": False, "trained_steps": int(full_timesteps),
-                           "full_budget_steps": int(full_timesteps)}
+                           "full_budget_steps": int(full_timesteps),
+                           **({"seed_job_ids": dict(seed_jobs[c.id])} if seed_jobs.get(c.id) else {})}
         log["survivors"] = [c.id for c in alive]
         settings = dict(forge.settings or {})
         prior = settings.get("halving_log") or {"generations": []}
@@ -720,24 +753,32 @@ class ForgeOrchestrator:
         vals = [float(e["fitness"]) for e in (ev or {}).get("episodes", []) if isinstance(e.get("fitness"), (int, float))]
         return sum(vals) / len(vals) if vals else None
 
-    def _search_seed_fitness(self, cand: RewardCandidate, primary_eval: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Fitness per search seed when the candidate trained on several seeds (None for a single-seed search)."""
+    def _search_seed_fitness(self, cand: RewardCandidate, primary_eval: Dict[str, Any],
+                             seed_job_ids: Optional[Dict[str, str]] = None) -> Optional[Dict[str, Any]]:
+        """Fitness per search seed when the candidate trained on several seeds (None for a single-seed search).
+
+        ``seed_job_ids`` = the extra seeds' jobs at the candidate's last halving rung; without it (no halving) they are
+        the search_seed-tagged jobs among ``job_ids``. Also carries ``aggregate``: funnel / progress / exploit means.
+        """
         extras = []
-        for jid in cand.job_ids[:-1]:
+        jids = list((seed_job_ids or {}).values()) if seed_job_ids is not None else cand.job_ids[:-1]
+        for jid in jids:
             job = self.queue_manager.get_job(jid)
             if job is None or "search_seed" not in (job.tags or {}):
                 continue
-            f = self._eval_fitness(self._job_evaluation(job))
+            ev = self._job_evaluation(job)
+            f = self._eval_fitness(ev)
             if f is not None:
-                extras.append((job.seed, f))
+                extras.append((job.seed, f, ev))
         if not extras:
             return None
         main = self._eval_fitness(primary_eval)
-        pairs = ([(42, main)] if main is not None else []) + extras
-        vals = [f for _, f in pairs]
+        pairs = ([(42, main, primary_eval)] if main is not None else []) + extras
+        vals = [f for _, f, _ in pairs]
         mean = sum(vals) / len(vals)
         std = (sum((v - mean) ** 2 for v in vals) / (len(vals) - 1)) ** 0.5 if len(vals) > 1 else 0.0
-        return {"seeds": [sd for sd, _ in pairs], "fitness_per_seed": vals, "mean": mean, "std": std}
+        return {"seeds": [sd for sd, _, _ in pairs], "fitness_per_seed": vals, "mean": mean, "std": std,
+                "aggregate": average_evals([e for _, _, e in pairs], self._eval_fitness)}
 
     @staticmethod
     def _search_noise_note(forge: Any) -> str:
@@ -746,7 +787,10 @@ class ForgeOrchestrator:
     def _record_search_protocol(self, forge: Any, search_seeds: int, halving: bool, preset_cfg: Dict[str, Any]) -> None:
         """Write down how search candidates were scored, including the noise caveat, in forge.settings."""
         n_eval = preset_cfg.get("eval_episodes", 5)
-        if halving:
+        if halving and search_seeds > 1:
+            how = (f"Candidates were scored on the mean of {search_seeds} training seeds at partial budgets and cut by "
+                   "successive halving; early rungs are noisy and may drop a late bloomer.")
+        elif halving:
             how = ("Candidates were scored on ONE training seed (42) at partial budgets and cut by successive halving; "
                    "early rungs are noisy and may drop a late bloomer.")
         elif search_seeds > 1:
@@ -754,7 +798,7 @@ class ForgeOrchestrator:
         else:
             how = (f"Candidates were scored on ONE training seed (42) and {n_eval} eval episodes: scores closer than "
                    "their episode std are not distinguishable and the ranking is noisy.")
-        proto = {"search_seeds": 1 if halving else search_seeds, "successive_halving": halving,
+        proto = {"search_seeds": search_seeds, "successive_halving": halving,
                  "eval_episodes": n_eval, "ranking_seed": 42,
                  "caveat": how + " Only the multi-seed validation numbers are evidence; search scores are for selection."}
         settings = dict(forge.settings or {})
@@ -903,6 +947,10 @@ class ForgeOrchestrator:
             ]
             summ["robustness"] = aggregate_robustness([robustness_by_job[j] for j in jids if j in robustness_by_job])
             summ["video_url"] = next((r["video_url"] for r in runs if r.get("video_url")), None)
+            evs = [r["_eval"] for r in runs if (r.get("_eval") or {}).get("milestones")]
+            if evs:   # milestone funnel (and exploit-check rates) averaged over the training seeds
+                agg = average_evals(evs, lambda e: None)
+                summ["funnel"] = {k: agg.get(k) for k in ("funnel_depth_mean", "milestones", "exploit_checks")}
             return summ
 
         arm_summaries: Dict[str, Dict[str, Any]] = {}
@@ -1071,7 +1119,7 @@ class ForgeOrchestrator:
                 if rungs:
                     gen_plan = plan_rungs(timesteps, len(candidates), rungs)
                 halving_marks: Dict[str, Dict[str, Any]] = {}
-                search_seeds = 1 if gen_plan else max(1, int(preset_cfg.get("search_seeds", 1) or 1))
+                search_seeds = resolve_search_seeds(preset_cfg)
                 self._record_search_protocol(forge, search_seeds, bool(gen_plan), preset_cfg)
 
                 # Step 2a: Validate, repair, and persist policies for draft candidates
@@ -1278,9 +1326,15 @@ class ForgeOrchestrator:
                             continue
                         if cand.id in halving_marks:
                             eval_data["halving"] = halving_marks[cand.id]
-                        seed_fit = self._search_seed_fitness(cand, eval_data)
+                        seed_fit = self._search_seed_fitness(
+                            cand, eval_data, (halving_marks.get(cand.id) or {}).get("seed_job_ids", {}) if gen_plan else None)
                         if seed_fit:
+                            agg = seed_fit.pop("aggregate")
                             eval_data["search_seeds"] = seed_fit
+                            # the search score is the seed mean: funnel / progress / milestone / exploit rates too
+                            for k in ("funnel_depth_mean", "progress_mean", "milestones", "exploit_checks"):
+                                if agg.get(k) is not None:
+                                    eval_data[k] = agg[k]
                         cand.evaluation = eval_data
                         training_history_by_cand[cand.id] = training_history
                         # Persist the measured evaluation now: the judge step below can wait a
@@ -1406,6 +1460,27 @@ class ForgeOrchestrator:
                     forge.total_generations = total_generations
                     self.forge_store.update_forge(forge)
                     break
+
+                # Plateau stop (opt-in via FORGE_PLATEAU_PATIENCE / plateau_patience): the best (fitness, funnel depth)
+                # has not improved for N consecutive generations, so more rounds are unlikely to help.
+                patience, min_delta = resolve_plateau(preset_cfg)
+                if patience and gen < total_generations - 1:
+                    all_ev = [c for c in self.forge_store.list_candidates(forge_id) if c.status == "evaluated" and c.generation <= gen]
+                    direction = forge.contract.fitness.direction
+                    hist = [generation_best([c for c in all_ev if c.generation == g], direction) for g in range(gen + 1)]
+                    hist = [h for h in hist if h is not None]
+                    if plateau_reached(hist, patience, min_delta):
+                        best_f, best_d = max(hist)
+                        settings = dict(forge.settings or {})
+                        settings["search_plateau_stop"] = {"after_generation": gen, "planned_generations": total_generations,
+                                                           "patience": patience, "min_delta": min_delta,
+                                                           "best_fitness": best_f * (-1.0 if direction == "minimize" else 1.0),
+                                                           "best_funnel_depth": best_d}
+                        forge.settings = settings
+                        total_generations = gen + 1
+                        forge.total_generations = total_generations
+                        self.forge_store.update_forge(forge)
+                        break
 
                 # Step 2d: Reflection and next generation proposal. Skipped when the next
                 # generation already exists (forge resumed after a restart): re-seeding would

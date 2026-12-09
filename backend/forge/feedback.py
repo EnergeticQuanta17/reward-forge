@@ -27,6 +27,38 @@ def _mean_term_sums(evaluation: Optional[Dict[str, Any]]) -> Dict[str, float]:
     return {k: sum(v) / len(v) for k, v in acc.items() if v}
 
 
+def funnel_line(ev: Optional[Dict[str, Any]]) -> str:
+    """``steps reached: reached 10/10, lifted 6/10, ...`` (episodes that got to each step) plus exploit-check rates."""
+    ev = ev or {}
+    n = len(ev.get("episodes") or []) or 10
+    ms = ev.get("milestones") or []
+    out = ""
+    if ms:
+        out = "  steps reached: " + ", ".join(f"{m['name']} {round(float(m['reached_rate']) * n)}/{n}" for m in ms)
+        if ev.get("funnel_depth_mean") is not None:
+            out += f" (funnel depth {float(ev['funnel_depth_mean']):.2f})"
+    xc = ev.get("exploit_checks") or []
+    if xc:
+        out += ("\n" if out else "") + "  exploit checks (share of episodes): " + ", ".join(
+            f"{x['name']} {float(x['rate']) * 100:.0f}%" for x in xc)
+    return out
+
+
+def funnel_summary(candidates: List[Any]) -> str:
+    """Generation-level funnel: per step, how many candidates got any episode there and the best reach."""
+    evs = [getattr(c, "evaluation", None) or {} for c in candidates]
+    evs = [e for e in evs if e.get("milestones")]
+    if not evs:
+        return ""
+    rows = []
+    for j, m in enumerate(evs[0]["milestones"]):
+        rates = [float(e["milestones"][j]["reached_rate"]) for e in evs if j < len(e["milestones"])]
+        rows.append(f"{m['name']}: {sum(r > 0 for r in rates)}/{len(rates)} candidates got there, best {max(rates) * 100:.0f}% of episodes")
+    deepest = max(evs, key=lambda e: float(e.get("funnel_depth_mean") or 0.0))
+    return ("Funnel this generation (episodes reaching each step): " + "; ".join(rows)
+            + f". Deepest funnel depth {float(deepest.get('funnel_depth_mean') or 0.0):.2f}.")
+
+
 def candidate_block(c: Any, fitness: Any, level: int = 0, horizon: Optional[int] = None) -> str:
     """One candidate's feedback block. ``level`` 0 = full, 1 = compact, 2 = minimal."""
     diag = getattr(c, "diagnostics", None)
@@ -46,6 +78,9 @@ def candidate_block(c: Any, fitness: Any, level: int = 0, horizon: Optional[int]
         h = f"/{int(horizon)}" if horizon else ""
         parts.append(f"episode_len={diag.episode_length_mean:.0f}{h}, termination_rate={diag.termination_rate:.2f}")
     lines = [head, "  results: " + "; ".join(parts) + f"; flags=[{flags}]"]
+    fl = funnel_line(ev)
+    if fl:
+        lines.append(fl)
 
     if level >= 2:
         return "\n".join(lines)
@@ -96,6 +131,9 @@ def build_generation_feedback(candidates: List[Any], fitness: Any, horizon: Opti
     if len(text) > budget_chars:
         text = text[: budget_chars - 20] + "\n[truncated]"
     notes = []
+    fs = funnel_summary(candidates)
+    if fs:
+        notes.append(fs)
     if judge_uninformative:
         notes.append("The visual judge flagged EVERY candidate this generation, so it did not discriminate between "
                      "them; candidates were ranked by fitness alone. Treat its verdicts as weak evidence.")

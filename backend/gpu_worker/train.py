@@ -256,12 +256,20 @@ def run(spec: Dict[str, Any]) -> Dict[str, Any]:
             return run_fitness_eval(wrapped, make_policy, params, seeds, horizon, policy_obs_key, fit_spec)
 
         pexpr = fit_spec.get("progress_expression")
-        if pexpr:
-            from .evaluate import PROGRESS_WEIGHT
+        from .evaluate import PROGRESS_WEIGHT
+        from .funnel import milestone_terms
+        pterms = ([{"name": "progress", "expression": pexpr, "weight": PROGRESS_WEIGHT}] if pexpr else [])
+        fterms_x = milestone_terms(fit_spec.get("milestones"), fit_spec.get("exploit_checks"))
+        # Optional extras (progress, milestones, exploit checks) share ONE rollout; a failure in any of them must not
+        # cost the run, so retry with fewer in turn: all -> progress only -> milestones/checks only -> none.
+        for label, extra in (("fitness_extras", pterms + fterms_x), ("progress_expression", pterms),
+                             ("milestones", fterms_x)):
+            if not extra or fitness_eval is not None or (label == "milestones" and not pterms):
+                continue   # (nothing to retry: with no progress term the first attempt was already milestones only)
             try:
-                fitness_eval = score(fterms + [{"name": "progress", "expression": pexpr, "weight": PROGRESS_WEIGHT}])
-            except Exception as e:  # noqa: BLE001 - the tie-break is optional; a bad expression must not cost the run
-                emit("phase", name="progress_expression_failed", error=f"{type(e).__name__}: {str(e)[:300]}")
+                fitness_eval = score(fterms + extra)
+            except Exception as e:  # noqa: BLE001 - the extras are optional; a bad expression must not cost the run
+                emit("phase", name=f"{label}_failed", error=f"{type(e).__name__}: {str(e)[:300]}")
         if fitness_eval is None:
             fitness_eval = score(fterms)
     robustness = None

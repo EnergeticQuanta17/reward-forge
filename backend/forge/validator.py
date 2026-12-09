@@ -33,7 +33,14 @@ def validate_fitness_static(fitness: FitnessSpec, environment_id: str) -> List[s
     """
     probe = RewardCandidateDraft(label="fitness", strategy="fitness probe",
                                  terms=[RewardTerm(name="fitness_probe", expression=fitness.per_step_expression, weight=1.0)])
-    return [e.replace("Term 'fitness_probe': ", "Fitness: ") for e in validate_candidate_static(probe, environment_id)]
+    errors = [e.replace("Term 'fitness_probe': ", "Fitness: ") for e in validate_candidate_static(probe, environment_id)]
+    # Milestones / exploit checks are probed the same way, one at a time (a bad one is reported by name).
+    for kind, items in (("Milestone", fitness.milestones), ("Exploit check", fitness.exploit_checks)):
+        for it in items or []:
+            p = RewardCandidateDraft(label=kind, strategy=f"{kind} probe",
+                                     terms=[RewardTerm(name="probe", expression=it.expression, weight=1.0)])
+            errors += [e.replace("Term 'probe': ", f"{kind} '{it.name}': ") for e in validate_candidate_static(p, environment_id)]
+    return errors
 
 
 def validate_candidate_static(candidate: RewardCandidateDraft, environment_id: str) -> List[str]:

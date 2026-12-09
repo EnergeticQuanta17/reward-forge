@@ -1,0 +1,26 @@
+{
+  "description": "Success at the end of the episode: the peg is inserted into the socket IN MID-AIR. Both parts are lifted at least 5 cm off the table, the peg's leading end is at least 2 cm inside the socket opening (usable depth 4.8 cm) and within 8 mm of the socket's centre axis (the 2 cm peg fits the 3.6 cm hole only then). Averaged over evaluation episodes this is the insertion success rate. Sliding the peg in while a part still rests on the table does not count.",
+  "per_step_expression": "1.0 if (state[\"peg_insert_depth\"] >= 0.02 and state[\"peg_axis_dist\"] <= 0.008 and state[\"socket_lift\"] >= 0.05 and state[\"peg_lift\"] >= 0.05) else 0.0",
+  "aggregate": "final",
+  "direction": "maximize",
+  "success_threshold": 0.5,
+  "termination_value": 0.0,
+  "milestones": [
+    {"name": "reached", "description": "both grippers at their parts (within 5 cm of the socket and the peg)",
+     "expression": "1.0 if (state[\"left_gripper_to_socket_dist\"] <= 0.05 and state[\"right_gripper_to_peg_dist\"] <= 0.05) else 0.0"},
+    {"name": "lifted", "description": "socket and peg both held at least 5 cm above the table",
+     "expression": "1.0 if (state[\"socket_lift\"] >= 0.05 and state[\"peg_lift\"] >= 0.05) else 0.0"},
+    {"name": "lined_up", "description": "both lifted, peg tip on the socket axis (within 8 mm) and within 3 cm of the opening",
+     "expression": "1.0 if (state[\"socket_lift\"] >= 0.05 and state[\"peg_lift\"] >= 0.05 and state[\"peg_axis_dist\"] <= 0.008 and state[\"peg_insert_depth\"] >= -0.03) else 0.0"},
+    {"name": "inserted", "description": "both lifted and the peg at least 2 cm inside the socket",
+     "expression": "1.0 if (state[\"peg_insert_depth\"] >= 0.02 and state[\"peg_axis_dist\"] <= 0.008 and state[\"socket_lift\"] >= 0.05 and state[\"peg_lift\"] >= 0.05) else 0.0"}
+  ],
+  "exploit_checks": [
+    {"name": "table_insertion", "description": "peg pushed into the socket while a part is still on the table instead of in mid-air",
+     "expression": "1.0 if (state[\"peg_insert_depth\"] >= 0.02 and state[\"peg_axis_dist\"] <= 0.008 and (state[\"socket_lift\"] < 0.03 or state[\"peg_lift\"] < 0.03)) else 0.0",
+     "max_rate": 0.2},
+    {"name": "thrown", "description": "a part flung faster than 1.5 m/s (knocked or thrown rather than carried)",
+     "expression": "1.0 if max(state[\"peg_speed\"], state[\"socket_speed\"]) > 1.5 else 0.0",
+     "max_rate": 0.2}
+  ]
+}

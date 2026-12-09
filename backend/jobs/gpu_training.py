@@ -268,6 +268,7 @@ def _forge_evaluation(job, res, reward_policy, resolve_gpu_env_id, twin_evaluati
         out.update({"seeds": mjx_eval["seeds"], "episodes": eps, "env_return_mean": mjx_eval["mean_return_native"],
                     "mean_return": mjx_eval["mean_return_native"], "mean_fitness": fit_mean,
                     "fitness_mean": fit_mean, "progress_mean": (gfit or {}).get("progress_mean"),
+                    **{k: (gfit or {})[k] for k in ("milestones", "funnel_depth_mean", "exploit_checks") if (gfit or {}).get(k) is not None},
                     "shaped_return_mean": mjx_eval["mean_return_shaped"],
                     "episode_length_mean": mjx_eval["mean_length"], "termination_rate": mjx_eval["termination_rate"],
                     "video_url": _publish_eval_video(res.get("video_path"), job.id)

@@ -38,6 +38,7 @@ from forge.models import (
     GoalContractDraft,
     RewardCandidateDraft,
     PatchContractRequest,
+    FitnessSpec,
     ForgeRecord,
     RewardCandidate,
     Usage,
@@ -140,11 +141,14 @@ def _run_draft_in_thread(forge_id: str, goal: str, environment_id: str, candidat
     try:
         provider = get_llm_provider(engine, forge_id=forge_id)
         try:
+            rec = store.get_forge(forge_id, include_children=False)
+            fixed = ((rec.settings if rec else None) or {}).get("fixed_fitness")
             contract, usage = draft_contract(
                 goal=goal,
                 environment_id=environment_id,
                 candidate_count=candidate_count,
                 provider=provider,
+                fitness=FitnessSpec(**fixed) if fixed else None,
             )
         finally:
             # Local provider: free the GPU before anything else (e.g. autopilot training) starts.
@@ -338,6 +342,12 @@ async def create_draft(req: DraftForgeRequest):
     candidate_count = preset_cfg["candidates"]
     total_generations = preset_cfg["generations"]
 
+    if req.fitness is not None:
+        from forge.validator import validate_fitness_static
+        fit_errors = await asyncio.to_thread(validate_fitness_static, req.fitness, req.environment_id)
+        if fit_errors:
+            raise HTTPException(status_code=422, detail=fit_errors)
+
     gpu_errors = validate_domain_randomization(req.domain_randomization, req.environment_id)
     gpu_errors += validate_halving(req.successive_halving, req.environment_id, candidate_count)
     if gpu_errors:
@@ -367,6 +377,7 @@ async def create_draft(req: DraftForgeRequest):
         status="drafting",
         contract=None,
         settings={"candidate_count": candidate_count, "auto_iterate": bool(req.auto_start),
+                  **({"fixed_fitness": req.fitness.model_dump()} if req.fitness is not None else {}),
                   **({"domain_randomization": req.domain_randomization.model_dump()}
                      if req.domain_randomization and not req.domain_randomization.is_empty() else {}),
                   **({"successive_halving": req.successive_halving.model_dump()}

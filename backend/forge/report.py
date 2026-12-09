@@ -209,6 +209,36 @@ def baseline_arm_rows(validation: Optional[Dict[str, Any]]) -> List[Dict[str, An
     return rows
 
 
+def funnel_rows(validation: Optional[Dict[str, Any]], arm_labels: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
+    """Milestone funnel of the validated winner and each baseline arm (empty when the contract had no milestones)."""
+    v = validation or {}
+    rows = []
+    t = (v.get("treatment") or {}).get("funnel")
+    if t:
+        rows.append({"arm": "treatment", "label": "Forge winner", **t})
+    for name, summ in (v.get("baselines") or {}).items():
+        if (summ or {}).get("funnel"):
+            rows.append({"arm": name, "label": (arm_labels or {}).get(name) or summ.get("label") or name, **summ["funnel"]})
+    return rows
+
+
+def _funnel_markdown(rows: List[Dict[str, Any]]) -> List[str]:
+    if not rows or not rows[0].get("milestones"):
+        return []
+    names = [m["name"] for m in rows[0]["milestones"]]
+    out = ["**Task funnel on the validation seeds** (share of evaluation episodes that got to each step, mean over training seeds):", "",
+           "| Arm | " + " | ".join(names) + " | Funnel depth |", "|---|" + "---|" * (len(names) + 1)]
+    for r in rows:
+        by = {m["name"]: m for m in r.get("milestones") or []}
+        cells = [f"{by[n]['reached_rate'] * 100:.0f}%" if n in by else "—" for n in names]
+        d = r.get("funnel_depth_mean")
+        out.append(f"| {r.get('label')} | " + " | ".join(cells) + f" | {'—' if d is None else f'{d:.2f}'} |")
+    xc = [(r["label"], x) for r in rows for x in r.get("exploit_checks") or [] if x.get("rate")]
+    if xc:
+        out += ["", "Exploit checks that held: " + "; ".join(f"{lbl}: {x['name']} in {x['rate'] * 100:.0f}% of episodes" for lbl, x in xc)]
+    return out + [""]
+
+
 def build_report_data(forge: ForgeRecord) -> Dict[str, Any]:
     """Compile comprehensive report data structure from a Forge record."""
     candidates = forge.candidates or []
@@ -271,6 +301,9 @@ def build_report_data(forge: ForgeRecord) -> Dict[str, Any]:
         "baseline_arms": baseline_arm_rows(forge.validation),
         "final_policy_judge": final_judge,
         "search_protocol": (forge.settings or {}).get("search_protocol"),
+        "search_early_stop": (forge.settings or {}).get("search_early_stop"),
+        "search_plateau_stop": (forge.settings or {}).get("search_plateau_stop"),
+        "funnel": funnel_rows(forge.validation),
         "judge_uninformative_generations": (forge.settings or {}).get("judge_uninformative_generations") or [],
         **build_gpu_options_section(forge, best_candidate),
         "validation_outcome": validation_outcome(forge.validation, direction),
@@ -534,9 +567,18 @@ def generate_markdown_report(report: Dict[str, Any]) -> str:
                           f"matches goal: {fj.get('matches_goal')}. {fj.get('behavior_summary')}", ""])
         elif fj:
             lines.extend([f"*Visual judge on the validated policy was skipped ({fj.get('skipped')}).*", ""])
+        lines.extend(_funnel_markdown(report.get("funnel") or []))
         sp = report.get("search_protocol")
         if sp:
             lines.extend([f"**Search protocol:** {sp.get('caveat')}", ""])
+        es, ps = report.get("search_early_stop"), report.get("search_plateau_stop")
+        if es:
+            lines.extend([f"The search stopped after generation {es['after_generation'] + 1} of {es['planned_generations']}: "
+                          f"a full-budget candidate reached the stop score {es['stop_score']}.", ""])
+        if ps:
+            lines.extend([f"The search stopped after generation {ps['after_generation'] + 1} of {ps['planned_generations']}: "
+                          f"the best (fitness, funnel depth) did not improve for {ps['patience']} generations "
+                          f"(min delta {ps['min_delta']}).", ""])
         ju = report.get("judge_uninformative_generations") or []
         if ju:
             lines.extend([f"The visual judge flagged every candidate in generation(s) {', '.join(str(g + 1) for g in ju)}, "

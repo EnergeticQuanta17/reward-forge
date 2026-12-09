@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from .funnel import exploit_stats, funnel_stats
 from .reward import flat_policy_obs, get_data
 
 
@@ -170,6 +171,12 @@ def run_fitness_eval(fitness_env, make_policy, params, seeds: List[int], horizon
     progress = None
     if "progress" in names:    # mean over the full horizon, 0 after a fall; weight undone here
         progress = round(float(np.mean(ev["term_sums"]["progress"])) / PROGRESS_WEIGHT / horizon, 4)
-    return {"progress_mean": progress, "per_step_expression": fit_spec["per_step_expression"], "aggregate": agg, "horizon": int(horizon),
+    extra: Dict[str, Any] = {}
+    n_ep = len(seeds)
+    if any(n.startswith("ms_") for n in names):
+        extra.update(funnel_stats(ev["term_sums"], fit_spec.get("milestones") or [], horizon, n_ep))
+    if any(n.startswith("xc_") for n in names):
+        extra["exploit_checks"] = exploit_stats(ev["term_sums"], fit_spec.get("exploit_checks") or [], n_ep)
+    return {**extra, "progress_mean": progress, "per_step_expression": fit_spec["per_step_expression"], "aggregate": agg, "horizon": int(horizon),
             "protocol": "full_horizon_with_termination_fill", "episodes": per_seed,
             "mean": round(float(np.mean(vals)), 4), "std": round(float(np.std(vals)), 4)}

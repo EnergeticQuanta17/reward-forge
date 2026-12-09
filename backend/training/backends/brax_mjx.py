@@ -109,6 +109,9 @@ def build_job_spec(*, gpu_env_id: str, reward_spec: Optional[Dict[str, Any]], to
             spec["fitness"]["termination_value"] = float(fitness["termination_value"])
         if fitness.get("progress_expression"):
             spec["fitness"]["progress_expression"] = str(fitness["progress_expression"])
+        for k in ("milestones", "exploit_checks"):   # funnel / shortcut probes ride in the fitness rollout
+            if fitness.get(k):
+                spec["fitness"][k] = [dict(x) for x in fitness[k]]
     if command_override:
         spec["command_override"] = [float(v) for v in command_override]
     if num_evals:

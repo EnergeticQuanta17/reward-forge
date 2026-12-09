@@ -195,6 +195,17 @@ def compute_diagnostics(
                 values={"alignment": judge_verdict.alignment, "summary": judge_verdict.behavior_summary},
             ))
 
+    # 7. Known shortcuts from the contract (exploit_checks): rate of episodes where the shortcut held above its max_rate
+    rates = {x.get("name"): x.get("rate") for x in (eval_result.get("exploit_checks") or [])}
+    for chk in getattr(fitness_spec, "exploit_checks", None) or []:
+        rate = rates.get(chk.name)
+        if rate is not None and float(rate) > chk.max_rate:
+            flags.append(HackingFlag(
+                code="exploit_check", severity="high",
+                evidence=(f"Exploit check '{chk.name}' ({chk.description}) held in {float(rate) * 100:.0f}% of evaluation "
+                          f"episodes, above the allowed {chk.max_rate * 100:.0f}%."),
+                values={"check": chk.name, "rate": float(rate), "max_rate": chk.max_rate}))
+
     diagnostics = Diagnostics(
         fitness_mean=round(fitness_mean, 4),
         fitness_std=round(fitness_std, 4),
@@ -222,6 +233,22 @@ def judge_uninformative(candidates: List[Any]) -> bool:
     return all(any(f.code == JUDGE_FLAG_CODE for f in (c.flags or [])) for c in cands)
 
 
+def candidate_funnel(c: Any) -> float:
+    """Mean funnel depth in [0, 1] of a candidate's evaluation (0 when the contract has no milestones)."""
+    v = (getattr(c, "evaluation", None) or {}).get("funnel_depth_mean")
+    return float(v) if isinstance(v, (int, float)) and math.isfinite(v) else 0.0
+
+
+def candidate_progress(c: Any) -> float:
+    v = (getattr(c, "evaluation", None) or {}).get("progress_mean")
+    return float(v) if isinstance(v, (int, float)) and math.isfinite(v) else 0.0
+
+
+def tiebreak_key(c: Any) -> Tuple[float, float]:
+    """Higher is better. After fitness: how far the rollouts got through the milestone funnel, then graded progress."""
+    return candidate_funnel(c), candidate_progress(c)
+
+
 def rank_candidates(candidates: List[Any], direction: str = "maximize") -> List[Any]:
     """
     Sort candidates by score. Candidates with 'high' severity hacking flags sort BELOW unflagged ones.
@@ -240,6 +267,7 @@ def rank_candidates(candidates: List[Any], direction: str = "maximize") -> List[
         oriented_score = raw_score if direction == "maximize" else -raw_score
         # High flags place candidate behind all unflagged candidates
         flag_penalty = -1e9 if has_high_flags else 0.0
-        return (not has_high_flags, oriented_score + flag_penalty)
+        return (not has_high_flags, oriented_score + flag_penalty, *tiebreak_key(c))
 
-    return sorted(candidates, key=sort_key, reverse=True)
+    # fitness, then funnel depth, then progress, then id (the id pass first: the sort below is stable)
+    return sorted(sorted(candidates, key=lambda c: c.id), key=sort_key, reverse=True)

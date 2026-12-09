@@ -257,8 +257,23 @@ def _peg_factory(m):
                     "right_gripper_to_peg_dist": jnp.linalg.norm(p - out["right_gripper_pos"]),
                     "socket_to_goal_dist": jnp.linalg.norm(sock_goal - s), "peg_to_goal_dist": jnp.linalg.norm(peg_goal - p),
                     "peg_insertion_dist": jnp.linalg.norm(data.site_xpos[pend2] - data.site_xpos[rear])})
+        # Derived insertion geometry: the socket axis runs rear -> entrance; depth > 0 = peg tip past the opening.
+        e, r, tip = data.site_xpos[ent], data.site_xpos[rear], data.site_xpos[pend2]
+        axis = (e - r) / (jnp.linalg.norm(e - r) + 1e-9)
+        along = jnp.dot(tip - r, axis)
+        out.update({"peg_insert_depth": jnp.linalg.norm(e - r) - along,
+                    "peg_axis_dist": jnp.linalg.norm((tip - r) - along * axis),
+                    "socket_lift": s[2] - _SOCKET_REST_Z, "peg_lift": p[2] - _PEG_REST_Z,
+                    "socket_speed": jnp.linalg.norm(data.qvel[sock_dof:sock_dof + 3]),
+                    "peg_speed": jnp.linalg.norm(data.qvel[peg_dof:peg_dof + 3])})
         return out
+    sock_dof = int(m.jnt_dofadr[m.body_jntadr[sock]])
+    peg_dof = int(m.jnt_dofadr[m.body_jntadr[peg]])
     return f
+
+
+# Resting heights of the socket / peg bodies on the table (home keyframe; reset only shifts them in x/y).
+_SOCKET_REST_Z, _PEG_REST_Z = 0.023, 0.011
 
 
 define("Playground-AlohaSinglePegInsertion", _ALOHA_COMMON + [
@@ -279,7 +294,15 @@ define("Playground-AlohaSinglePegInsertion", _ALOHA_COMMON + [
     V("peg_to_goal_dist", None, "m", "Distance from the peg body to its lifted goal position [0.05, 0, 0.15]."),
     V("peg_insertion_dist", None, "m", "Distance between the peg's leading end and the socket rear; 0 = fully inserted (the "
                                        "insertion reward needs <= 0.001 m)."),
-], "Bimanual ALOHA peg insertion: the left arm lifts a socket, the right arm lifts a peg and inserts it. "
+    V("peg_insert_depth", None, "m", "How far the peg's leading end is inside the socket along its axis: < 0 = still "
+                                     "outside the opening, 0 = at the opening, 0.048 = at the rear wall."),
+    V("peg_axis_dist", None, "m", "Distance from the peg's leading end to the socket's centre axis (the hole is 3.6 cm "
+                                  "wide and the peg 2 cm, so < 0.008 means it fits)."),
+    V("socket_lift", None, "m", "Height of the socket body above its resting height on the table."),
+    V("peg_lift", None, "m", "Height of the peg body above its resting height on the table."),
+    V("socket_speed", None, "m/s", "Linear speed of the socket body."),
+    V("peg_speed", None, "m/s", "Linear speed of the peg body."),
+],"Bimanual ALOHA peg insertion: the left arm lifts a socket, the right arm lifts a peg and inserts it. "
    "Control step 2.5 ms, 14-D action (2 x [6 arm joints + gripper]).", _peg_factory)
 
 

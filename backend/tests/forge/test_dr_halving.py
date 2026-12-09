@@ -206,6 +206,72 @@ def test_run_halving_eliminates_and_resumes_survivors(tmp_path):
     assert g["rungs"][0]["eliminated"] == ["forge_x_c_g0_3", "forge_x_c_g0_0"] and g["rungs"][0]["scores"]["forge_x_c_g0_1"] == 4.0
 
 
+def test_run_halving_with_search_seeds_scores_the_mean_and_resumes_every_seed(tmp_path):
+    """search_seeds=2: every candidate has an extra-seed job at each rung; halving ranks on the seed mean."""
+    forge = _forge(DomainRandomizationSpec(friction=[0.4, 1.0]), HalvingSpec(enabled=True))
+
+    class QM(FakeQM):
+        def __init__(self):
+            super().__init__()
+            self.jobs = {}
+
+        def create_job(self, req):
+            job = super().create_job(req)
+            job.tags, job.seed = req.tags, req.seed
+            self.jobs[job.id] = job
+            return job
+
+        def get_job(self, jid):
+            return self.jobs[jid]
+
+    qm = QM()
+    orch = ForgeOrchestrator(forge_store=FakeStore(), queue_manager=qm, lineage_store=object())
+    jobs = {}
+
+    def mk(i, k, tags):  # rung-0 jobs, created like the orchestrator does (extra seed first)
+        j = qm.create_job(SimpleNamespace(name="n", seed=42 + 100 * k, tags=tags))
+        jobs[j.id] = (i, k)
+        return j.id
+
+    cands = []
+    for i in range(2):
+        x = mk(i, 1, {"rung": "0", "search_seed": "1", "candidate_id": f"forge_x_c_g0_{i}"})
+        m = mk(i, 0, {"rung": "0", "candidate_id": f"forge_x_c_g0_{i}"})
+        c = _cand(i, m)
+        c.job_ids = [x, m]
+        cands.append(c)
+    fit = {(0, 0): 0.0, (0, 1): 1.0, (1, 0): 0.4, (1, 1): 0.4}    # candidate 0: mean 0.5 beats candidate 1: mean 0.4
+
+    def fake_eval(job):
+        i, k = jobs[job.id]
+        p = tmp_path / f"{job.id}.msgpack"
+        p.write_bytes(b"x")
+        return {"fitness_mean": fit[(i, k)], "params_msgpack": str(p), "funnel_depth_mean": 0.25}
+
+    orch._job_evaluation = fake_eval
+
+    async def fake_wait(job_ids, timeout=0):
+        for jid in job_ids:   # jobs created by the rung loop: remember which (candidate, seed) they are
+            if jid not in jobs:
+                t = qm.jobs[jid].tags
+                jobs[jid] = (int(t["candidate_id"][-1]), 1 if "search_seed" in t else 0)
+        return {j: {"success": True} for j in job_ids}
+
+    orch._wait_for_jobs = fake_wait
+    plan = D.plan_rungs(2_000_000, 2, 2)
+    marks = asyncio.run(orch._run_halving(forge, 0, cands, plan, {"eval_episodes": 3}, 2_000_000))
+
+    rung1 = qm.requests[4:]   # after the four rung-0 setup jobs
+    assert len(rung1) == 2 and {r.tags["candidate_id"] for r in rung1} == {"forge_x_c_g0_0"}
+    assert sorted("search_seed" in r.tags for r in rung1) == [False, True]
+    assert all(r.hyperparameters["resume_params_path"].endswith(".msgpack") for r in rung1)
+    assert len({r.hyperparameters["resume_params_path"] for r in rung1}) == 2    # each seed resumes its own params
+    assert marks["forge_x_c_g0_1"]["eliminated"] and list(marks["forge_x_c_g0_1"]["seed_job_ids"]) == ["1"]
+    assert not marks["forge_x_c_g0_0"]["eliminated"] and list(marks["forge_x_c_g0_0"]["seed_job_ids"]) == ["1"]
+    g = forge.settings["halving_log"]["generations"][0]
+    assert g["rungs"][0]["scores"] == {"forge_x_c_g0_0": 0.5, "forge_x_c_g0_1": 0.4}
+
+
 def test_halving_marks_exclude_eliminated_from_finalists():
     def c(i, eliminated, score):
         return SimpleNamespace(id=str(i), flags=[], score=score,

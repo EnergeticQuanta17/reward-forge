@@ -410,6 +410,26 @@ def test_worker_evaluates_contract_fitness_on_the_gpu_env(tmp_path):
     assert fit["mean"] == pytest.approx(np.mean([e["fitness"] for e in fit["episodes"]]))
 
 
+def test_worker_fitness_rollout_reports_milestone_funnel_and_exploit_checks(tmp_path):
+    """Milestones / exploit checks ride in the fitness rollout as tiny-weight terms and never change the fitness."""
+    ms = [{"name": "always", "description": "d", "expression": '1.0 + 0.0 * state["torso_z"]'},
+          {"name": "never", "description": "d", "expression": '0.0 * state["torso_z"]'},
+          {"name": "after", "description": "d", "expression": '1.0 + 0.0 * state["torso_z"]'}]
+    xc = [{"name": "always_on", "description": "d", "expression": '1.0 + 0.0 * state["torso_z"]', "max_rate": 0.2}]
+    spec = _spec(tmp_path, reward=None, eval={"seeds": [1, 2], "horizon": 30, "video": False},
+                 fitness={"per_step_expression": '1.0 + 0.0 * state["torso_z"]', "aggregate": "sum",
+                          "milestones": ms, "exploit_checks": xc})
+    proc = _run_worker(tmp_path, spec)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    fit = json.loads((tmp_path / "out" / "result.json").read_text())["fitness"]
+    assert [m["reached_rate"] for m in fit["milestones"]] == [1.0, 0.0, 1.0]
+    assert fit["funnel_depth_mean"] == pytest.approx(1 / 3, abs=1e-3)  # "after" does not count: "never" breaks the chain
+    assert fit["milestones"][0]["time_fraction"] > 0 and fit["milestones"][1]["time_fraction"] == 0
+    assert fit["exploit_checks"][0]["rate"] == 1.0
+    for e in fit["episodes"]:
+        assert e["fitness"] == pytest.approx(e["length"], abs=1e-3)   # fitness untouched by the extra terms
+
+
 def test_worker_refuses_cpu_when_gpu_required(tmp_path):
     proc = _run_worker(tmp_path, _spec(tmp_path, require_gpu=True))
     assert proc.returncode != 0

@@ -25,6 +25,7 @@ Draft a `GoalContractDraft` containing:
    - If the env can terminate early, steps after termination are filled with `termination_value` (optional field; default min(worst value seen, 0)). Choose the fitness so falling early is clearly worse than staying up, and set `termination_value` to the worst sensible per-step value when the default would not do that.
    - The fitness is also trained on directly as a baseline arm, so write it as a per-step quantity that a policy can actually increase.
    - Specify `per_step_expression`, `aggregate` ("mean", "max", "min", "sum", "final"), `direction` ("maximize", "minimize"), and optional `success_threshold`.
+   - For multi-step tasks where a random or early policy would score 0 on the final test, you may also give `milestones` (2-8 ordered steps, each a 0/1 per-step expression `{name, description, expression}`, e.g. reached -> lifted -> aligned -> done) and `exploit_checks` (`{name, description, expression, max_rate}` for shortcuts that must not count). They only measure how far a policy got and flag shortcuts; they never change the fitness.
 3. `ambiguities`: 1-3 edge cases or potential ambiguities in the user's brief.
 4. `candidates`: {{CANDIDATE_COUNT}} diverse reward candidate strategies:
    - Vary structural strategies (e.g. potential-based shaping vs progress thresholds vs velocity matching), not trivial weight nudges.

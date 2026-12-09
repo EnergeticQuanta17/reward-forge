@@ -2,6 +2,29 @@ from typing import List, Optional, Dict, Any, Literal
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 
+class Milestone(BaseModel):
+    """One ordered step of the task, a per-step 0/1 expression (``> 0`` = reached). Diagnostic only, never fitness."""
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]{1,31}$")
+    description: str = Field(max_length=200)
+    expression: str = Field(max_length=400)
+
+
+class ExploitCheck(BaseModel):
+    """A per-step 0/1 expression for a known shortcut; a candidate whose episodes hit it in more than ``max_rate`` of
+    the cases gets a high-severity flag (so it is never a finalist)."""
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]{1,31}$")
+    description: str = Field(max_length=200)
+    expression: str = Field(max_length=400)
+    max_rate: float = Field(default=0.2, ge=0.0, le=1.0)
+
+
+def _unique_names(items: Optional[list], what: str) -> Optional[list]:
+    names = [i.name for i in items or []]
+    if len(set(names)) != len(names):
+        raise ValueError(f"{what} names must be unique")
+    return items
+
+
 class FitnessSpec(BaseModel):
     """How goal achievement is measured. FIXED for the whole forge."""
     description: str
@@ -15,6 +38,20 @@ class FitnessSpec(BaseModel):
     # Optional graded per-step "how close to the goal" in [0, 1] (GPU envs). Only breaks ties between candidates with
     # the same fitness (e.g. all 0) in successive halving; never counts as fitness.
     progress_expression: Optional[str] = None
+    # Ordered task steps ("funnel"): how far each rollout got, the search signal while the final fitness is still 0.
+    milestones: Optional[List[Milestone]] = Field(default=None, max_length=8)
+    # Known shortcuts to flag (rate of episodes hitting them above max_rate -> high-severity flag).
+    exploit_checks: Optional[List[ExploitCheck]] = Field(default=None, max_length=8)
+
+    @field_validator("milestones")
+    @classmethod
+    def _ms_unique(cls, v):
+        return _unique_names(v, "milestone")
+
+    @field_validator("exploit_checks")
+    @classmethod
+    def _xc_unique(cls, v):
+        return _unique_names(v, "exploit check")
 
 
 class RewardTerm(BaseModel):
@@ -304,6 +341,9 @@ class DraftForgeRequest(BaseModel):
     # GPU (mjx) envs only; rejected with 422 elsewhere.
     domain_randomization: Optional[DomainRandomizationSpec] = None
     successive_halving: Optional[HalvingSpec] = None
+    # A fixed ground-truth fitness (with optional milestones / exploit checks): the drafting prompt is told about it and
+    # the contract's fitness is exactly this spec; the LLM's own fitness proposal is overwritten.
+    fitness: Optional[FitnessSpec] = None
 
 
 class PatchContractRequest(BaseModel):

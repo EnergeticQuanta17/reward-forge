@@ -278,8 +278,10 @@ def main():
                 print(f"[resume] drafting of {fid} failed before any training; drafting a new forge", flush=True)
                 fid, patched = None, False
         if action in (None, "redraft"):
-            r = requests.post(f"{base}/api/forge/draft", json={"goal": a.goal, "environment_id": a.env, "preset": a.preset,
-                                                               "engine": a.engine, "auto_start": False}, timeout=60)
+            body = {"goal": a.goal, "environment_id": a.env, "preset": a.preset, "engine": a.engine, "auto_start": False}
+            if a.fitness_json:   # the drafting prompt then knows the fitness, milestones and exploit checks (gen 0)
+                body["fitness"] = json.loads(Path(a.fitness_json).read_text())
+            r = requests.post(f"{base}/api/forge/draft", json=body, timeout=60)
             if not check("POST /draft", r.status_code == 200, r.text[:400]):
                 return finish(summary, mon, t_all, out, 1)
             fid = r.json()["id"]

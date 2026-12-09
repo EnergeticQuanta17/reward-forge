@@ -5,7 +5,7 @@ Target Environment: {{ENVIRONMENT_ID}}
 Approved Ground-Truth Fitness (FIXED — DO NOT EDIT):
 - {{FITNESS_DESCRIPTION}} ({{FITNESS_EXPRESSION}}, aggregate: {{FITNESS_AGGREGATE}})
 
-# Evaluated Candidates
+{{FUNNEL_SECTION}}# Evaluated Candidates
 Each entry lists the candidate's reward terms, how much each term contributed per evaluation episode (and its share of
 the total), its fitness, episode length / termination rate, flags and the visual judge's notes.
 {{CANDIDATES_SUMMARY}}

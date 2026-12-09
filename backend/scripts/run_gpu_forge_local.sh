@@ -6,7 +6,10 @@
 #       --goal "Trot backwards steadily while keeping the body level"
 # Args go to scripts/forge_local_gpu.py (--env --goal --slug [--preset quick] [--fitness-json f] [--tag t]).
 # Env knobs: FORGE_GPU_SEARCH_TIMESTEPS (per-candidate PPO steps, validation uses 2x), FORGE_MJX_NUM_ENVS,
-#            E2E_PORT, FORGE_LOCAL_JUDGE_MODEL.
+#            E2E_PORT, FORGE_LOCAL_JUDGE_MODEL, FORGE_STOP_SCORE (stop once a full-budget candidate reaches it),
+#            FORGE_SEARCH_SEEDS (training seeds per candidate/rung, scored on the mean; default 1),
+#            FORGE_PLATEAU_PATIENCE / FORGE_PLATEAU_MIN_DELTA (stop after N generations without improving the best
+#            fitness by > delta or the funnel depth; default off / 0.01).
 #
 # Preemption (gflow --preemptible --preempt-grace 5m): safe. The driver (forge_local_gpu.py) watches
 # $GFLOW_PREEMPT_FILE / SIGTERM, leaves the forge running-but-resumable (never cancelled), writes
