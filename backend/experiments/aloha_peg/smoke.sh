@@ -5,7 +5,7 @@
 set -u
 STEPS="${1:-5000000}"
 HERE="$(cd "$(dirname "$0")" && pwd)"; BACKEND="$(cd "$HERE/../.." && pwd)"
-D="$BACKEND/runs/aloha_peg/smoke_expert_${STEPS}"; mkdir -p "$D"; cd "$BACKEND"
+D="$BACKEND/runs/aloha_peg/expert_${STEPS}"; mkdir -p "$D"; cd "$BACKEND"
 venv-jax/bin/python - "$STEPS" "$D" <<'PY'
 import json, sys
 from pathlib import Path
@@ -14,8 +14,9 @@ fit = json.loads(Path("scripts/forge_goals/aloha-peg-insertion.fitness.json").re
 spec = {"env_id": "Playground-AlohaSinglePegInsertion", "output_dir": str(d.resolve()), "seed": 11, "num_envs": 1024,
         "total_timesteps": steps, "num_evals": 5, "reward": None,
         "fitness": {"per_step_expression": fit["per_step_expression"], "aggregate": fit["aggregate"],
-                    "termination_value": fit["termination_value"]},
-        "eval": {"seeds": [11, 23, 37, 41, 59], "horizon": 1000, "video": True}, "require_gpu": True,
+                    "termination_value": fit["termination_value"],
+                    "milestones": fit["milestones"], "exploit_checks": fit["exploit_checks"]},
+        "eval": {"seeds": list(range(11, 31)), "horizon": 1000, "video": True}, "require_gpu": True,
         "keep_checkpoints": 2}
 (d / "spec.json").write_text(json.dumps(spec, indent=2))
 PY
