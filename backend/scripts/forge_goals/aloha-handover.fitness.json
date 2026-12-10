@@ -1,0 +1,24 @@
+{
+  "description": "Success at the end of the episode: the box is within 3 cm of its target, held by the RIGHT gripper (within 4 cm of the box's bottom grasp point) while the LEFT gripper has let go (at least 6 cm from the box's top grasp point). So the left arm must pick the box up and really hand it over; carrying it to the target with the left arm does not count. Averaged over episodes this is the hand-over success rate.",
+  "per_step_expression": "1.0 if (state[\"box_to_target_dist\"] <= 0.03 and state[\"right_gripper_to_box_bottom_dist\"] <= 0.04 and state[\"left_gripper_to_box_top_dist\"] >= 0.06) else 0.0",
+  "aggregate": "final",
+  "direction": "maximize",
+  "success_threshold": 0.5,
+  "termination_value": 0.0,
+  "milestones": [
+    {"name": "left_picked", "description": "left gripper holding the box (within 3 cm of its top) with the box lifted at least 3 cm",
+     "expression": "1.0 if (state[\"left_gripper_to_box_top_dist\"] <= 0.03 and state[\"box_pos\"][2] >= 0.06) else 0.0"},
+    {"name": "at_handover", "description": "box within 5 cm of the hand-over point between the arms",
+     "expression": "1.0 if state[\"box_to_handover_dist\"] <= 0.05 else 0.0"},
+    {"name": "right_holds", "description": "right gripper holding the box in the air and the left gripper let go",
+     "expression": "1.0 if (state[\"right_gripper_to_box_bottom_dist\"] <= 0.04 and state[\"left_gripper_to_box_top_dist\"] >= 0.06 and state[\"box_pos\"][2] >= 0.06) else 0.0"},
+    {"name": "placed", "description": "box at its target (within 3 cm), held by the right gripper only",
+     "expression": "1.0 if (state[\"box_to_target_dist\"] <= 0.03 and state[\"right_gripper_to_box_bottom_dist\"] <= 0.04 and state[\"left_gripper_to_box_top_dist\"] >= 0.06) else 0.0"}
+  ],
+  "exploit_checks": [
+    {"name": "left_carries", "description": "box brought to the target by the left gripper instead of being handed over",
+     "expression": "1.0 if (state[\"box_to_target_dist\"] <= 0.05 and state[\"left_gripper_to_box_top_dist\"] <= 0.03) else 0.0", "max_rate": 0.2},
+    {"name": "table_scraping", "description": "fingers scraping the table (unstable on a real robot)",
+     "expression": "1.0 if state[\"table_contact\"] > 0.5 else 0.0", "max_rate": 0.5}
+  ]
+}

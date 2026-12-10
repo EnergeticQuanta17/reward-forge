@@ -1,0 +1,22 @@
+{
+  "description": "Success at the end of the episode: the cube is held within 2 cm of its goal position in the air AND rotated to within 0.25 rad (about 15 degrees) of the goal orientation, like placing a part into a fixture at the right angle. Averaged over episodes this is the placement success rate.",
+  "per_step_expression": "1.0 if (state[\"box_to_target_dist\"] <= 0.02 and state[\"box_target_angle\"] <= 0.25) else 0.0",
+  "aggregate": "final",
+  "direction": "maximize",
+  "success_threshold": 0.5,
+  "termination_value": 0.0,
+  "milestones": [
+    {"name": "reached", "description": "gripper at the cube (within 2 cm)",
+     "expression": "1.0 if state[\"gripper_to_box_dist\"] <= 0.02 else 0.0"},
+    {"name": "lifted", "description": "cube lifted at least 5 cm off the table",
+     "expression": "1.0 if state[\"box_height\"] >= 0.08 else 0.0"},
+    {"name": "near_goal", "description": "cube within 5 cm of the goal position",
+     "expression": "1.0 if state[\"box_to_target_dist\"] <= 0.05 else 0.0"},
+    {"name": "posed", "description": "cube within 2 cm of the goal and rotated to within 0.25 rad of the goal orientation",
+     "expression": "1.0 if (state[\"box_to_target_dist\"] <= 0.02 and state[\"box_target_angle\"] <= 0.25) else 0.0"}
+  ],
+  "exploit_checks": [
+    {"name": "table_smash", "description": "hand or fingers hitting the table",
+     "expression": "1.0 if state[\"hand_floor_contact\"] > 0.5 else 0.0", "max_rate": 0.5}
+  ]
+}
