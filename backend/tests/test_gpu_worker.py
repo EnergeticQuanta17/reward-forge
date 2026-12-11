@@ -633,3 +633,12 @@ def test_worker_checkpoints_every_epoch_and_auto_resumes(tmp_path):
     proc3 = _run_worker(tmp_path, {**spec, "seed": 1})
     assert proc3.returncode == 0, proc3.stderr[-2000:]
     assert any(e.get("name") == "auto_resume_skipped" for e in _events(proc3))
+
+
+def test_contact_capacity_scales_naccdmax_with_naconmax():
+    """PandaPickCubeOrientation sets naconmax == naccdmax; shrinking only naconmax made Warp refuse to build (job 453)."""
+    pytest.importorskip("mujoco_playground")
+    from gpu_worker.envs import contact_capacity_overrides
+    o = contact_capacity_overrides("PandaPickCubeOrientation", 128)   # the small eval env
+    assert o["naccdmax"] <= o["naconmax"]
+    assert contact_capacity_overrides("PandaPickCubeOrientation", 10 ** 6) == {}

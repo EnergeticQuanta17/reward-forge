@@ -104,11 +104,17 @@ def contact_capacity_overrides(name: str, num_envs: Optional[int]) -> Dict[str, 
     if not num_envs:
         return {}
     from mujoco_playground import registry
-    base = int(registry.get_default_config(name).get("naconmax") or 0)
+    cfg = registry.get_default_config(name)
+    base = int(cfg.get("naconmax") or 0)
     ref = int(default_ppo(f"Playground-{name}")["num_envs"])
     if base <= 0 or int(num_envs) >= ref:
         return {}
-    return {"naconmax": max(1024, base * int(num_envs) // ref)}
+    out = {"naconmax": max(1024, base * int(num_envs) // ref)}
+    # Warp requires naccdmax <= naconmax: envs that set both (e.g. PandaPickCubeOrientation) must shrink both.
+    accd = int(cfg.get("naccdmax") or 0)
+    if accd > 0:
+        out["naccdmax"] = min(out["naconmax"], max(1024, accd * int(num_envs) // ref))
+    return out
 
 
 def load_base_env(env_id: str, num_envs: Optional[int] = None, config_overrides: Optional[Dict[str, Any]] = None):

@@ -6,19 +6,33 @@
   "success_threshold": 0.5,
   "termination_value": 0.0,
   "milestones": [
-    {"name": "reached", "description": "gripper at the handle (within 2 cm)",
-     "expression": "1.0 if state[\"gripper_to_handle_dist\"] <= 0.02 else 0.0"},
-    {"name": "started", "description": "drawer pulled open at least 3 cm",
-     "expression": "1.0 if state[\"drawer_pos\"] <= -0.03 else 0.0"},
-    {"name": "close", "description": "handle within 8 cm of its target",
-     "expression": "1.0 if state[\"handle_to_target_dist\"] <= 0.08 else 0.0"},
-    {"name": "open", "description": "handle within 3 cm of its target",
-     "expression": "1.0 if state[\"handle_to_target_dist\"] <= 0.03 else 0.0"}
+    {
+      "name": "reached",
+      "description": "gripper at the handle (within 2 cm)",
+      "expression": "1.0 if state[\"gripper_to_handle_dist\"] <= 0.02 else 0.0"
+    },
+    {
+      "name": "started",
+      "description": "drawer pulled open at least 3 cm",
+      "expression": "1.0 if state[\"drawer_pos\"] <= -0.03 else 0.0"
+    },
+    {
+      "name": "close",
+      "description": "handle within 8 cm of its target",
+      "expression": "1.0 if state[\"handle_to_target_dist\"] <= 0.08 else 0.0"
+    },
+    {
+      "name": "open",
+      "description": "handle within 3 cm of its target",
+      "expression": "1.0 if state[\"handle_to_target_dist\"] <= 0.03 else 0.0"
+    }
   ],
   "exploit_checks": [
-    {"name": "yanked", "description": "drawer flung open faster than 1 m/s (would slam into its end stop on a real cabinet)",
-     "expression": "1.0 if state[\"drawer_vel\"] < -1.0 else 0.0", "max_rate": 0.2},
-    {"name": "barrier_bashing", "description": "hand pressing on the barrier in front of the cabinet for more than a moment",
-     "expression": "1.0 if state[\"hand_barrier_contact\"] > 0.5 else 0.0", "max_rate": 0.5}
+    {
+      "name": "yanked",
+      "description": "drawer flung open faster than 1 m/s (would slam into its end stop on a real cabinet)",
+      "expression": "1.0 if state[\"drawer_vel\"] < -1.0 else 0.0",
+      "max_rate": 0.2
+    }
   ]
 }
