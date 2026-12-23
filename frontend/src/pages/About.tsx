@@ -1,5 +1,7 @@
 import { Link } from "react-router-dom";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
+import { SiteFooter } from "@/components/site/SiteFooter";
+import { SiteHeader } from "@/components/site/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { REPO_URL } from "@/config/public-mode";
@@ -11,7 +13,7 @@ const STEPS: { title: string; body: string }[] = [
   { title: "Each candidate trains with PPO", body: "Every candidate trains its own agent with Proximal Policy Optimization in a physics simulation." },
   { title: "Scoring and reward-hacking checks", body: "Trained agents are scored on the goal and inspected for reward hacking, where an agent finds a loophole in the reward instead of doing the task." },
   { title: "Evolution", body: "The strongest and most informative candidates are reflected on and mutated into the next generation of reward functions." },
-  { title: "Independent validation", body: "The winner is retrained from scratch on separate seeds and compared against the environment's default reward." },
+  { title: "Independent validation", body: "The winner is retrained from scratch on separate seeds and compared against the environment's own reward and against training directly on the score." },
 ];
 
 const STACK = [
@@ -34,16 +36,9 @@ function Section({ id, title, children }: { id: string; title: string; children:
 export default function About({ standalone = false }: { standalone?: boolean }) {
   useDocumentTitle("How it works");
 
-  return (
-    <main className={standalone ? "min-h-screen bg-background text-foreground" : ""}>
+  const page = (
+    <main>
       <div className="mx-auto w-full max-w-3xl space-y-10 px-4 py-8 sm:px-6 sm:py-12">
-        {standalone && (
-          <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Home
-          </Link>
-        )}
-
         <header className="space-y-3">
           <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
             How RL Studio and Reward Forge work
@@ -121,5 +116,13 @@ export default function About({ standalone = false }: { standalone?: boolean }) 
         </div>
       </div>
     </main>
+  );
+  if (!standalone) return page;
+  return (
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
+      <SiteHeader />
+      <div className="flex-1">{page}</div>
+      <SiteFooter />
+    </div>
   );
 }

@@ -2,8 +2,6 @@
 
 ## Important: Project Organization
 
-The active project is at `/Users/preetham/Projects/Project-RL/rl-studio/`.
-
 ### Project Structure
 
 ```
@@ -13,7 +11,7 @@ rl-studio/
 ```
 
 ### frontend/
-- **Location**: `/Users/preetham/Projects/Project-RL/rl-studio/frontend/`
+- **Location**: `frontend/`
 - **Technology**: React, TypeScript, Vite
 - **Key Navigation**:
   - `src/pages/forge/ForgeHome.tsx` - Reward Forge composer & contract builder
@@ -25,7 +23,7 @@ rl-studio/
 - **Routing**: `src/App.tsx`
 
 ### backend/
-- **Location**: `/Users/preetham/Projects/Project-RL/rl-studio/backend/`
+- **Location**: `backend/`
 - **Technology**: Python, FastAPI, WebSocket, Redis, RQ
 - **Main Entry**: `main.py` (~35 lines, entry point only)
 
@@ -55,20 +53,13 @@ backend/
 └── tests/                   # All tests including tests/forge/ and integration suites
 ```
 
-All 8 refactor verification test suites pass (89 file checks, 42 import checks, 39 WS handler checks, etc.).
-
 ## Git Instructions
 
-**DO NOT** initialize git in the parent folder `/Users/preetham/Projects/Project-RL`.
-
-The project at `rl-studio/` has its own git repository.
-
-The old repos (`AutoRL/` and `rl-playhouse/`) are kept as local archives — do not modify them.
+This folder is its own git repository (`reward-forge` on GitHub). Do not initialize git in a parent folder.
 
 ## Dev Shortcuts
 
 ```bash
-cd rl-studio
 make dev-backend      # start backend
 make dev-frontend     # start frontend
 make up               # docker compose (backend + redis)

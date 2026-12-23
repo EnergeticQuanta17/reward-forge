@@ -1,4 +1,4 @@
-"""Regression tests for bugs found in the Playwright UX audit (.claude/plans/ux-e2e-audit.md)."""
+"""Regression tests for bugs found in the Playwright UX audit."""
 import os
 import time
 

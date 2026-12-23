@@ -32,7 +32,7 @@ import { EvolutionTree } from "./EvolutionTree";
 import { ForgeReport } from "./ForgeReport";
 import { ReflectionFeed } from "./ReflectionFeed";
 import { WaitingForAgentCard } from "./WaitingForAgentCard";
-import { getForgeVerdict, fmtSigned, fmtValue, VERDICT_COPY } from "./forge-verdict";
+import { getForgeVerdict, fmtSigned, fmtValue, verdictCopy } from "./forge-verdict";
 import { toast } from "@/hooks/use-toast";
 import { MjxRunChips } from "./MjxRunInfo";
 
@@ -143,13 +143,14 @@ export default function ForgeRun({
     if (isCompleted) {
       const ci = forge.validation?.comparison?.confidence_interval;
       if (ci && ci.lower != null && ci.upper != null) {
+        const control = getForgeVerdict(forge).control.toLowerCase();
         const better = direction === "maximize" ? ci.lower > 0 : ci.upper < 0;
         const worse = direction === "maximize" ? ci.upper < 0 : ci.lower > 0;
-        return better ? "Done · beat the default reward" : worse ? "Done · default reward was better" : "Done · no clear difference vs default reward";
+        return better ? `Done · beat ${control}` : worse ? `Done · ${control} was better` : `Done · no clear difference vs ${control}`;
       }
       return `Done${best}`;
     }
-    if (isValidating) return `Re-testing the top candidates on fresh seeds vs the default reward${best}`;
+    if (isValidating) return `Re-testing the top candidates on fresh seeds against the controls${best}`;
     if (forge.status === "cancelled") return "Cancelled";
     const work = runningCount > 0 ? `training ${runningCount}` : queuedCount > 0 ? `${queuedCount} queued` : `${evaluatedCount} evaluated`;
     return `${genLabel} · ${work}${best}`;
@@ -209,7 +210,7 @@ export default function ForgeRun({
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${resultTone}`}
                   >
                     <ResultIcon className="size-3.5" aria-hidden />
-                    <span>{VERDICT_COPY[verdict.kind!].short}</span>
+                    <span>{verdictCopy(verdict.kind!, verdict.control).short}</span>
                     {verdict.winner != null && verdict.baseline != null && (
                       <span className="font-mono tabular-nums">
                         · {fmtValue(verdict.winner, verdict.unit)} vs {fmtValue(verdict.baseline, verdict.unit)}
@@ -219,7 +220,7 @@ export default function ForgeRun({
                 </TooltipTrigger>
                 <TooltipContent side="bottom" className="max-w-xs text-xs leading-relaxed">
                   <span id="forge-result-detail">
-                    {verdict.metricName ? `${verdict.metricName}, ` : ""}winner vs default reward.
+                    {verdict.metricName ? `${verdict.metricName}, ` : ""}winner vs {verdict.control.toLowerCase()}.
                     {verdict.diff != null && ` Difference ${fmtSigned(verdict.diff, verdict.unit)}`}
                     {verdict.diffCi && ` (95% CI ${fmtSigned(verdict.diffCi.lower)} to ${fmtSigned(verdict.diffCi.upper)})`}
                     {verdict.seeds != null && `, ${verdict.seeds} seeds each`}. Click for the full report.

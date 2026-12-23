@@ -6,8 +6,8 @@ the same id for both loads the model once. Add or override profiles without code
 YAML/JSON file named by ``FORGE_LOCAL_MODELS_FILE`` (a mapping ``{profile_id: {field: value}}``;
 fields merge over a built-in profile with the same id, or define a new one).
 
-Sizes below were read from the Hugging Face API on 2026-11-19 (GiB). VRAM math for a headless
-16 GiB RTX 5070 Ti is in .claude/plans/workstation/local-model-provider.md.
+Sizes below were read from the Hugging Face API on 2026-11-19 (GiB). Picked to fit a
+headless 16 GiB GPU.
 """
 from __future__ import annotations
 

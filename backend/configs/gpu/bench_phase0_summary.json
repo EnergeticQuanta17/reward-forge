@@ -1,5 +1,5 @@
 {
- "source": "bench_phase0.json (gflow jobs 78-81, 2026-11-25, RTX 5070 Ti); random-action stepping, episode_length 1000; see .claude/plans/workstation/bench-results.md",
+ "source": "bench_phase0.json (gflow jobs 78-81, 2026-11-25, RTX 5070 Ti); random-action stepping, episode_length 1000",
  "gpu": "NVIDIA GeForce RTX 5070 Ti",
  "versions": {
   "jax": "0.12.1",

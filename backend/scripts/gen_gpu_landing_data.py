@@ -2,8 +2,7 @@
 """Generate frontend/src/lib/gpu-landing-data.json from the GPU catalog + bench summary.
 
 Counts come from backend/configs/gpu/gpu_env_catalog.json; throughput only from
-backend/configs/gpu/bench_phase0_summary.json (the measured gflow jobs 78-81 results,
-see .claude/plans/workstation/bench-results.md). Nothing is typed by hand.
+backend/configs/gpu/bench_phase0_summary.json (the measured gflow jobs 78-81 results). Nothing is typed by hand.
 Usage: python backend/scripts/gen_gpu_landing_data.py
 """
 import collections

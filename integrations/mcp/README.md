@@ -1,6 +1,6 @@
 # RL Studio MCP Server
 
-An MCP (Model Context Protocol) server that connects your AI coding agent (Claude Code, or any standard MCP client) to [RL Studio](https://github.com/your-repo/rl-studio)'s **Reward Forge**.
+An MCP (Model Context Protocol) server that connects your AI coding agent (Claude Code, or any standard MCP client) to [RL Studio](https://github.com/EnergeticQuanta17/reward-forge)'s **Reward Forge**.
 
 Users don't need Anthropic API credits: use the agent you already pay for on your subscription as Forge's autonomous reward designer.
 

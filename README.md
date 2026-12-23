@@ -1,153 +1,95 @@
-# RL Studio — Reward Forge
-
-> **Describe a behavior in natural language. Get a verified reinforcement learning policy.**
+# RL Studio: Reward Forge
 
 [![CI](https://github.com/EnergeticQuanta17/reward-forge/actions/workflows/ci.yml/badge.svg)](https://github.com/EnergeticQuanta17/reward-forge/actions/workflows/ci.yml)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.2-blue.svg)](https://www.typescriptlang.org/)
-[![Python](https://img.shields.io/badge/Python-3.11-green.svg)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.104-teal.svg)](https://fastapi.tiangolo.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
----
+**Describe what a robot should do. A language model writes the rewards, the studio trains them, and an honest re-test says whether they were any good.**
 
-## Why Reward Forge?
+[See the live site](https://energeticquanta17.github.io/reward-forge/) · [All 16 recorded runs](https://energeticquanta17.github.io/reward-forge/results)
 
-1. **Reward design is the bottleneck of RL**: Manual reward shaping requires days of trial-and-error balancing arbitrary scalars, only for agents to discover unintended loopholes.
-2. **Reward hacking is endemic and subtle**: Agents routinely exploit reward functions—free-falling to truncate early, oscillating joints to exploit velocities, or stalling indefinitely to collect survival bonuses.
-3. **LLMs need rigorous sandboxing and statistical verification**: Generative models should never execute arbitrary code or make ungrounded claims. Reward Forge synthesizes rewards in a restricted AST domain-specific language, trains policies in parallel, flags suspected hacks automatically, and reports 95% bootstrap confidence intervals across training seeds. Results so far are exploratory (see Status of results).
+![Two simulated Go1 robot dogs asked to stand up like a meerkat. On the left, trained with the environment's hand-tuned reward, it sits. On the right, trained with a Reward Forge reward, it stands on its hind feet.](docs/images/meerkat.webp)
 
----
+*Goal: "Stand up tall on the hind legs like a meerkat." Left: the environment's own expert reward, which was not tuned for this goal. Right: the reward Forge wrote. Run `forge_959add87c7fb`.*
 
-## How It Works
+## The idea
 
-```
-                         ┌──────────────────────────── frontend ─────────────────────────────┐
-                         │ /forge  GoalComposer → ContractReview                               │
-                         │ /forge/:id  CandidateGrid · ReflectionFeed · EvolutionTree · Report │
-                         └───────▲───────────────────────────────▲─────────────────────────────┘
-                                 │ REST /api/forge/*             │ WS  forge_* events
-┌────────────────────────────────┴───────────────────────────────┴──────────────── backend ──┐
-│ app/api/forge.py ──► forge/orchestrator.py (asyncio task per active forge, resumable)       │
-│                         │        │                │                    │                     │
-│                         ▼        ▼                ▼                    ▼                     │
-│              forge/designer.py  forge/validator.py  jobs/queue_manager  forge/diagnostics.py  │
-│              (LLM: contract,    (parse + dry-run    (RQ workers train   (fitness, hacking     │
-│               candidates,        every formula)      with reward_policy) signals, VLM judge)  │
-│               reflection)                                   │                                │
-│                    │                                        ▼                                │
-│              forge/llm.py ──► Claude API          policy_loop/evaluator (generic path)       │
-│              (provider: anthropic | fake)                                                    │
-│ database/forge_store.py (SQLite)   rewards/* (policies, wrapper)   lineage_store, policy_store│
-└──────────────────────────────────────────────────────────────────────────────────────────────┘
-```
+A reinforcement learning agent does what its reward pays for, not what you meant. Writing a good reward takes days of trial and error, and agents are quick to find loopholes.
 
-### The Autonomous Evolution Loop
-1. **Contract Drafting**: You provide a natural-language goal (e.g. *"Jump as high as possible while landing stably on feet"*). The LLM designer formalizes this into an immutable objective **fitness function** and initial reward formulas.
-2. **Sandboxed AST Validation & Dry-Runs**: Formulas are parsed through a restrictive AST validator and evaluated for 100 steps in an isolated subprocess. Non-finite values or syntax errors are repaired before consuming GPU/CPU training time.
-3. **Parallel Queue Training**: Candidates train concurrently using Redis/RQ workers across configurable budgets.
-4. **Reward-Hacking Diagnostics**: Post-training traces are analyzed for 6 automated failure flags (divergence, dominance, early termination suicide, stalling, action jitter, and VLM visual disagreement). Serious flags sort a candidate below unflagged ones, but when every candidate is flagged the flag does not change the ranking (this happened in several recorded runs, and the report says so).
-5. **Evolutionary Reflection**: An LLM reflection agent inspects evaluation telemetry and hacking flags, mutating promising traits and dampening exploited terms.
-6. **Multi-Seed Statistical Validation**: The winning candidate and the environment default baseline train from scratch across independent training seeds (3 in early runs, 5 planned in later ones). Results report 95% confidence intervals. With so few seeds the intervals are small-sample and no run is claim-ready.
+Reward Forge automates that loop:
 
----
+1. **You state a goal** in plain language and approve how success will be measured.
+2. **A language model writes several rewards** in a small, restricted formula language. No generated Python is ever run.
+3. **Each reward trains its own agent** in simulation, on CPU or on the GPU with MuJoCo MJX.
+4. **Automatic checks look for reward hacking**, such as falling early, stalling or jittering. A vision model can also watch the video.
+5. **The model reads the results** and writes the next generation of rewards.
+6. **The winner is retrained from scratch** on new seeds and compared with controls.
 
-## Core Features
+![A finished run in the studio: candidate rewards with their scores, videos and reward-hacking flags, next to the model's notes on each generation](docs/images/studio-run.png)
 
-- **Reward Forge**: Natural language goal composer, contract approval with ambiguity analysis, interactive candidate grids, and live WebSocket progress.
-- **Automated Reward-Hacking Detector**: 6 built-in algorithmic checks detecting proxy gaming, action jitter, and early truncation loopholes.
-- **Rigorous Evaluation Engine**: Adheres to [Agarwal et al. (NeurIPS 2021)](https://proceedings.neurips.cc/paper/2021/hash/f514cec81cb148559cf475e7426eed5e-Abstract.html) statistical recommendations. 10,000 percentile bootstrap draws calculate 95% confidence intervals on paired seeds.
-- **Evolutionary Pedigree Graph**: Interactive `@xyflow/react` node tree visualizing candidate ancestry, fitness scores, hacking disqualifications, and winning lineages.
-- **Explainable RL (XRL)**: Integrated action-level saliency and decision explanation engine across state variables.
-- **Showcase Player**: Interactive timeline replay engine (`/showcase/:slug`) for viewing recorded forges offline without a live backend.
-- **Policy Library**: One-click promotion of verified candidates to a production policy registry with complete provenance.
+## What it found
 
----
+The rewards work, but the important control is simple: skip the language model and train directly on the success score. So far Forge has tied that control or trailed it slightly. It has not clearly beaten it.
 
-## Status of results
+| Goal | Forge | Built-in reward | Trained directly on the score |
+|---|---:|---:|---:|
+| Go1 handstand (`forge_37f20a833e80`) | 0.987 | 0.987 | 0.990 |
+| Go1 stand like a meerkat (`forge_959add87c7fb`) | 0.968 | 0.000 | 0.983 |
+| Two-arm peg insertion (`forge_bb1934fe4158`), 10 seeds | 0.26 | 0.18 | not run |
 
-These results are exploratory. Read them as "the pipeline ran and produced something", not as evidence that it beats a tuned reward.
+- Higher is better. The handstand and meerkat scores are the fraction of the episode spent holding the pose.
+- The built-in meerkat reward scores 0 because the robot it trains sits instead of standing. It was never tuned for this measure.
+- One of the five meerkat seeds timed out in every arm.
+- The peg result first looked like a win: 0.28 against 0.08 on 5 seeds. Five more seeds per arm brought it to 0.26 against 0.18 (p = 0.59), which is no clear difference.
+- Every result is exploratory: one seed per candidate during the search and a handful for the final comparison.
 
-- Every number on the site and here traces to a `forge_id` in `backend/database/forge.db`; the table is generated by `backend/scripts/export_results.py` and shown at `/results`, losses included. Test-fixture runs (fake engine) are excluded.
-- Runs used one search seed per candidate and 3 to 5 training seeds for the final comparison. None is claim-ready.
-- **Handstand (Go1, `forge_37f20a833e80`)**: Forge 0.987, the environment's hand-tuned expert reward 0.987, training directly on the scoring rule 0.990. A tie, with every arm near the ceiling.
-- **Stand like a meerkat (Go1, `forge_959add87c7fb`)**: Forge 0.968, expert reward 0.000 (it sits instead of standing, and it was not tuned for this scoring rule), training directly on the scoring rule 0.983. One of the 5 planned seeds timed out in every arm.
-- **Two-arm peg insertion (`forge_bb1934fe4158`)**: Forge first looked better than the built-in reward (0.28 vs 0.08 on 5 seeds). With 5 more seeds per arm it is 0.26 vs 0.18 (p=0.59), so there is no clear difference (`backend/experiments/aloha_peg/revalidate/summary.txt`).
-- In the runs that include that control, Forge has tied or slightly trailed training directly on the scoring rule. It has not clearly beaten it yet.
-- Where a run has no expert reward, the built-in reward often optimises a different objective (for the Go1 trot-backwards run, joystick tracking), so a higher score there is not evidence of superiority.
-- In the Go1 trot-backwards run every candidate carried a serious flag (including the winner), so the flag did not influence selection. A fairer re-test of that run is on hold.
-- Earlier showcase pages for HalfCheetah backflips, HalfCheetah front-leg lift and Hopper hop-backwards have been removed because their forge_ids cannot be found in `forge.db`.
+The [results page](https://energeticquanta17.github.io/reward-forge/results) lists every recorded run, losses included. It is generated from the run database by [`export_results.py`](backend/scripts/export_results.py), and each number carries its run id.
 
-## Empirical Results & Case Studies
+## Run it
 
-See the table at `/results` (source: `forge.db`, generated by `backend/scripts/export_results.py`). Humanoid-standing case study: `docs/case-studies/humanoid-standing.md`.
+You need Python 3.11, Node 20, [uv](https://docs.astral.sh/uv/) and Redis on port 6379.
 
-Prior empirical research study on humanoid balance:
-- [Humanoid Standing Case Study](docs/case-studies/humanoid-standing.md) (Multi-seed baseline vs curriculum evaluation)
-
----
-
-## Quickstart
-
-### Prerequisites
-- Node.js 20+ & npm
-- Python 3.11+
-- Redis (optional for single-process testing; required for parallel worker jobs)
-
-### 1. Automated Setup via Makefile
 ```bash
-# Clone the repository
 git clone https://github.com/EnergeticQuanta17/reward-forge.git
 cd reward-forge
-
-# Start all services with Docker Compose (backend, frontend, Redis, RQ worker)
-make up
-
-# OR run locally:
 make install
+export ANTHROPIC_API_KEY=...        # or: export FORGE_LLM_PROVIDER=fake
 make dev
 ```
 
-### 2. Configure LLM Provider
-Set your Anthropic API key in `backend/.env` or export it:
+`make dev` starts the API, two training workers and the web app at http://localhost:8080. The `fake` provider returns canned rewards, so you can try the whole flow without an API key.
+
+**Docker.** `make up` starts only the API and Redis, on ports 8000 and 6379. The web app and the training workers are not in Docker; start them with `make dev-frontend` and `make dev-workers`.
+
+**GPU robots.** The Go1, G1 and ALOHA tasks need a CUDA GPU and a second environment, described in [`requirements-jax.txt`](backend/requirements-jax.txt).
+
+**Static site.** `cd frontend && npm run build:showcase` builds the public site into `frontend/dist`. It needs no backend.
+
+## Tests
+
 ```bash
-export ANTHROPIC_API_KEY="sk-ant-..."
+cd backend && uv pip install --python venv/bin/python -r requirements-dev.txt && venv/bin/python -m pytest tests
+cd frontend && npx tsc --noEmit -p tsconfig.app.json && npx playwright test
 ```
 
-**Offline / Zero-Cost Mode**:
-To run Forge without API costs or an Anthropic account, use the deterministic fake provider:
-```bash
-export FORGE_LLM_PROVIDER=fake
-```
+## Find your way around
 
-### 3. Static Showcase Build (Zero-Backend Demo)
-To deploy the interactive showcase player as a static web application:
-```bash
-cd frontend
-npm run build:showcase
-# Output will be generated in frontend/dist ready for Vercel, Netlify, or GitHub Pages
-```
+| Path | What is there |
+|---|---|
+| [`backend/forge/`](backend/forge) | The loop: reward writing, validation, hacking checks, statistics, reports |
+| [`backend/gpu_worker/`](backend/gpu_worker) | GPU training with MuJoCo MJX, plus custom robot tasks |
+| [`backend/experiments/`](backend/experiments) | Fair-comparison experiments and their summaries |
+| [`frontend/`](frontend) | The studio and the public site (React, TypeScript) |
+| [`integrations/mcp/`](integrations/mcp) | Lets a coding agent act as the reward writer |
+| [`docs/`](docs) | [Architecture](docs/ARCHITECTURE.md), hosting and a humanoid case study |
 
----
+The app also includes a policy library, an experiment lineage view and tools for inspecting why a trained agent acted as it did.
 
-## Safety & Sandboxed DSL Architecture
+## Limits
 
-Reward Forge strictly avoids executing arbitrary Python code generated by LLMs:
-- **Abstract Syntax Tree (AST) Whitelist**: Reward terms must parse into restricted Python AST expressions allowing only basic arithmetic (`+`, `-`, `*`, `/`, `**`), logic (`and`, `or`, `not`, `<`, `<=`, `>`, `>=`), and safe math functions (`sin`, `cos`, `exp`, `log`, `abs`, `sqrt`, `max`, `min`).
-- **Bounded Variable Names**: Formulas can only query `obs[i]`, `prev_obs[i]`, `action[i]`, discovered scalar keys in `info["key"]`, and time index `t`.
-- **Subprocess Isolation**: MuJoCo and Gymnasium dry-runs execute in detached `ProcessPoolExecutor` worker processes with strict timeout limits, preventing segfaults from destabilizing the web server.
-
-For full architectural specifications, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
----
-
-## Limitations
-
-1. **Search-Seed Stochasticity**: During evolutionary search, candidates are evaluated on a single seed to conserve compute. Only the final winner undergoes multi-seed validation.
-2. **Fitness Function Visibility**: The LLM prompt receives the approved objective fitness definition. While necessary for reward shaping, future work includes blind validation on unshared auxiliary benchmarks.
-3. **Simulation-to-Reality Gap**: Policies are validated in Gymnasium and MuJoCo simulation environments; transfer to physical hardware requires additional domain randomization.
-
----
+- Everything is simulated. Nothing here has run on a physical robot.
+- The model sees the success measure when it writes rewards.
+- Sample sizes are small, so treat close scores as ties.
 
 ## License
 
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+[MIT](LICENSE)

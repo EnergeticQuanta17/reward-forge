@@ -11,6 +11,8 @@ export interface ForgeVerdict {
   direction: "maximize" | "minimize";
   winner: number | null;
   baseline: number | null;
+  /** What `baseline` is: newer runs compare against training directly on the scoring rule. */
+  control: string;
   diff: number | null;
   diffCi: { lower: number; upper: number } | null;
   seeds: number | null;
@@ -61,6 +63,7 @@ export function verdictFrom(
     direction,
     winner,
     baseline,
+    control: CONTROL_LABEL[v?.comparison?.primary_arm ?? "default"] ?? CONTROL_LABEL.default,
     diff,
     diffCi: ci ? { lower: ci.lower, upper: ci.upper } : null,
     seeds: v?.comparison?.paired_training_seeds ?? null,
@@ -84,8 +87,15 @@ export function fmtSigned(value: number | null | undefined, unit?: string | null
   return unit ? `${signed} ${unit}` : signed;
 }
 
-export const VERDICT_COPY: Record<VerdictKind, { short: string; title: string }> = {
-  better: { short: "Beat default", title: "Forge's reward beat the default" },
-  worse: { short: "Default was better", title: "The default reward did better" },
-  tie: { short: "No clear difference", title: "No clear difference from the default" },
+const CONTROL_LABEL: Record<string, string> = {
+  default: "Default reward",
+  default_targeted: "Goal-targeted default reward",
+  fitness_direct: "Training directly on the score",
 };
+
+export function verdictCopy(kind: VerdictKind, control: string): { short: string; title: string } {
+  const c = control === CONTROL_LABEL.default ? "the default reward" : control.toLowerCase();
+  if (kind === "better") return { short: "Forge higher", title: `Forge's reward beat ${c}` };
+  if (kind === "worse") return { short: "Forge lower", title: `${control} did better` };
+  return { short: "No clear difference", title: `No clear difference from ${c}` };
+}

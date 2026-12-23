@@ -33,7 +33,7 @@ import {
   normalizeReflections,
   usePromoteCandidate,
 } from "./forge-data";
-import { getForgeVerdict, fmtSigned, fmtValue, VERDICT_COPY } from "./forge-verdict";
+import { getForgeVerdict, fmtSigned, fmtValue, verdictCopy } from "./forge-verdict";
 import { renderSafeMarkdown, summarize } from "./reflection-text";
 import { GenerationProgressChart, TrainingCurvesChart } from "./ProgressCharts";
 
@@ -193,7 +193,7 @@ export function ForgeReport({ forge }: ForgeReportProps) {
   // Precise one-line headline (backend report first, else derived from the validation block).
   const headline = useMemo(() => {
     if (report.headline) return report.headline;
-    if (isValidating) return "Re-testing the top candidates on fresh seeds against the default reward…";
+    if (isValidating) return "Re-testing the top candidates on fresh seeds against the controls…";
     if (comparison && baseline && treatment) {
       const bEst = baseline.estimate;
       const tEst = treatment.estimate;
@@ -259,7 +259,7 @@ export function ForgeReport({ forge }: ForgeReportProps) {
   const VerdictIcon =
     verdict.kind === "better" ? CheckCircle2 : verdict.kind === "worse" ? AlertTriangle : isValidating ? Loader2 : MinusCircle;
   const verdictTitle = verdict.kind
-    ? VERDICT_COPY[verdict.kind].title
+    ? verdictCopy(verdict.kind, verdict.control).title
     : isValidating
     ? "Re-testing the winner on fresh seeds…"
     : "No validation results yet";
@@ -311,7 +311,7 @@ export function ForgeReport({ forge }: ForgeReportProps) {
         {hasValidation && (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
             <StatTile label={`Forge's reward · ${SCORE_ROLE_COPY.validated.label}`} value={fmtValue(treatEst, unit)} tone="primary" sub={[winner?.label, seedsLabel(seeds)].filter(Boolean).join(" · ")} />
-            <StatTile label={`Default reward · ${SCORE_ROLE_COPY.validated.label}`} value={fmtValue(baseEst, unit)} tone="muted" sub={["Built-in reward", seedsLabel(seeds)].filter(Boolean).join(" · ")} />
+            <StatTile label={`${verdict.control} · ${SCORE_ROLE_COPY.validated.label}`} value={fmtValue(baseEst, unit)} tone="muted" sub={[verdict.control, seedsLabel(seeds)].filter(Boolean).join(" · ")} />
             {verdict.diff != null && (
               <div className="col-span-2 sm:col-span-1">
                 <StatTile label="Difference" value={fmtSigned(verdict.diff, unit)} sub={verdict.metTarget != null && threshold != null ? `Target ${verdict.direction === "minimize" ? "≤" : "≥"} ${fmtValue(threshold, unit)}: ${verdict.metTarget ? "reached" : "not reached"}` : undefined} />
@@ -329,7 +329,7 @@ export function ForgeReport({ forge }: ForgeReportProps) {
                 !isFinal
                   ? "Available once multi-seed validation completes"
                   : defaultWasBetter
-                  ? "The default reward did better than this winner"
+                  ? `${verdict.control} did better than this winner`
                   : "Save the winning policy to the Policy Library"
               }
               variant={defaultWasBetter ? "outline" : "default"}
@@ -380,7 +380,7 @@ export function ForgeReport({ forge }: ForgeReportProps) {
           <Film className="size-4 text-primary" aria-hidden /> Watch the difference
         </h3>
         <div className="grid gap-3 sm:grid-cols-2">
-          <VideoPane label="Default reward" src={baselineVideo} emptyText={isValidating ? "Still training…" : "No video recorded."} />
+          <VideoPane label={verdict.control} src={baselineVideo} emptyText={isValidating ? "Still training…" : "No video recorded."} />
           <VideoPane
             winner
             label={
@@ -425,6 +425,7 @@ export function ForgeReport({ forge }: ForgeReportProps) {
               unit={unit}
               threshold={threshold}
               defaultReward={baseline?.estimate ?? null}
+              controlLabel={verdict.control}
               randomBaseline={typeof forge.settings?.random_baseline_fitness === "number" ? forge.settings.random_baseline_fitness : null}
             />
           ) : (
@@ -433,7 +434,7 @@ export function ForgeReport({ forge }: ForgeReportProps) {
           {progressView === "generations" && (
             <p className="text-[0.6875rem] text-muted-foreground">
               Each dot is one reward's {SCORE_ROLE_COPY.search.label.toLowerCase()}: one training seed, measured during the search.
-              {baseline?.estimate != null && <> The default-reward baseline comes from the final re-test ({seeds ?? "several"} runs), so it is a reference, not a same-run comparison.</>}
+              {baseline?.estimate != null && <> The “{verdict.control.toLowerCase()}” line comes from the final re-test ({seeds ?? "several"} runs), so it is a reference, not a same-run comparison.</>}
             </p>
           )}
         </section>
@@ -443,7 +444,7 @@ export function ForgeReport({ forge }: ForgeReportProps) {
       <section aria-labelledby="forge-chart-title" className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
         <div className="flex items-center justify-between gap-2">
           <h3 id="forge-chart-title" className="flex items-center gap-2 font-heading text-sm font-semibold text-foreground">
-            <BarChart3 className="size-4 text-primary" aria-hidden /> Winner vs default reward
+            <BarChart3 className="size-4 text-primary" aria-hidden /> Winner vs {verdict.control.toLowerCase()}
           </h3>
         </div>
 
@@ -454,7 +455,7 @@ export function ForgeReport({ forge }: ForgeReportProps) {
         ) : (
           <div className="space-y-3">
             {[
-              { key: "base", label: "Default reward", est: baseEst, ci: baseCi, primary: false, seeds: baseline?.per_training_seed ?? [] },
+              { key: "base", label: verdict.control, est: baseEst, ci: baseCi, primary: false, seeds: baseline?.per_training_seed ?? [] },
               { key: "treat", label: "Forge's reward", est: treatEst, ci: treatCi, primary: true, seeds: treatment?.per_training_seed ?? [] },
             ].map((row) => {
               const from = Math.min(zeroPct, getPct(row.est));
@@ -549,7 +550,7 @@ export function ForgeReport({ forge }: ForgeReportProps) {
             <dl className="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
               {baseCi && (
                 <div>
-                  <dt className="text-muted-foreground">Default reward, 95% CI</dt>
+                  <dt className="text-muted-foreground">{verdict.control}, 95% CI</dt>
                   <dd className="font-mono">{fmtValue(baseCi.lower)} to {fmtValue(baseCi.upper)}</dd>
                 </div>
               )}
@@ -561,7 +562,7 @@ export function ForgeReport({ forge }: ForgeReportProps) {
               )}
               {verdict.diffCi && (
                 <div>
-                  <dt className="text-muted-foreground">Difference, 95% CI (paired)</dt>
+                  <dt className="text-muted-foreground">Difference, 95% CI</dt>
                   <dd className="font-mono">{fmtSigned(verdict.diffCi.lower)} to {fmtSigned(verdict.diffCi.upper)}</dd>
                 </div>
               )}
@@ -581,7 +582,7 @@ export function ForgeReport({ forge }: ForgeReportProps) {
                 <thead className="border-b border-border bg-muted/60 text-[0.6875rem] text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2">Seed</th>
-                    <th className="px-3 py-2 text-right">Default</th>
+                    <th className="px-3 py-2 text-right">Control</th>
                     <th className="px-3 py-2 text-right">Forge</th>
                   </tr>
                 </thead>

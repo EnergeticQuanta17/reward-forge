@@ -11,6 +11,6 @@
 #
 # NVIDIA driver must be >= 570 (the first branch with Blackwell consumer support).
 # Workstation check (2026-11-21): the default PyPI wheel (torch 2.15.0+cu132) already has sm_120 kernels, so this is a no-op there.
-# See .claude/plans/workstation/SETUP.md for env vars (FORGE_N_ENVS, FORGE_DEVICE, MUJOCO_GL=egl, ...).
+# Useful env vars: (FORGE_N_ENVS, FORGE_DEVICE, MUJOCO_GL=egl, ...).
 --index-url https://download.pytorch.org/whl/cu128
 torch>=2.7

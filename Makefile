@@ -28,7 +28,7 @@ dev:
 	make -j3 dev-backend dev-workers dev-frontend
 
 dev-backend:
-	cd backend && source venv/bin/activate && python main.py
+	cd backend && venv/bin/python main.py
 
 # watchfiles sends SIGINT to start_workers.sh, which forwards one warm-shutdown signal to the
 # workers; the long --sigint-timeout lets an in-flight training job finish (RQ job timeout is 4h).

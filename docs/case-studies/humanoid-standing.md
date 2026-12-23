@@ -29,7 +29,6 @@ On held-out pushes, baseline, observation normalization, observation-plus-reward
 
 Held-out mean squared-control integrals were 2.72, 2.40, 4.87 and 6.16 respectively. The higher-return treatments used more total control, partly because they survived longer; this quantity is not energy efficiency. Every condition still has substantial failure. The historical 1,572.5 normalized-return observation did not transfer into a uniformly robust multi-seed result.
 
-![Independent training-seed validation outcomes](../../output/humanoid-standing-full/figures/standing-validation.png)
 
 The authoritative report is `output/humanoid-standing-full/report.json`, exposed in Lineage and Compare at `http://127.0.0.1:4175`. `output/humanoid-standing-protocol-smoke` contains eight real 4,096-step pipeline checks and is excluded from research claims.
 

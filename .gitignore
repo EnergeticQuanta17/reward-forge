@@ -67,3 +67,9 @@ backend/database/lineage.db
 
 # Reward policies
 reward_policies/
+
+# Local notes and session history
+.claude/plans/
+.claude/qa/
+backend/database/sessions.db
+LAB_NOTEBOOK.md

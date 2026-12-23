@@ -178,6 +178,8 @@ export type ConditionComparison = {
   paired_training_seeds: number;
   claim_ready: boolean;
   reason?: string;
+  /** Which arm `validation.baseline` holds. Missing on early runs, where it is the default reward. */
+  primary_arm?: string;
 };
 
 export type ForgeValidation = {

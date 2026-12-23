@@ -86,6 +86,7 @@ export interface GenerationProgressProps {
   threshold: number | null;
   /** Default-reward estimate from the final re-test (validation baseline). */
   defaultReward: number | null;
+  controlLabel?: string;
   /** settings.random_baseline_fitness: fitness of a random-action policy. */
   randomBaseline: number | null;
 }
@@ -97,6 +98,7 @@ export function GenerationProgressChart({
   unit,
   threshold,
   defaultReward,
+  controlLabel = "Default reward",
   randomBaseline,
 }: GenerationProgressProps) {
   const [wrapRef, width] = useWidth<HTMLDivElement>();
@@ -126,7 +128,7 @@ export function GenerationProgressChart({
 
   const refs = showRefs
     ? [
-        defaultReward != null ? { key: "default", value: defaultReward, label: "Default reward", color: C.other, dash: "5 4" } : null,
+        defaultReward != null ? { key: "default", value: defaultReward, label: controlLabel, color: C.other, dash: "5 4" } : null,
         randomBaseline != null ? { key: "random", value: randomBaseline, label: "Random actions", color: C.other, dash: "1.5 3" } : null,
       ].filter(Boolean) as { key: string; value: number; label: string; color: string; dash: string }[]
     : [];
@@ -188,7 +190,7 @@ export function GenerationProgressChart({
               onChange={(e) => setShowRefs(e.target.checked)}
               className="size-3.5 accent-[hsl(var(--primary))]"
             />
-            Show default &amp; random baselines
+            Show control &amp; random baselines
           </label>
         ) : null}
       </div>

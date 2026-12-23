@@ -289,7 +289,7 @@ class ExperimentLineageApiTests(unittest.TestCase):
         self.assertEqual([node["session_id"] for node in nodes], ["trained_session"])
 
     def test_tailnet_browser_origin_is_allowed(self):
-        self.assertIsNotNone(re.fullmatch(ALLOWED_ORIGIN_REGEX, "http://100.84.147.46:4173"))
+        self.assertIsNotNone(re.fullmatch(ALLOWED_ORIGIN_REGEX, "http://100.64.0.10:4173"))
         self.assertIsNone(re.fullmatch(ALLOWED_ORIGIN_REGEX, "http://100.128.0.1:4173"))
 
 
