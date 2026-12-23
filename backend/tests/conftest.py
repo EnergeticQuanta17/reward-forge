@@ -49,3 +49,10 @@ def pytest_collection_modifyitems(config, items):
         for item in items:
             if "gpu" in item.keywords:
                 item.add_marker(skip)
+
+
+def pytest_runtest_setup(item):
+    # The LLM rate limiter counts per process, so without this a full run trips the limit half way through.
+    security = sys.modules.get("app.security")
+    if security is not None:
+        security.rate_limiter.reset()
