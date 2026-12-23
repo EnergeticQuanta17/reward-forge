@@ -71,10 +71,12 @@ NEEDS_CLIP_COMPAT = ("Playground-LeapCubeReorient", "Playground-PandaRobotiqPush
 
 
 def test_every_gpu_env_has_a_schema():
-    """All 64 catalog envs (10 Brax + 54 MuJoCo Playground 0.2.0) are forge-supported out of the box."""
+    """All 64 catalog envs (10 Brax + 54 MuJoCo Playground 0.2.0) and our own envs are forge-supported."""
     from mujoco_playground import registry
-    expected = {"Playground-" + n for n in registry.ALL_ENVS} | set(E.BRAX_NAMES)
-    assert len(expected) == 64 and set(SCHEMA_ENV_IDS) == expected
+    from gpu_worker.custom_envs import PPO as CUSTOM_ENVS
+    custom = {"Playground-" + n for n in CUSTOM_ENVS}
+    stock = ({"Playground-" + n for n in registry.ALL_ENVS} | set(E.BRAX_NAMES)) - custom
+    assert len(stock) == 64 and set(SCHEMA_ENV_IDS) == stock | custom
     for env_id in SCHEMA_ENV_IDS:
         schema = get_schema(env_id, "mjx")
         assert schema is not None and schema.variables and schema.describe()

@@ -277,7 +277,13 @@ def test_mjx_schemas_registered_and_validate_expressions():
     from rewards.expression import parse_expression
     from rewards.state_schema import get_schema
     from rewards.state_schema_mjx import SCHEMA_ENV_IDS
-    assert len(SCHEMA_ENV_IDS) == 64            # every GPU env (10 Brax + 54 Playground) has a state schema
+    from pathlib import Path
+    from gpu_worker.custom_envs import PPO as CUSTOM_ENVS
+    # every catalog GPU env (10 Brax + 54 Playground) and every env of our own has a state schema
+    root = Path(bm.BACKEND_DIR) / "configs" / "environments"
+    catalog = {c["id"] for c in (json.loads(p.read_text()) for p in root.glob("*.json")) if c.get("gpu")}
+    custom = {f"Playground-{name}" for name in CUSTOM_ENVS}
+    assert len(catalog) == 64 and set(SCHEMA_ENV_IDS) == catalog | custom
     s = get_schema("Brax-Hopper")          # GPU ids resolve to the mjx schema from the default lookup
     assert s is not None and s.backend == "mjx"
     assert s.validate_tree(parse_expression('state["forward_vel"] - 0.1 * state["joint_vel"][1]')) == []

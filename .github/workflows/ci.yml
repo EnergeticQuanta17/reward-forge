@@ -10,6 +10,12 @@ jobs:
   backend:
     name: Backend Tests
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -18,18 +24,18 @@ jobs:
         with:
           python-version: '3.11'
           cache: 'pip'
-          cache-dependency-path: 'backend/requirements.txt'
+          cache-dependency-path: 'backend/requirements*.txt'
 
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y swig ffmpeg libgl1-mesa-glx
+          sudo apt-get install -y swig ffmpeg libgl1 libegl1 libegl-mesa0 libgles2
 
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt
-          pip install pytest pytest-asyncio
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r backend/requirements.txt -r backend/requirements-dev.txt
 
       - name: Run backend tests
         env:
@@ -42,7 +48,7 @@ jobs:
     name: Frontend Verification & E2E
     runs-on: ubuntu-latest
     steps:
-      - actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
@@ -61,7 +67,7 @@ jobs:
 
       - name: Run TypeScript type check
         working-directory: frontend
-        run: npx tsc --noEmit
+        run: npx tsc --noEmit -p tsconfig.app.json
 
       - name: Verify Studio foundation
         working-directory: frontend

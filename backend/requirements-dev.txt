@@ -1,0 +1,6 @@
+# Test-only dependencies. Install after requirements.txt.
+pytest==9.2.0
+pytest-asyncio==1.5.0
+pytest-timeout==2.4.0
+scipy>=1.10,<1.15   # numpy 1.24 compatible; used by experiments/*/analyze.py
+httpx==0.28.1        # starlette.testclient
