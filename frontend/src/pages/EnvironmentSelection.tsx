@@ -229,7 +229,7 @@ const EnvironmentSelection = () => {
                 {/* GIF Preview */}
                 <div className="flex h-44 w-full items-center justify-center overflow-hidden border-b bg-muted/30 xl:h-52">
                   <img
-                    src={`/environment-previews/${env.id}_preview.gif`}
+                    src={`/environment-previews/${env.id}_preview.webp`}
                     alt={`${env.name} preview`}
                     className="w-full h-full object-cover"
                     onError={(e) => {
@@ -310,7 +310,7 @@ const EnvironmentSelection = () => {
                         {/* GIF in dialog */}
                         <div className="w-full h-64 bg-muted/30 flex items-center justify-center overflow-hidden rounded-lg">
                           <img
-                            src={`/environment-previews/${env.id}_preview.gif`}
+                            src={`/environment-previews/${env.id}_preview.webp`}
                             alt={`${env.name} preview`}
                             className="w-full h-full object-cover"
                             onError={(e) => {

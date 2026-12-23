@@ -206,7 +206,7 @@ function EnvironmentPreview() {
         <span className="live-indicator"><i />60 FPS</span>
       </div>
       <div className="environment-preview">
-        <img src="/environment-previews/CartPole-v1_preview.gif" alt="CartPole agent balancing the pole during the selected run" />
+        <img src="/environment-previews/CartPole-v1_preview.webp" alt="CartPole agent balancing the pole during the selected run" />
       </div>
       <div className="environment-controls">
         <Button variant="ghost" size="sm"><RotateCcw /> Reset view</Button>

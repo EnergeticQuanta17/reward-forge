@@ -67,7 +67,7 @@ Create a Pages project from the repo with:
   - `VITE_REPO_URL=<your public GitHub URL>` (optional)
 
 The build ships a SPA fallback (`public/_redirects`: `/* /index.html 200`). The three unlisted showcase bundles and the
-300 MB `environment-previews` are not required; `npm run build` already strips the unlisted showcases. For a purely
+40 MB `environment-previews` are not required; `npm run build` already strips the unlisted showcases. For a purely
 static site with no backend at all use `npm run build:showcase` instead (Home, Showcase, Results, How it works only).
 
 ## 4. How the owner token works

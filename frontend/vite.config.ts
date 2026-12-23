@@ -6,7 +6,7 @@ import type { Plugin } from "vite";
 import { componentTagger } from "lovable-tagger";
 
 // The static showcase build only routes the landing page and /showcase, so the large
-// public/ folders used by the full studio (≈300 MB of environment previews) are dropped.
+// public/ folders used by the full studio (≈40 MB of environment previews) are dropped.
 function pruneBuild(name: string, dirs: string[]): Plugin {
   let outDir = "dist";
   return {

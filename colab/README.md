@@ -2,7 +2,7 @@
 
 `rl_studio_colab.ipynb` runs the project's GPU training path (Brax PPO on MJX / MuJoCo Playground, the `backend/gpu_worker` subprocess) on a Colab T4/L4/A100: pick a catalog env, train with its default reward, write a custom reward expression with named state, compare, and optionally run a small Reward Forge with Claude as designer and judge.
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/EnergeticQuanta17/rl-studio/blob/feat/reward-forge/colab/rl_studio_colab.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/EnergeticQuanta17/reward-forge/blob/feat/reward-forge/colab/rl_studio_colab.ipynb)
 
 The badge and `REPO_URL` work once the GitHub repo is public; switch the branch in the link to `main` after merging. Template:
 `https://colab.research.google.com/github/<org>/<repo>/blob/<branch>/colab/rl_studio_colab.ipynb`
