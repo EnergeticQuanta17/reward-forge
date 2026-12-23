@@ -24,13 +24,13 @@ const steps = [
   {
     num: "1",
     title: "Describe it",
-    description: "“Trot backwards while keeping the body level.” Plain English is enough.",
+    description: "“Stand up tall on the hind legs like a meerkat.” Plain English is enough.",
     icon: MessageSquareText,
   },
   {
     num: "2",
     title: "Forge experiments",
-    description: "It writes reward ideas, trains each one, and throws out the ones that cheat.",
+    description: "It writes reward ideas, trains each one, and flags the ones that cheat.",
     icon: Sparkles,
   },
   {
@@ -87,7 +87,10 @@ function Gallery() {
                           <span className="text-primary">{fmtSigned(result.winner)}</span>
                         </p>
                         <p className="text-sm text-muted-foreground">
-                          {metricLabel(data)}. Untargeted default reward → task-trained reward (reference only; the default targets a different goal).
+                          {metricLabel(data)}. {result.baselineLabel} → Forge reward.
+                          {result.direct != null
+                            ? ` Training directly on the score: ${fmtSigned(result.direct)}.`
+                            : " Reference only: the built-in reward targets a different goal."}
                         </p>
                       </div>
                     )}

@@ -43,7 +43,7 @@ test.describe("Showcase Replay Offline Flow", () => {
     // 3. Jump to the winner step
     await page.getByRole("button", { name: /Winner/ }).click();
     await expect(page.getByRole("heading", { name: /^Winner/ })).toBeVisible();
-    await expect(page.getByText(/Forge reward beat the default reward on max height/i).first()).toBeVisible();
+    await expect(page.getByText(/Scored 1\.42 with the Forge reward and 0\.91 with the built-in reward/i).first()).toBeVisible();
     await expect(page.getByText(/Reward terms/i)).toBeVisible();
     await expect(page.getByText("Show the maths")).toBeVisible();
     // No baseline/winner recording in the fixture bundle: honest empty state

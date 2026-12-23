@@ -13,8 +13,7 @@ import { EvidenceBadge } from "./EvidenceBadge";
 import { useShowcase } from "./useShowcase";
 import {
   DEFAULT_SHOWCASE_SLUG,
-  REFERENCE_NOTE,
-  RETEST_NOTE,
+  comparisonNote,
   neutralHeadline,
   SHOWCASE_RUNS,
   fmtSigned,
@@ -242,7 +241,7 @@ export function ShowcasePlayer({ slug: propSlug }: { slug?: string }) {
               <span className="text-primary">{fmtSigned(result.winner)}</span>
             </p>
             <p className="max-w-2xl text-base text-foreground">
-              {metric ? `${metric}: ` : ""}untargeted default reward versus task-trained reward, each retrained from scratch.
+              {metric ? `${metric}: ` : ""}{result.baselineLabel.toLowerCase()} versus Forge reward, each retrained from scratch.
             </p>
             <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span className="font-semibold text-foreground" title={SCORE_ROLE_COPY.validated.tooltip}>
@@ -252,7 +251,7 @@ export function ShowcasePlayer({ slug: propSlug }: { slug?: string }) {
               <EvidenceBadge claimReady={result.claimReady} />
             </p>
             <p className="max-w-2xl rounded-lg border border-border bg-muted/50 p-3 text-xs leading-relaxed text-muted-foreground">
-              {REFERENCE_NOTE} {RETEST_NOTE}
+              {comparisonNote(result)}
             </p>
           </section>
         )}
@@ -397,7 +396,7 @@ export function ShowcasePlayer({ slug: propSlug }: { slug?: string }) {
                 <ShieldAlert className="size-5 text-destructive" aria-hidden /> Cheating caught
               </h3>
               <p className="max-w-2xl text-muted-foreground">
-                These rewards scored well by exploiting the simulator instead of doing the task. Forge flagged and discarded them.
+                These rewards showed signs of exploiting the simulator instead of doing the task. Forge flagged them and ranks them below clean ones.
               </p>
               <div className="grid gap-4 md:grid-cols-2">
                 {flagged.map((c) => (

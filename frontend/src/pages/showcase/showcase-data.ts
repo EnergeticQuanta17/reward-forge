@@ -48,6 +48,8 @@ export type ShowcaseData = {
   generations: number[];
   validation?: {
     baseline?: Estimate;
+    /** Newer runs: every comparison arm. There `baseline` duplicates `fitness_direct`. */
+    baselines?: { default?: Estimate & { fair?: boolean }; fitness_direct?: Estimate & { fair?: boolean } };
     treatment?: Estimate;
     comparison?: Estimate & { paired_training_seeds?: number; claim_ready?: boolean };
   };
@@ -165,6 +167,16 @@ export function normalizeShowcase(raw: Raw): ShowcaseData {
 export type ShowcaseRun = { slug: string; title: string; poster?: string };
 export const SHOWCASE_RUNS: ShowcaseRun[] = [
   {
+    slug: "go1-meerkat",
+    title: "Robot dog stands like a meerkat",
+    poster: "forge-eval-2a0f28b1-5836-4420-b134-7a2af139e921-poster.jpg", // frame at 5 s of the validated rollout
+  }, // forge_959add87c7fb (MJX, Go1)
+  {
+    slug: "go1-handstand-eureka-v2",
+    title: "Robot dog does a handstand",
+    poster: "forge-eval-0d2a8b85-8c43-422e-a27a-441ee6ca62d5-poster.jpg", // frame at 5 s of the validated rollout
+  }, // forge_37f20a833e80 (MJX, Go1)
+  {
     slug: "go1-trot-backwards-v2",
     title: "Robot dog trots backwards",
     poster: "forge-eval-9ba8e51d-e596-4fb3-94ff-ad0aa7673803-poster.jpg", // frame at 8 s of the validated rollout
@@ -172,7 +184,7 @@ export const SHOWCASE_RUNS: ShowcaseRun[] = [
 ];
 export const DEFAULT_SHOWCASE_SLUG = SHOWCASE_RUNS[0].slug;
 /** Bundle used for the landing hero before/after clip. */
-export const HERO_SHOWCASE_SLUG = "go1-trot-backwards-v2";
+export const HERO_SHOWCASE_SLUG = "go1-meerkat";
 
 /**
  * Unlisted: these three bundles name forge_ids (forge_f03f739ba546, forge_b29ca203afad,
@@ -181,13 +193,22 @@ export const HERO_SHOWCASE_SLUG = "go1-trot-backwards-v2";
  */
 export const UNLISTED_SLUGS = ["halfcheetah-backflips", "halfcheetah-front-leg-lift", "hopper-hop-backwards"];
 
-/** Honest labels for the baseline comparison. */
-export const BASELINE_LABEL = "Untargeted default reward";
-export const TREATED_LABEL = "Task-trained reward";
-export const REFERENCE_NOTE =
-  "Task-trained vs untargeted default reward (reference only): the default reward optimises joystick tracking, not walking backwards, so this is not evidence that the task-trained reward beats a tuned default.";
-export const RETEST_NOTE =
-  "A fairer re-test is in progress: the task-trained reward against a backwards-commanded default and against training directly on the scoring rule, 5 training seeds each. Nothing is claimed until it finishes.";
+/** Honest labels for the comparison arms. */
+export const TREATED_LABEL = "Forge reward";
+const EXPERT_LABEL = "Expert reward";
+const DEFAULT_LABEL = "Built-in reward";
+
+/** What the comparison does and does not show, in plain words. */
+export function comparisonNote(r: ShowcaseResult): string {
+  const seeds = "Every number is exploratory: few training seeds, and no run has passed every check.";
+  if (r.direct == null) {
+    return `The built-in reward optimises a different goal, so it is a reference only. This does not show that Forge beats a reward tuned for the task. ${seeds}`;
+  }
+  const base = r.baselineIsExpert
+    ? "The expert reward is the environment's own hand-tuned reward for this task, scored here with this run's rule, which it was not tuned for."
+    : "The built-in reward optimises a different goal, so it is a reference only.";
+  return `${base} Training directly on the scoring rule, with no reward design at all, reached ${fmtSigned(r.direct)}. ${seeds}`;
+}
 
 /** Neutral headline built from the bundle's own numbers; the exported text says "beat the default reward". */
 export function neutralHeadline(d: ShowcaseData): string | undefined {
@@ -196,7 +217,7 @@ export function neutralHeadline(d: ShowcaseData): string | undefined {
   const warning = raw.match(/^Warning:[^.]*\./)?.[0];
   const r = summarizeResult(d);
   const body = r
-    ? `Scored ${fmtSigned(r.winner)} for the task-trained reward and ${fmtSigned(r.baseline)} for the untargeted default reward (reference only).`
+    ? `Scored ${fmtSigned(r.winner)} with the Forge reward and ${fmtSigned(r.baseline)} with the ${r.baselineLabel.toLowerCase()}${r.direct != null ? `; training directly on the scoring rule scored ${fmtSigned(r.direct)}` : ""}.`
     : undefined;
   return [warning, body].filter(Boolean).join(" ") || undefined;
 }
@@ -219,31 +240,40 @@ export function metricLabel(d: ShowcaseData): string {
   const raw = d.contract?.fitness?.description ?? "";
   const t = raw
     .replace(/\s*\([^)]*[['][^)]*\)/g, "")
-    .split(",")[0]
+    .split(/[,:]|\.\s/)[0]
+    .replace(/\bFEET\b/, "feet")
     .trim();
   return upperFirst(t);
 }
 
 export type ShowcaseResult = {
+  /** The environment's own reward. */
   baseline: number;
+  baselineLabel: string;
+  baselineIsExpert: boolean;
+  baselineVideo?: string | null;
+  /** Trained directly on the scoring rule; null when the run had no such arm. */
+  direct: number | null;
   winner: number;
   seeds: number | null;
   claimReady: boolean;
-  better: boolean;
 };
 
 /** Validated numbers straight from the bundle; null if the bundle has no validation. */
 export function summarizeResult(d: ShowcaseData): ShowcaseResult | null {
   const v = d.validation;
-  if (v?.treatment?.estimate == null || v?.baseline?.estimate == null) return null;
-  const ciRange = v.comparison?.confidence_interval;
-  const minimize = d.contract?.fitness?.direction === "minimize";
+  const base = v?.baselines?.default ?? v?.baseline;
+  if (!v || v.treatment?.estimate == null || base?.estimate == null) return null;
+  const isExpert = !!v.baselines?.default?.fair;
   return {
-    baseline: v.baseline.estimate,
+    baseline: base.estimate,
+    baselineLabel: isExpert ? EXPERT_LABEL : DEFAULT_LABEL,
+    baselineIsExpert: isExpert,
+    baselineVideo: base.video_url,
+    direct: v.baselines?.fitness_direct?.estimate ?? null,
     winner: v.treatment.estimate,
-    seeds: v.comparison?.paired_training_seeds ?? v.treatment.independent_training_runs ?? null,
+    seeds: v.treatment.independent_training_runs ?? v.comparison?.paired_training_seeds ?? null,
     claimReady: !!v.comparison?.claim_ready,
-    better: ciRange ? (minimize ? ciRange.upper < 0 : ciRange.lower > 0) : false,
   };
 }
 

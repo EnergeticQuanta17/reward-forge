@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, VideoOff } from "lucide-react";
 import {
-  BASELINE_LABEL,
   TREATED_LABEL,
   fmtSigned,
   mediaName,
@@ -19,7 +18,7 @@ interface Props {
   autoPlay?: boolean;
 }
 
-/** Default reward vs Forge winner, side by side, from the bundle's own recorded rollouts. */
+/** The environment's own reward vs Forge winner, side by side, from the bundle's own recorded rollouts. */
 export function BeforeAfter({ slug, data, autoPlay = false }: Props) {
   const reduced = usePrefersReducedMotion();
   const refs = useRef<(HTMLVideoElement | null)[]>([]);
@@ -27,12 +26,12 @@ export function BeforeAfter({ slug, data, autoPlay = false }: Props) {
   const [failed, setFailed] = useState<Record<string, boolean>>({});
 
   const result = summarizeResult(data);
-  const baseVideo = mediaName(data.validation?.baseline?.video_url);
+  const baseVideo = mediaName(result?.baselineVideo ?? data.validation?.baseline?.video_url);
   const winVideo = mediaName(data.validation?.treatment?.video_url);
   const frame = midFrame(data, slug);
 
   const panes = [
-    { key: "base", label: BASELINE_LABEL, value: result?.baseline, video: baseVideo, poster: undefined as string | undefined },
+    { key: "base", label: result?.baselineLabel ?? "Built-in reward", value: result?.baseline, video: baseVideo, poster: undefined as string | undefined },
     { key: "win", label: TREATED_LABEL, value: result?.winner, video: winVideo, poster: frame },
   ];
   const anyVideo = panes.some((p) => p.video && !failed[p.key]);

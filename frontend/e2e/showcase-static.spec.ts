@@ -25,23 +25,23 @@ test.describe("static showcase-only site", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText(/Describe a behavior/i);
     await expect(page.locator("video").first()).toBeVisible();
 
-    await page.goto(url("showcase/halfcheetah-backflips"));
-    await expect(page.getByRole("heading", { level: 1 })).toContainText(/backflips/i);
+    await page.goto(url("showcase/go1-meerkat"));
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(/meerkat/i);
     await expect(page.getByText(/Re-run score|Validated/i).first()).toBeVisible();
 
     await page.goto(url("definitely/not/a/page"));
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Page not found/i);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Not part of the static site/i);
 
     // Operator routes must not render the studio in a static build.
     await page.goto(url("dashboard"));
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Page not found/i);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Not part of the static site/i);
 
     expect(errors).toEqual([]);
     expect(apiCalls).toEqual([]);
   });
 
   test("every media file referenced by a listed showcase resolves", async ({ page, request }) => {
-    for (const slug of ["halfcheetah-backflips", "hopper-hop-backwards", "halfcheetah-front-leg-lift", "go1-trot-backwards-v2"]) {
+    for (const slug of ["go1-meerkat", "go1-handstand-eureka-v2", "go1-trot-backwards-v2"]) {
       const res = await request.get(url(`showcase/${slug}/report.json`));
       expect(res.ok(), slug).toBeTruthy();
       expect((await res.json()).forge_id).toMatch(/^forge_/);

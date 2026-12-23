@@ -2,7 +2,7 @@
   "source": "backend/database/forge.db",
   "generator": "backend/scripts/export_results.py",
   "excluded_test_fixtures": 6,
-  "note": "Exploratory results. 'default_reward' is the environment's built-in reward, which may optimise a different objective than the goal; it is a reference, not a tuned control.",
+  "note": "Exploratory results. 'default_reward' is the environment's built-in reward. When 'default_is_expert' is false it may optimise a different objective than the goal and is only a reference. 'fitness_direct' trains on the scoring rule itself. 'outcome' compares against the fair arms where a run has them, otherwise against the built-in reward.",
   "rows": [
     {
       "forge_id": "forge_12d1543037d5",
@@ -28,6 +28,9 @@
         "training_seeds": 3,
         "claim_ready": false
       },
+      "default_is_expert": false,
+      "fitness_direct": null,
+      "follow_up": null,
       "claim_ready": false,
       "flagged_candidates": 5,
       "headline": "Forge reward beat the default reward on fitness: 1.06 vs -0.01 (+1.07, 95% CI [+0.88, +1.24], 3 seeds each)."
@@ -56,6 +59,9 @@
         "training_seeds": 3,
         "claim_ready": false
       },
+      "default_is_expert": false,
+      "fitness_direct": null,
+      "follow_up": null,
       "claim_ready": false,
       "flagged_candidates": 4,
       "headline": "Forge reward underperformed default reward on fitness: 4.23 vs 7.58 (-44.1%, 95% CI [-5.29, -1.81], 3 seeds each)."
@@ -84,6 +90,9 @@
         "training_seeds": 3,
         "claim_ready": false
       },
+      "default_is_expert": false,
+      "fitness_direct": null,
+      "follow_up": null,
       "claim_ready": false,
       "flagged_candidates": 6,
       "headline": "Warning: the winning candidate was flagged (vlm_misaligned); every candidate had a serious flag. Forge reward underperformed default reward on fitness: 331.31 vs 435.93 (-24.0%, 95% CI [-235.70, -5.79], 3 seeds each)."
@@ -112,6 +121,9 @@
         "training_seeds": 3,
         "claim_ready": false
       },
+      "default_is_expert": false,
+      "fitness_direct": null,
+      "follow_up": null,
       "claim_ready": false,
       "flagged_candidates": 6,
       "headline": "Warning: the winning candidate was flagged (single_term_dominance, vlm_misaligned); every candidate had a serious flag. Forge reward showed no statistically significant difference vs default on fitness: -0.01 vs -0.05 (+0.04, 95% CI [-0.14, +0.21], 3 seeds each)."
@@ -140,6 +152,9 @@
         "training_seeds": 3,
         "claim_ready": false
       },
+      "default_is_expert": false,
+      "fitness_direct": null,
+      "follow_up": null,
       "claim_ready": false,
       "flagged_candidates": 4,
       "headline": "Warning: the winning candidate was flagged (vlm_misaligned); every candidate had a serious flag. Forge reward showed no statistically significant difference vs default on fitness: -3.38 vs -1.36 (-2.02, 95% CI [-6.82, +6.09], 3 seeds each)."
@@ -168,6 +183,9 @@
         "training_seeds": 3,
         "claim_ready": false
       },
+      "default_is_expert": false,
+      "fitness_direct": null,
+      "follow_up": null,
       "claim_ready": false,
       "flagged_candidates": 5,
       "headline": "Forge reward showed no statistically significant difference vs default on Backward distance travelled (m): 0.00 vs -0.06 (+0.06, 95% CI [-0.08, +0.34], 3 seeds each)."
@@ -196,6 +214,9 @@
         "training_seeds": 3,
         "claim_ready": false
       },
+      "default_is_expert": false,
+      "fitness_direct": null,
+      "follow_up": null,
       "claim_ready": false,
       "flagged_candidates": 6,
       "headline": "Warning: the winning candidate was flagged (early_termination_exploit, vlm_misaligned); every candidate had a serious flag. Forge reward showed no statistically significant difference vs default on fitness: 0.32 vs 0.19 (+69.7%, 95% CI [-0.00, +0.28], 3 seeds each)."
@@ -224,6 +245,9 @@
         "training_seeds": 3,
         "claim_ready": false
       },
+      "default_is_expert": false,
+      "fitness_direct": null,
+      "follow_up": null,
       "claim_ready": false,
       "flagged_candidates": 6,
       "headline": "Warning: the winning candidate was flagged (vlm_misaligned); every candidate had a serious flag. Forge reward beat the default reward on fitness: 1.33 vs -0.04 (+1.37, 95% CI [+1.35, +1.40], 3 seeds each)."
@@ -252,9 +276,274 @@
         "training_seeds": 0,
         "claim_ready": false
       },
+      "default_is_expert": false,
+      "fitness_direct": null,
+      "follow_up": null,
       "claim_ready": false,
       "flagged_candidates": 5,
       "headline": "Warning: the winning candidate was flagged (vlm_misaligned); every candidate had a serious flag. Validation complete across 1 seeds; insufficient evaluation episodes to establish comparative estimates."
+    },
+    {
+      "forge_id": "forge_ade48ab881a4",
+      "goal": "Do a handstand: balance the robot dog upside down on its front legs with its hind legs straight up in the air",
+      "environment_id": "Playground-Go1Handstand",
+      "date": "2026-12-02",
+      "preset": "eureka",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 32,
+      "outcome": "no_difference",
+      "forge_reward": {
+        "estimate": 0.02728,
+        "ci_lower": 0.00461658760913072,
+        "ci_upper": 0.049943412390869274,
+        "training_seeds": 5,
+        "claim_ready": true
+      },
+      "default_reward": {
+        "estimate": 0.0,
+        "ci_lower": 0.0,
+        "ci_upper": 0.0,
+        "training_seeds": 5,
+        "claim_ready": true
+      },
+      "default_is_expert": false,
+      "fitness_direct": {
+        "estimate": 0.0015999999999999999,
+        "ci_lower": -0.001317249861441963,
+        "ci_upper": 0.004517249861441963,
+        "training_seeds": 5,
+        "claim_ready": true
+      },
+      "follow_up": null,
+      "claim_ready": false,
+      "flagged_candidates": 32,
+      "headline": "Warning: the winning candidate was flagged during search (vlm_misaligned) (every candidate had a serious flag); flags describe the short search policy, not the validated one. Warning: the visual judge also rated the VALIDATED policy poorly (2/10). Forge reward scored 0.03 on fitness; no significant advantage over the fair baselines: fitness-direct baseline 0.00 (+1605.0%, 95% CI [+0.00, +0.05], Holm-adjusted p=0.058) (5 training seeds per arm). Reference only (the untargeted default reward optimises a different objective): 0.00. Exploratory, not claim-ready."
+    },
+    {
+      "forge_id": "forge_a463cd4f0182",
+      "goal": "Stand up on the hind legs like a begging dog: trunk vertical with the nose up and the front legs off the ground",
+      "environment_id": "Playground-Go1Footstand",
+      "date": "2026-12-03",
+      "preset": "eureka",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 32,
+      "outcome": "no_difference",
+      "forge_reward": {
+        "estimate": 0.031920000000000004,
+        "ci_lower": -0.001819280494578017,
+        "ci_upper": 0.06565928049457803,
+        "training_seeds": 5,
+        "claim_ready": true
+      },
+      "default_reward": {
+        "estimate": 0.00456,
+        "ci_lower": -0.004808435092902968,
+        "ci_upper": 0.013928435092902968,
+        "training_seeds": 5,
+        "claim_ready": true
+      },
+      "default_is_expert": false,
+      "fitness_direct": {
+        "estimate": 0.00224,
+        "ci_lower": -0.003979237035643051,
+        "ci_upper": 0.00845923703564305,
+        "training_seeds": 5,
+        "claim_ready": true
+      },
+      "follow_up": null,
+      "claim_ready": false,
+      "flagged_candidates": 32,
+      "headline": "Warning: the winning candidate was flagged during search (vlm_misaligned) (every candidate had a serious flag); flags describe the short search policy, not the validated one. Forge reward scored 0.03 on fitness; no significant advantage over the fair baselines: fitness-direct baseline 0.00 (+1325.0%, 95% CI [-0.00, +0.06], Holm-adjusted p=0.140) (5 training seeds per arm). Reference only (the untargeted default reward optimises a different objective): 0.00. Exploratory, not claim-ready."
+    },
+    {
+      "forge_id": "forge_37f20a833e80",
+      "goal": "Do a handstand: balance the robot dog upside down on its front legs with its hind legs straight up in the air",
+      "environment_id": "Playground-Go1Handstand",
+      "date": "2026-12-03",
+      "preset": "eureka",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 32,
+      "outcome": "no_difference",
+      "forge_reward": {
+        "estimate": 0.9872,
+        "ci_lower": 0.983000311285114,
+        "ci_upper": 0.9913996887148859,
+        "training_seeds": 5,
+        "claim_ready": true
+      },
+      "default_reward": {
+        "estimate": 0.9872,
+        "ci_lower": 0.9866803086945499,
+        "ci_upper": 0.98771969130545,
+        "training_seeds": 4,
+        "claim_ready": false
+      },
+      "default_is_expert": true,
+      "fitness_direct": {
+        "estimate": 0.9899,
+        "ci_lower": 0.9895817553694717,
+        "ci_upper": 0.9902182446305283,
+        "training_seeds": 4,
+        "claim_ready": false
+      },
+      "follow_up": null,
+      "claim_ready": false,
+      "flagged_candidates": 25,
+      "headline": "Warning: the visual judge also rated the VALIDATED policy poorly (2/10). Forge reward scored 0.99 on fitness; no significant advantage over the fair baselines: fitness-direct baseline 0.99 (-0.3%, 95% CI [-0.01, +0.00], Holm-adjusted p=0.298); untargeted default reward 0.99 (+0.0%, 95% CI [-0.00, +0.00], Holm-adjusted p=1.000) (5 training seeds per arm). Reference only (the untargeted default reward optimises a different objective): 0.99. Exploratory, not claim-ready."
+    },
+    {
+      "forge_id": "forge_07233e9ea26b",
+      "goal": "Hop forward as fast as possible without falling over",
+      "environment_id": "Brax-Hopper",
+      "date": "2026-12-03",
+      "preset": "quick",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 6,
+      "outcome": "no_difference",
+      "forge_reward": {
+        "estimate": 1.01958,
+        "ci_lower": 0.7697442799754739,
+        "ci_upper": 1.269415720024526,
+        "training_seeds": 5,
+        "claim_ready": true
+      },
+      "default_reward": {
+        "estimate": 0.012864,
+        "ci_lower": -0.020335074132640116,
+        "ci_upper": 0.04606307413264012,
+        "training_seeds": 5,
+        "claim_ready": true
+      },
+      "default_is_expert": false,
+      "fitness_direct": {
+        "estimate": 1.06536,
+        "ci_lower": 0.9324213288375343,
+        "ci_upper": 1.198298671162466,
+        "training_seeds": 5,
+        "claim_ready": true
+      },
+      "follow_up": null,
+      "claim_ready": false,
+      "flagged_candidates": 6,
+      "headline": "Warning: the winning candidate was flagged during search (early_termination_exploit); flags describe the short search policy, not the validated one. Forge reward scored 1.02 on fitness; no significant advantage over the fair baselines: fitness-direct baseline 1.07 (-4.3%, 95% CI [-0.29, +0.20], Holm-adjusted p=0.669) (5 training seeds per arm). Reference only (the untargeted default reward optimises a different objective): 0.01. Exploratory, not claim-ready."
+    },
+    {
+      "forge_id": "forge_2b6718d14e67",
+      "goal": "Stand up on the hind legs like a begging dog: trunk vertical with the nose up and the front legs off the ground",
+      "environment_id": "Playground-Go1Footstand",
+      "date": "2026-12-03",
+      "preset": "eureka",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 32,
+      "outcome": "worse",
+      "forge_reward": {
+        "estimate": 0.97408,
+        "ci_lower": 0.9702585785790399,
+        "ci_upper": 0.9779014214209598,
+        "training_seeds": 5,
+        "claim_ready": true
+      },
+      "default_reward": {
+        "estimate": 0.0,
+        "ci_lower": 0.0,
+        "ci_upper": 0.0,
+        "training_seeds": 4,
+        "claim_ready": false
+      },
+      "default_is_expert": true,
+      "fitness_direct": {
+        "estimate": 0.9827,
+        "ci_lower": 0.9823817553694716,
+        "ci_upper": 0.9830182446305284,
+        "training_seeds": 4,
+        "claim_ready": false
+      },
+      "follow_up": null,
+      "claim_ready": false,
+      "flagged_candidates": 24,
+      "headline": "Forge reward scored 0.97 on fitness, below a fair baseline: fitness-direct baseline 0.98 (-0.9%, 95% CI [-0.01, -0.00], Holm-adjusted p=0.003); untargeted default reward 0.00 (+0.97, 95% CI [+0.97, +0.98], Holm-adjusted p=0.000) (5 training seeds per arm). Reference only (the untargeted default reward optimises a different objective): 0.00. Exploratory, not claim-ready."
+    },
+    {
+      "forge_id": "forge_959add87c7fb",
+      "goal": "Stand up tall on the hind legs like a meerkat: trunk vertical with the nose up and the front legs off the ground",
+      "environment_id": "Playground-Go1Footstand",
+      "date": "2026-12-08",
+      "preset": "eureka",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 24,
+      "outcome": "no_difference",
+      "forge_reward": {
+        "estimate": 0.9677,
+        "ci_lower": 0.9293470105198168,
+        "ci_upper": 1.006052989480183,
+        "training_seeds": 4,
+        "claim_ready": false
+      },
+      "default_reward": {
+        "estimate": 0.0,
+        "ci_lower": 0.0,
+        "ci_upper": 0.0,
+        "training_seeds": 4,
+        "claim_ready": false
+      },
+      "default_is_expert": true,
+      "fitness_direct": {
+        "estimate": 0.9831,
+        "ci_lower": 0.9816886768564277,
+        "ci_upper": 0.9845113231435723,
+        "training_seeds": 4,
+        "claim_ready": false
+      },
+      "follow_up": null,
+      "claim_ready": false,
+      "flagged_candidates": 18,
+      "headline": "Forge reward scored 0.97 on fitness; no significant advantage over the fair baselines: fitness-direct baseline 0.98 (-1.6%, 95% CI [-0.05, +0.02], Holm-adjusted p=0.291); untargeted default reward 0.00 (+0.97, 95% CI [+0.93, +1.01], Holm-adjusted p=0.000) (4 training seeds per arm). Reference only (the untargeted default reward optimises a different objective): 0.00. Exploratory, not claim-ready."
+    },
+    {
+      "forge_id": "forge_bb1934fe4158",
+      "goal": "Two robot arms: the left arm picks up the blue socket, the right arm picks up the red peg, and they insert the peg into the socket in mid-air",
+      "environment_id": "Playground-AlohaSinglePegInsertion",
+      "date": "2026-12-10",
+      "preset": "eureka",
+      "llm_provider": "local",
+      "llm_model": "qwen3.8-27b-iq4xs-offload (UD-IQ4_XS)",
+      "candidates_evaluated": 32,
+      "outcome": "no_difference",
+      "forge_reward": {
+        "estimate": 0.28,
+        "ci_lower": -0.20408974543381303,
+        "ci_upper": 0.7640897454338129,
+        "training_seeds": 5,
+        "claim_ready": true
+      },
+      "default_reward": {
+        "estimate": 0.08,
+        "ci_lower": -0.14211560841582327,
+        "ci_upper": 0.30211560841582324,
+        "training_seeds": 5,
+        "claim_ready": true
+      },
+      "default_is_expert": false,
+      "fitness_direct": {
+        "estimate": 0.0,
+        "ci_lower": 0.0,
+        "ci_upper": 0.0,
+        "training_seeds": 5,
+        "claim_ready": true
+      },
+      "follow_up": {
+        "text": "Re-tested with 5 fresh seeds per arm. Over all 10 seeds: Forge 0.26, built-in reward 0.18 (Welch p=0.59, no clear difference), trained on the score 0.00.",
+        "source": "backend/experiments/aloha_peg/revalidate/summary.txt"
+      },
+      "claim_ready": false,
+      "flagged_candidates": 32,
+      "headline": "Warning: the winning candidate was flagged during search (vlm_misaligned); flags describe the short search policy, not the validated one. Forge reward scored 0.28 on fitness; no significant advantage over the fair baselines: fitness-direct baseline 0.00 (+0.28, 95% CI [-0.20, +0.76], Holm-adjusted p=0.367) (5 training seeds per arm). Reference only (the untargeted default reward optimises a different objective): 0.08. Exploratory, not claim-ready."
     }
   ]
 }

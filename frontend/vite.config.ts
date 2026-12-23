@@ -23,7 +23,9 @@ function pruneBuild(name: string, dirs: string[]): Plugin {
   };
 }
 
-const UNLISTED_SHOWCASES = ["showcase/halfcheetah-backflips", "showcase/halfcheetah-front-leg-lift", "showcase/hopper-hop-backwards"];
+const UNLISTED_SHOWCASES = ["showcase/halfcheetah-backflips", "showcase/halfcheetah-front-leg-lift", "showcase/hopper-hop-backwards",
+  // Real runs, not listed: superseded budgets, and a peg result that a 10-seed re-test did not confirm.
+  "showcase/aloha-peg", "showcase/go1-footstand-eureka", "showcase/go1-handstand-eureka"];
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {

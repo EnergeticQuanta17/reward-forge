@@ -47,7 +47,7 @@ test("mobile navigation exposes the complete workspace", async ({ page }) => {
 
   await page.getByRole("button", { name: "Toggle Sidebar" }).first().click();
   const nav = page.locator('[data-sidebar="menu"]');
-  await expect(nav.getByRole("link", { name: /Forge/i })).toBeVisible();
+  await expect(nav.getByRole("link", { name: /Live Studio/i })).toBeVisible();
   // Internal tools live under a collapsed "Advanced" group.
   await page.getByRole("button", { name: /Advanced/ }).click();
   await expect(nav.getByRole("link", { name: /Experiments/i })).toBeVisible();

@@ -14,6 +14,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
+# Later re-tests of a forge's result. Shown next to the row so an early number is never read without them.
+FOLLOW_UPS = {
+    "forge_bb1934fe4158": {
+        "text": ("Re-tested with 5 fresh seeds per arm. Over all 10 seeds: Forge 0.26, built-in reward 0.18 "
+                 "(Welch p=0.59, no clear difference), trained on the score 0.00."),
+        "source": "backend/experiments/aloha_peg/revalidate/summary.txt",
+    },
+}
+
 
 def _arm(rep, key):
     v = (rep.get("validation") or {}).get(key) or {}
@@ -37,7 +46,12 @@ def build(db_path: Path) -> dict:
             continue
         rep = json.loads(r["report_json"]) if r["report_json"] else {}
         prov = rep.get("provenance") or {}
-        t, b = _arm(rep, "treatment"), _arm(rep, "baseline")
+        # Newer forges compare against several arms; there "baseline" is the fitness-direct arm, not the
+        # environment's reward, so take the environment's reward from baselines["default"].
+        arms = (rep.get("validation") or {}).get("baselines") or {}
+        t = _arm(rep, "treatment")
+        b = _arm({"validation": arms}, "default") if arms else _arm(rep, "baseline")
+        direct = _arm({"validation": arms}, "fitness_direct") if arms else None
         flagged = rep.get("flagged_candidates") or []
         rows.append({
             "forge_id": r["id"],
@@ -51,7 +65,11 @@ def build(db_path: Path) -> dict:
             "outcome": rep.get("validation_outcome"),
             "forge_reward": t,
             "default_reward": b,
-            "claim_ready": bool(t["claim_ready"]) if t["claim_ready"] is not None else False,
+            "default_is_expert": bool((arms.get("default") or {}).get("fair")),
+            "fitness_direct": direct,
+            "follow_up": FOLLOW_UPS.get(r["id"]),
+            # The comparison's verdict, not the Forge arm's own flag (that only says its seeds all finished).
+            "claim_ready": bool(((rep.get("validation") or {}).get("comparison") or {}).get("claim_ready")),
             "flagged_candidates": len(flagged) if isinstance(flagged, list) else flagged,
             "headline": rep.get("headline"),
         })
@@ -59,8 +77,10 @@ def build(db_path: Path) -> dict:
         "source": "backend/database/forge.db",
         "generator": "backend/scripts/export_results.py",
         "excluded_test_fixtures": fixtures,
-        "note": ("Exploratory results. 'default_reward' is the environment's built-in reward, which may "
-                 "optimise a different objective than the goal; it is a reference, not a tuned control."),
+        "note": ("Exploratory results. 'default_reward' is the environment's built-in reward. When "
+                 "'default_is_expert' is false it may optimise a different objective than the goal and is only a "
+                 "reference. 'fitness_direct' trains on the scoring rule itself. 'outcome' compares against the "
+                 "fair arms where a run has them, otherwise against the built-in reward."),
         "rows": rows,
     }
 

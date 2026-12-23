@@ -6,7 +6,8 @@ import data from "@/lib/results-data.json";
 type Arm = { estimate: number | null; ci_lower: number | null; ci_upper: number | null; training_seeds: number | null };
 type Row = {
   forge_id: string; goal: string; environment_id: string; date: string; llm_provider: string; llm_model?: string;
-  outcome: string | null; forge_reward: Arm; default_reward: Arm; claim_ready: boolean; flagged_candidates: number;
+  outcome: string | null; forge_reward: Arm; default_reward: Arm; default_is_expert: boolean; fitness_direct: Arm | null;
+  follow_up: { text: string; source: string } | null; claim_ready: boolean; flagged_candidates: number;
 };
 
 const f = (v: number | null | undefined) => (v == null ? "n/a" : v.toFixed(2));
@@ -14,8 +15,8 @@ const arm = (a: Arm) =>
   a.estimate == null ? "n/a" : `${f(a.estimate)}${a.ci_lower != null ? ` [${f(a.ci_lower)}, ${f(a.ci_upper)}]` : ""}`;
 
 const OUTCOME: Record<string, string> = {
-  better: "Higher than default",
-  worse: "Lower than default",
+  better: "Forge higher",
+  worse: "Forge lower",
   no_difference: "No clear difference",
   inconclusive: "Inconclusive",
 };
@@ -31,11 +32,13 @@ export default function Results() {
           <h1 className="font-heading text-3xl font-extrabold tracking-tight sm:text-4xl">Results</h1>
           <p className="text-muted-foreground">
             Every completed run recorded in <code>forge.db</code>, including the ones that did not work. Each row carries its
-            forge_id. All runs used 3 training seeds and none is claim-ready, so treat every number as exploratory.
+            forge_id. Runs used 3 to 5 training seeds and none is claim-ready, so treat every number as exploratory.
           </p>
           <p className="text-sm text-muted-foreground">
-            “Default reward” is the environment's built-in reward, which often optimises a different objective than the goal
-            (for example joystick tracking or forward speed). It is a reference, not a tuned control. {data.excluded_test_fixtures} test-fixture
+            The built-in reward often optimises a different objective than the goal (for example joystick tracking), so it is only a
+            reference unless marked “expert”, meaning it was hand-tuned for the same task. “Trained on the score” skips reward design
+            and trains directly on the scoring rule. The outcome compares Forge with those fair controls where a run has them, and
+            with the built-in reward otherwise. {data.excluded_test_fixtures} test-fixture
             runs are excluded.
           </p>
         </header>
@@ -44,8 +47,9 @@ export default function Results() {
             <thead className="bg-muted text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="p-3">Goal / environment</th>
-                <th className="p-3">Task-trained reward<br /><span className="normal-case">mean [95% CI]</span></th>
-                <th className="p-3">Default reward<br /><span className="normal-case">mean [95% CI]</span></th>
+                <th className="p-3">Forge reward<br /><span className="normal-case">mean [95% CI]</span></th>
+                <th className="p-3">Built-in reward<br /><span className="normal-case">mean [95% CI]</span></th>
+                <th className="p-3">Trained on the score<br /><span className="normal-case">mean [95% CI]</span></th>
                 <th className="p-3">Seeds</th>
                 <th className="p-3">Outcome</th>
                 <th className="p-3">Evidence</th>
@@ -58,9 +62,11 @@ export default function Results() {
                   <td className="p-3">
                     <p className="font-medium text-foreground">{r.goal}</p>
                     <p className="text-xs text-muted-foreground">{r.environment_id} · {r.date} · {r.llm_provider}</p>
+                    {r.follow_up && <p className="mt-1 text-xs text-foreground"><strong>Update:</strong> {r.follow_up.text}</p>}
                   </td>
                   <td className="p-3 font-mono tabular-nums">{arm(r.forge_reward)}</td>
-                  <td className="p-3 font-mono tabular-nums">{arm(r.default_reward)}</td>
+                  <td className="p-3 font-mono tabular-nums">{arm(r.default_reward)}{r.default_is_expert && <span className="block font-sans text-xs text-muted-foreground">expert</span>}</td>
+                  <td className="p-3 font-mono tabular-nums">{r.fitness_direct ? arm(r.fitness_direct) : <span className="font-sans text-xs text-muted-foreground">not run</span>}</td>
                   <td className="p-3 tabular-nums">{r.forge_reward.training_seeds ?? "n/a"}</td>
                   <td className="p-3">{(r.outcome && OUTCOME[r.outcome]) || r.outcome || "n/a"}</td>
                   <td className="p-3"><EvidenceBadge claimReady={r.claim_ready} /></td>
@@ -71,7 +77,7 @@ export default function Results() {
           </table>
         </div>
         <p className="text-xs text-muted-foreground">
-          Source: {data.source} via {data.generator}. Lower-than-default rows are kept on purpose.
+          Source: {data.source} via {data.generator}. Runs where Forge did worse are kept on purpose.
         </p>
       </main>
       <SiteFooter />

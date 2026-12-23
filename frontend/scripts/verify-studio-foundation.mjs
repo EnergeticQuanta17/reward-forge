@@ -39,7 +39,7 @@ async function verify() {
   assert.match(css, /\.studio-page\s*\{/, "shared studio page class is required");
   assert.match(css, /Space Grotesk/, "research heading font is required");
   assert.match(main, /StudioThemeProvider/, "app must mount the theme provider");
-  assert.match(themeProvider, /defaultTheme="light"/, "light theme must be the default");
+  assert.match(themeProvider, /defaultTheme="system"/, "theme must follow the visitor's system setting by default");
   assert.match(themeProvider, /storageKey="rl-studio-theme"/, "theme must persist");
   assert.match(app, /StudioShell/, "research routes must use the studio shell");
   assert.match(shell, /<Outlet\s*\/>/, "studio shell must render nested routes");
@@ -53,7 +53,7 @@ async function verify() {
     assert.match(navigation, new RegExp(`["']${route}["']`), `${route} must be navigable`);
   }
 
-  assert.match(landing, /RL research, finally in one place/, "landing must communicate the research-studio value");
+  assert.match(landing, /Describe a behavior\./, "landing must say what the product does");
   assert.match(landing, /to="\/forge"/, "landing must provide a research-home entry point");
   assert.match(environments, /ResourcePickerShell/, "environment catalog must use the shared resource picker");
   assert.match(environments, /PageHeader/, "environment catalog must use the shared page header");
@@ -76,7 +76,7 @@ async function verify() {
   assert.match(sandbox, /PageHeader/, "playground sandbox must use the shared page header");
   assert.match(challenge, /PageHeader/, "challenge builder must use the shared page header");
   assert.match(leaderboard, /PageHeader/, "challenge leaderboard must use the shared page header");
-  assert.match(notFound, /EmptyState/, "not-found route must use the shared empty state");
+  assert.match(notFound, /This page does not exist/, "not-found route must explain itself");
 }
 
 verify()

@@ -30,7 +30,7 @@ export function SiteHeader() {
           <NavLink to="/results" className={linkCls}>
             Results
           </NavLink>
-          <NavLink to="/about" className={linkCls}>
+          <NavLink to="/about" className={(s) => `${linkCls(s)} max-sm:hidden`}>
             How it works
           </NavLink>
           {!IS_SHOWCASE_ONLY && (
